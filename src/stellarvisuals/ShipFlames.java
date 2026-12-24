@@ -128,6 +128,12 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     public void advance(float amount) {
         if (!broken) {
             try {
+                // Also those the game doesn't draw now. A ship that flies into view may have been at full thrust for long
+                for (ShipAPI ship : engine.getShips()) {
+                    if (!ship.isHulk()) {
+                        engines(ship);
+                    }
+                }
                 for (Iterator<Map.Entry<ShipAPI, Engines>> it = ships.entrySet().iterator(); it.hasNext(); ) {
                     Map.Entry<ShipAPI, Engines> entry = it.next();
                     ShipAPI ship = entry.getKey();
@@ -145,6 +151,20 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             logged = true;
             LOG.info(this);
         }
+    }
+
+    private Engines engines(ShipAPI ship) {
+        Engines engines = ships.get(ship);
+        if (engines == null) {
+            engines = new Engines(ship, ship.isFighter() ? fighters : largeShips, random);
+            ships.put(ship, engines);
+            if (engines.state != null) {
+                replaced++;
+            } else {
+                left++;
+            }
+        }
+        return engines;
     }
 
     private static void advance(ShipAPI ship, Engines engines, float seconds) {
@@ -212,16 +232,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             return;
         }
         try {
-            Engines engines = ships.get(ship);
-            if (engines == null) {
-                engines = new Engines(ship, ship.isFighter() ? fighters : largeShips, random);
-                ships.put(ship, engines);
-                if (engines.state != null) {
-                    replaced++;
-                } else {
-                    left++;
-                }
-            }
+            Engines engines = engines(ship);
             // While a phase ship jumps, the game draws it twice, and only the first time its flames are still on
             boolean again = hidden.contains(ship);
             if (engines.state == null || !again && !ship.isRenderEngines() || hasHiddenEngine(engines.slots)) {
@@ -256,7 +267,9 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         float longer = controls.getExtendLengthFraction().getCurr();
         float wider = controls.getExtendWidthFraction().getCurr();
         float moreGlow = controls.getExtendGlowFraction().getCurr();
-        float facing = ship.getFacing(), alpha = alpha(ship);
+        // The game leaves its flames brighter while some scripts fade a ship. The API doesn't tell when, so ours always fade along,
+        // or they could give away a ship that is almost invisible
+        float facing = ship.getFacing(), alpha = Math.min(1f, ship.getCombinedAlphaMult());
         FlameState state = engines.state;
 
         batch.begin(program, noise, strength, engines.kind);
@@ -274,15 +287,6 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         } finally {
             batch.end();
         }
-    }
-
-    /** What the game uses for its flames. Only phase cloaks fade them together with the hull. */
-    private static float alpha(ShipAPI ship) {
-        float alpha = ship.getCombinedAlphaMult();
-        if (ship.getPhaseCloak() == null && ship.getExtraAlphaMult() > 0f) {
-            alpha /= ship.getExtraAlphaMult();
-        }
-        return Math.min(1f, alpha);
     }
 
     @Override

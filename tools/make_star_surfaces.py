@@ -122,6 +122,10 @@ STARS = {
     "brown": dict(seed=89, cells=9, mottle=0.95, spots=0.15, filaments=0.25, ramp=[
         (0.00, (22, 2, 2)), (0.25, (72, 12, 5)), (0.50, (128, 28, 10)),
         (0.75, (186, 58, 20)), (1.00, (246, 138, 62))]),
+    # Not plasma but a solid, glowing crust, see shade_crust. No hot poles: the pulsar beam turns on its own.
+    "neutron": dict(seed=113, cracks=5.0, ramp=[
+        (0.00, (160, 186, 246)), (0.25, (186, 207, 252)), (0.50, (208, 224, 255)),
+        (0.75, (226, 238, 255)), (1.00, (243, 249, 255))]),  # pure white would look yellow next to the blue
 }
 
 
@@ -174,18 +178,49 @@ def shade(cfg, p, spot_cut):
         v = v * (1 - 0.30 * smoothstep(-0.012, 0.016, d + ragged))
         v = v * (1 - 0.50 * smoothstep(0.026, 0.075, d + ragged))
 
+    return colours(cfg, v)
+
+
+def shade_crust(cfg, p, _):
+    """A neutron star: smooth patches of heat and hair-thin cracks where the crust has slipped."""
+    s = cfg["seed"]
+    warp = large_warp(p, s)
+    q = p + warp * 0.55
+    heat = smoothstep(0.25, 0.75, fbm(q * 4.0, s + 500, 3))
+    grain = fbm(p * 30.0 + warp * 6.0, s + 700, 4)
+
+    # Bends at two scales, so that the cells don't look like tiles.
+    bend = np.stack([fbm(p * 14.0, s + 7 + k * 13, 3) for k in range(3)], -1) - 0.5
+    crack_p = q * cfg["cracks"] + bend * 0.55
+    f1, f2 = worley(crack_p, s + 300)
+    f1b, f2b = worley(crack_p * 2.7 + 5, s + 400)
+    # Most cracks fade out along their way. The fine ones only branch off where the crust is hot.
+    active = smoothstep(0.40, 0.66, fbm(q * 3.4 + 7, s + 900, 3))
+    wide = 1 - smoothstep(0.0, 0.16, f2 - f1)
+    thin = 1 - smoothstep(0.0, 0.035, f2 - f1)
+    branches = (1 - smoothstep(0.0, 0.07, f2b - f1b)) * active * heat
+
+    v = 0.46 + 0.30 * (heat - 0.5) + 0.34 * (grain - 0.5)
+    v = v + active * (0.12 * wide + 0.26 * thin) + 0.09 * branches
+    return colours(cfg, v)
+
+
+def colours(cfg, v):
     v = np.clip(v, 0, 1)
     stops = np.array([k for k, _ in cfg["ramp"]], np.float32)
-    colours = np.array([c for _, c in cfg["ramp"]], np.float32)
-    rgb = np.stack([np.interp(v, stops, colours[:, ch]) for ch in range(3)], -1)
+    ramp = np.array([c for _, c in cfg["ramp"]], np.float32)
+    rgb = np.stack([np.interp(v, stops, ramp[:, ch]) for ch in range(3)], -1)
     return np.clip(rgb + 0.5, 0, 255).astype(np.uint8)
 
 
 def build(cfg, supersample):
     w, h = W * supersample, H * supersample
-    coarse = sphere_points(512, 256)
-    spot_cut = np.quantile(spot_field(coarse, large_warp(coarse, cfg["seed"]), cfg["seed"]), 1 - cfg["spots"] * 0.42)
-    bands = [shade(cfg, sphere_points(w, h, y, min(y + BAND_ROWS, h)), spot_cut) for y in range(0, h, BAND_ROWS)]
+    look, spot_cut = shade_crust, None
+    if "cells" in cfg:
+        look = shade
+        coarse = sphere_points(512, 256)
+        spot_cut = np.quantile(spot_field(coarse, large_warp(coarse, cfg["seed"]), cfg["seed"]), 1 - cfg["spots"] * 0.42)
+    bands = [look(cfg, sphere_points(w, h, y, min(y + BAND_ROWS, h)), spot_cut) for y in range(0, h, BAND_ROWS)]
     return Image.fromarray(np.concatenate(bands), "RGB").resize((W, H), Image.LANCZOS)
 
 

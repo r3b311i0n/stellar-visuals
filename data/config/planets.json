@@ -50,6 +50,10 @@
 		"texture":"graphics/svfx/stars/svfx_star_brown.jpg",
 		"starCoronaColor":[255,84,36,80], # vanilla: [255,50,10,100]
 	},
+	# Only the surface: vanilla's is plain white.
+	"star_neutron":{
+		"texture":"graphics/svfx/stars/svfx_star_neutron.jpg",
+	},
 	# Hue unchanged, so the event horizon hazard looks the same. The static halo and edge band are much weaker:
 	# at full strength they drown the accretion disc, and they would tint the gold look purple.
 	"black_hole":{

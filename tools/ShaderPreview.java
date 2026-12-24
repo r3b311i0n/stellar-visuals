@@ -39,7 +39,7 @@ public class ShaderPreview {
             case "blackhole" -> "black_hole";
             default -> "star_" + name;
         };
-        String surface = name.equals("blackhole") ? null : name.equals("neutron") ? "white" : name;
+        String surface = name.equals("blackhole") ? null : name;
         return new Star(surface, colour(mod, core, type, "starCoronaColor"), colour(mod, core, type, "atmosphereColor"));
     }
 

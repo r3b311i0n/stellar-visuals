@@ -75,6 +75,9 @@ final class BlastWatch {
 
     /** From 0 to 1. Some large ones have no flash on purpose, for example because a script draws something else. */
     private static float brightness(DamagingExplosionSpec blast) {
+        if (blast.getExplosionColor() == null) {
+            return 0f; // only possible in other mods
+        }
         float alpha = blast.getExplosionColor().getAlpha() / 255f;
         if (!blast.isShowGraphic() || blast.getRadius() <= SMALL || blast.getParticleCount() <= 0 && alpha <= 0f) {
             return 0f;

@@ -37,6 +37,16 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 2. In `starsector.log` (expected in `starsector-core`), look for `Stellar Visuals <version> loaded`, then one line per star type with the texture and corona that won after all mods merged. `svfx_*.frag loaded` appears the first time each effect is drawn.
 3. Check the effect on screen. Compiling is not proof that a visual works.
 
+## Combat effects
+- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles` and `ExplosionFx` are shared with the preview tool and must not import game classes.
+- **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
+- Ships with a scale of 0.005 or less or a flash colour override have an explosion of their own from a script. Leave them alone.
+- GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
+- All pieces of a wreck share ID, shield and picture of the whole ship. Use `getLocation()` and the collision radius for them.
+- **Blasts** of torpedoes and mines (`BlastWatch`) are only read, because their spec also holds the damage. Fire and ring stay inside the damage radius and don't take over the torpedo's speed. Omega, Threat and Dweller weapons keep their own look.
+- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours` and `blast:<projectile>:strip:ours`, with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
+- The log has one line per battle with counts. `restored late` should be 0.
+
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.
 - JSON objects merge field by field; single values overwrite.

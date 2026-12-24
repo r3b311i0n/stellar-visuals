@@ -1,0 +1,54 @@
+package stellarvisuals;
+
+/**
+ * Where each picture is in the sheets from tools/make_effects.py. A tile is one number made of its column, its row and
+ * its width, counted in quarters of the sheet from the upper left corner.
+ */
+final class FxTiles {
+
+    // svfx_fx_light.png. Spark and cone point to the right, which is angle 0.
+    static final int GLOW = tile(0, 0, 1);
+    static final int SPARK = tile(1, 0, 1);
+    static final int EMBER = tile(2, 0, 1);
+    /** A handful of embers in one picture. */
+    static final int EMBERS = tile(3, 0, 1);
+    static final int CONE = tile(0, 1, 1);
+    static final int FLASH = tile(0, 2, 2);
+    static final int RING = tile(2, 2, 2);
+
+    /** How far the shapes reach, as a share of the tile's width. The rest is an empty margin. */
+    static final float FILLED = 0.875f;
+
+    static final int SMOKE_PUFFS = 4;
+    static final int FIRE_PUFFS = 16;
+
+    private FxTiles() {
+    }
+
+    private static int tile(int column, int row, int width) {
+        return column | row << 4 | width << 8;
+    }
+
+    /** From svfx_fx_smoke.png. */
+    static int smoke(int number) {
+        return tile(number % 2 * 2, number / 2 * 2, 2);
+    }
+
+    /** From svfx_fx_fire.png. */
+    static int fire(int number) {
+        return tile(number % 4, number / 4, 1);
+    }
+
+    static float left(int tile) {
+        return (tile & 15) / 4f;
+    }
+
+    /** The game stores pictures upside down, so the first row is at the top end of the coordinates. */
+    static float bottom(int tile) {
+        return 1f - (tile >> 4 & 15) / 4f - width(tile);
+    }
+
+    static float width(int tile) {
+        return (tile >> 8) / 4f;
+    }
+}

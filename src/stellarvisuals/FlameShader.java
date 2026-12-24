@@ -3,23 +3,26 @@ package stellarvisuals;
 import com.fs.starfarer.api.Global;
 import org.dark.shaders.util.ShaderLib;
 
-/** The shader for FlameBatch and the picture it needs. */
-final class FlameShader {
+/** The shaders for FlameBatch and TrailBatch, and the picture both need. */
+enum FlameShader {
+    ENGINE("svfx_engine"), TRAIL("svfx_trail");
 
-    private static boolean loadAttempted = false;
-    private static int program = 0;
+    private final String file;
+    private boolean loadAttempted = false;
+    private int program = 0;
 
-    private FlameShader() {
+    FlameShader(String file) {
+        this.file = file;
     }
 
     /** Loads the shader on first use, so it must run while the game is drawing. 0 if it can't be used. */
-    static int program() {
+    int program() {
         if (!ShaderLib.areShadersAllowed()) {
             return 0;
         }
         if (!loadAttempted) {
             loadAttempted = true;
-            program = ShaderFiles.load("svfx_engine.vert", null, "svfx_engine.frag"); // its picture is on unit 0, the default
+            program = ShaderFiles.load(file + ".vert", null, file + ".frag"); // the picture is on unit 0, the default
         }
         return program;
     }

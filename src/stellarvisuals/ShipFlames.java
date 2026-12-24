@@ -198,7 +198,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         if (layer == BEFORE) {
             late += hidden.size(); // should never happen
             restoreAll();
-            program = broken ? 0 : FlameShader.program();
+            program = broken ? 0 : FlameShader.ENGINE.program();
             open = program != 0;
         } else {
             open = false;

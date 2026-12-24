@@ -38,5 +38,20 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         if (!LunaCampaignRenderer.hasRendererOfClass(CampaignAsteroidRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new CampaignAsteroidRenderer(stars));
         }
+        try {
+            if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {
+                LunaCampaignRenderer.addTransientRenderer(new CampaignTrailRenderer());
+            }
+        } catch (LinkageError e) {
+            LOG.error("Fleets keep the game's own trails, whose classes have changed", e);
+        }
+    }
+
+    @Override
+    public void beforeGameSave() {
+        // Only a safety net: the trails have their own colour back at the end of every frame, and the game never saves while drawing
+        if (LunaCampaignRenderer.getRendererOfClass(CampaignTrailRenderer.class) instanceof CampaignTrailRenderer trails) {
+            trails.restore();
+        }
     }
 }

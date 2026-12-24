@@ -24,7 +24,7 @@ import org.lwjgl.opengl.PixelFormat;
  * Compiles the star shaders and draws them off-screen, without starting the game. Run through tools/preview.sh.
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
- * or rocks:scene[:option], see Rocks, or boom:hull:seconds:look[:option...], see Booms at the end.
+ * or rocks:scene[:option], boom:hull:seconds:look[:option...] or blast:projectile:seconds:look[:option...], see Rocks, Booms and Blasts at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {

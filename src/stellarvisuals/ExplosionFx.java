@@ -25,6 +25,7 @@ public final class ExplosionFx {
     private static final float PALE = 0.04f;
 
     private final Random random;
+    /** How hot fire is, and how bright or thick everything else. 1 is the intended look. */
     private final float strength;
 
     private ExplosionFx(Random random, float strength, int smoke, int fire, int light) {
@@ -145,8 +146,9 @@ public final class ExplosionFx {
             fire.spin[p] = between(-40f, 40f);
             fire.rise[p] = 0.03f;
             fire.solid[p] = fire.life[p] * 0.7f;
-            fire.heat[p] = heat * between(0.95f, 1.25f);
-            fire.alpha[p] = Math.min(1f, 0.95f * strength) * alpha;
+            // Weak fire has to be colder instead of more transparent, or it turns into grey fog
+            fire.heat[p] = heat * between(0.95f, 1.25f) * (0.4f + 0.6f * strength);
+            fire.alpha[p] = 0.95f * alpha;
             fire.colour(p, red, green, blue);
         }
     }
@@ -157,7 +159,8 @@ public final class ExplosionFx {
             int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x, y, driftX, driftY,
                     delay + between(0f, 0.25f) * pace, pace * between(2.6f, 3.9f));
             float slowdown = 1.6f / pace;
-            smoke.push(p, direction, between(0.14f, 0.32f) * size * slowdown, slowdown);
+            float reach = between(0.14f, 0.32f) * Math.min(1f, puffs / 3f); // a single one belongs in the centre
+            smoke.push(p, direction, reach * size * slowdown, slowdown);
             smoke.size[p] = size * between(0.20f, 0.30f);
             smoke.growth[p] = size * between(0.16f, 0.26f) * slowdown;
             smoke.angle[p] = between(0f, 360f);
@@ -185,6 +188,7 @@ public final class ExplosionFx {
                 light.angle[p] = (float) Math.toDegrees(direction);
                 light.size[p] = size * between(0.07f, 0.12f);
                 light.stretch[p] = 0.5f;
+                light.alpha[p] = Math.min(1f, strength);
                 light.colour(p, 1f, 0.82f, 0.50f);
                 light.colourAtEnd(p, 1f, 0.30f, 0.06f);
             } else {
@@ -193,7 +197,7 @@ public final class ExplosionFx {
                 light.size[p] = size * between(0.08f, 0.16f);
                 light.growth[p] = size * between(0.25f, 0.55f) * slowdown;
                 light.flicker[p] = 0.45f;
-                light.alpha[p] = 0.8f;
+                light.alpha[p] = Math.min(1f, 0.8f * strength);
                 light.colour(p, 1f, 0.66f, 0.30f);
                 light.colourAtEnd(p, 0.95f, 0.22f, 0.04f);
             }

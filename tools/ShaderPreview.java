@@ -605,6 +605,7 @@ public class ShaderPreview {
      */
     static class Booms {
         static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
+        static final float STRENGTH = Float.parseFloat(System.getProperty("strength", "1"));
 
         record Hull(Path sprite, float width, float height, float radius, String size, Color flash, Color fire) {
             boolean fighter() {
@@ -645,7 +646,7 @@ public class ShaderPreview {
                     glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
                 }
                 case "ours", "plain" -> {
-                    var fx = stellarvisuals.ExplosionFx.forShips(random, 1f);
+                    var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
                     if (hull.fighter()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
@@ -655,7 +656,7 @@ public class ShaderPreview {
                     fire(fx, true, look.equals("plain"));
                 }
                 case "break" -> {
-                    var fx = stellarvisuals.ExplosionFx.forShips(random, 1f);
+                    var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
                     fx.breakUp(0, 0, 0, 0, hull.radius() * 0.6f);
                     smoke(fx, time);
                     fire(fx, true, false);
@@ -813,7 +814,7 @@ public class ShaderPreview {
             Rocks.picture(hull.sprite(), 0, -hull.height() / 2 - 10, hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
 
             Random random = new Random(3);
-            var fx = stellarvisuals.ExplosionFx.forBlasts(random, 1f);
+            var fx = stellarvisuals.ExplosionFx.forBlasts(random, Booms.STRENGTH);
             fx.blast(0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 1f, options.contains("rapid"));
             if (!look.equals("vanilla")) {
                 Booms.smoke(fx, time);

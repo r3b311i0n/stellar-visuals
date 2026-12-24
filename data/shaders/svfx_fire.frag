@@ -53,5 +53,6 @@ void main() {
 	// Hot gas is nearly white, medium gas has the given colour, cold gas a darker and deeper version of it
 	vec3 colour = pow(gl_Color.rgb, vec3(3.2 * cold * cold)) * min(1.0, 0.10 + 1.35 * heat);
 
-	gl_FragColor = vec4(colour * cover, cover * mix(0.80, 0.20, over));
+	// Only thick gas hides what is behind it. If the thin rims did too, each puff would have a brown outline on white fire
+	gl_FragColor = vec4(colour * cover, cover * mix(0.95, 0.20, over) * smoothstep(0.15, 0.50, gas));
 }

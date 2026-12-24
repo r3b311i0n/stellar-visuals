@@ -35,8 +35,11 @@ public final class FleetTrails {
     /** What the game adds to the ID of a ship to name its trail. */
     private static final String SUFFIX = "_1_0";
 
-    /** Seconds after which the start of a trail no longer follows its ship, and how long that takes. */
-    private static final float ATTACHED = 0.1f, DETACHING = 0.15f;
+    /**
+     * Seconds without a new point after which the start of a trail lets go of its ship, and how long that takes. A slow ship adds
+     * points rarely, so there it is this many times the time between the last two, up to a limit.
+     */
+    private static final float ATTACHED = 0.1f, INTERVALS = 1.5f, LONGEST = 0.4f, DETACHING = 0.15f;
     /** A ship can't be further from the start of its trail than this, unless it has jumped. */
     private static final float JUMP = 60f;
     /** The trail starts this far from the engines towards the middle of the ship. */
@@ -145,9 +148,11 @@ public final class FleetTrails {
     public static boolean build(TrailShape shape, Contrail trail, Vector2f engines, Vector2f middle, float unitsPerPixel) {
         shape.begin(unitsPerPixel);
         ContrailPoint newest = null;
+        float interval = 0f;
         for (ContrailPoint p : trail.points) {
             // Where a trail folds the game fades it out, because its own ribbon would look broken there
             float light = newest == null ? 0f : p.fadeOut ? p.origMax : p.maxBrightness;
+            interval = newest == null ? 0f : newest.elapsed - p.elapsed;
             newest = p;
             if (p.duration > 0.01f) { // it is 0 for ships that go dark
                 shape.add(p.point.x, p.point.y, p.maxWidth, p.elapsed / p.duration, light, p.texCoord);
@@ -155,7 +160,8 @@ public final class FleetTrails {
         }
         if (newest != null && engines != null && !newest.fadeOut && newest.maxBrightness > 0f && newest.duration > 0.01f) {
             float gap = Vector2f.sub(engines, newest.point, null).length();
-            float attached = Math.min(1f, (ATTACHED + DETACHING - newest.elapsed) / DETACHING);
+            float holds = Math.max(ATTACHED, Math.min(LONGEST, INTERVALS * interval));
+            float attached = Math.min(1f, (holds + DETACHING - newest.elapsed) / DETACHING);
             if (attached > 0f && gap < JUMP) {
                 float light = newest.maxBrightness * attached, along = newest.texCoord + gap / 256f;
                 shape.add(engines.x, engines.y, newest.maxWidth, 0f, light, along);

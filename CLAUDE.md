@@ -1,0 +1,58 @@
+# Stellar Visuals
+
+A Starsector mod that improves visual effects: weapons, engines, stars, explosions.
+
+## Scope
+- Cosmetic only. Never change damage, range, speed, AI, economy or any other gameplay value.
+- Nothing of ours goes into save files, so the mod can be removed mid-campaign. In campaign code use transient scripts/listeners (`addTransientScript`) and `LunaCampaignRenderer.addTransientRenderer`, never persistent ones.
+- If a saved value has to change for drawing, set it right before the layer that draws it and put it back right after, as `RingLight` does. Never leave it changed between frames.
+- Never change an individual planet or star through `PlanetAPI.getSpec()`: the save stores every value that differs from the type default, including texture paths. Override the type in `planets.json` or draw on top instead. To give individual stars different looks, choose from a hash of the entity ID at draw time (see `StarLooks.seed`), not during map generation.
+- Leave other mods' stars and planets alone: both types they add and vanilla types they restyle. `StarLooks` decides which stars we draw on. Exception: we may override anything from mods that only add or edit celestial bodies (Unknown Skies, Kaleidoscope), just never through `getSpec()`.
+- The game looks straight down on everything. Draw flat things (discs, rings, shockwaves) face-on and circular, never tilted.
+
+## Environment
+- Game: 0.98.5a-RC10, Java 17. Paths below are relative to the game root, two levels above this folder.
+- API source: `starsector-core/starfarer.api.zip` (read this before guessing at an API). Vanilla data and sprites: `starsector-core/data`, `starsector-core/graphics`.
+- Never edit `starsector-core` or any other mod's folder.
+- `java` on PATH is Java 8. Use the JDK in `jre/bin`, which `build.ps1` already does.
+
+## Build
+```
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+Compiles `src/` to `jars/StellarVisuals.jar`. Close the game first. Data and shader changes need no build.
+
+To see star shaders without starting the game (takes about 3 seconds, arguments explained in `tools/ShaderPreview.java`):
+```
+sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
+```
+`tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons.
+
+## Test
+1. Enable Stellar Visuals in the launcher (needs LazyLib, MagicLib, GraphicsLib, LunaLib, Unknown Skies).
+2. In `starsector.log` (expected in `starsector-core`), look for `Stellar Visuals <version> loaded`, then one line per star type with the texture and corona that won after all mods merged. `svfx_*.frag loaded` appears the first time each effect is drawn.
+3. Check the effect on screen. Compiling is not proof that a visual works.
+
+## Data override rules
+Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.
+- JSON objects merge field by field; single values overwrite.
+- JSON arrays **append**. Exceptions that replace: four-value arrays whose key contains `color` or `button`, and keys starting with `music_`. To replace any other array, make `"core_clearArray"` its first element. Example trap: `lightPosition` in `planets.json` has three values, so overriding it plainly appends.
+- CSVs merge by ID column.
+- To replace a whole file instead of merging, list it under `replace` in `mod_info.json`.
+
+## Naming
+- Prefix every ID we add (sprites, plugins, trails, CSV rows) with `svfx_`.
+- Java lives in the `stellarvisuals` package.
+- Sprites go in `graphics/svfx/` and are registered under `graphics` in `data/config/settings.json`. Combat plugins are registered under `plugins` in the same file.
+
+## Libraries
+Of the other installed mods, only these are relevant:
+- **MagicLib** (source in its `src/`): `MagicTrailPlugin`, `MagicRender`, `MagicLensFlare`. Projectile trails need only `data/config/modFiles/magicTrail_data.csv`.
+- **GraphicsLib** (mod ID `shaderLib`, docs in `jars/javadoc`, CSV columns in `data/lights/README.txt`): lights, ripples, shaders. For our own light CSVs, call `ShaderLib.init()`, then `LightData.readLightDataCSV(path)` in `onApplicationLoad`.
+- **LazyLib**: math and vector helpers.
+- **LunaLib** (mod ID `lunalib`, source in `src/`): campaign renderers (`LunaCampaignRenderingPlugin`; after a jump the game draws the system before their first call) and the in-game settings menu (`data/config/LunaSettings.csv`).
+- **Unknown Skies** (mod ID `US`, source in `src/`): required, and we build on it. On a new game it gives many generated stars its own surface, clouds and halo, stored per star in the save. Never use one of its textures as a type default in our `planets.json`, or stars using that texture lose it from the save.
+- **Trailer Moments**: a data-only trail mod, useful as an example. Trails merge by trail ID, not projectile, so adding one to a projectile it already covers will probably show both. Skip those projectiles or reuse its trail ID.
+
+## Release
+Leave `CLAUDE.md`, `build/`, `build.ps1` and `tools/` out of the zip. Before the first release, set `author` in `mod_info.json` and add a `.version` file, listed in `data/config/version/version_files.csv`, once there is a download URL.

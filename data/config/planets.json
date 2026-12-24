@@ -1,0 +1,64 @@
+{
+	# Partial overrides: only list the fields being changed, the rest comes from vanilla.
+	# Textures come from tools/make_star_surfaces.py. Never point these at an Unknown Skies texture: saves only store
+	# values that differ from the type default, so a star already using that texture would lose it from the save.
+	# starCoronaColor also tints the corona terrain, solar flares and GraphicsLib's combat sunlight.
+	# atmosphereColor is the bright band on the star's edge. Vanilla's is close to white on the paler stars and clips under our rim.
+	"star_yellow":{
+		"texture":"graphics/svfx/stars/svfx_star_yellow.jpg",
+		"starCoronaColor":[255,196,96,70], # vanilla: [255,255,150,60]
+		"atmosphereColor":[255,190,80,200], # vanilla: [255,255,160,255]
+	},
+	"star_white":{
+		"texture":"graphics/svfx/stars/svfx_star_white.jpg",
+		"starCoronaColor":[225,236,255,60], # vanilla: [255,255,255,60]
+		"atmosphereColor":[205,222,255,170], # vanilla: [255,255,255,255]
+	},
+	"star_blue_giant":{
+		"texture":"graphics/svfx/stars/svfx_star_blue.jpg",
+		"starCoronaColor":[120,180,255,70], # vanilla: [127,190,255,60]
+		"atmosphereColor":[110,175,255,200], # vanilla: [127,190,255,255]
+	},
+	"star_blue_supergiant":{
+		"texture":"graphics/svfx/stars/svfx_star_blue.jpg",
+		"starCoronaColor":[120,180,255,70], # vanilla: [127,190,255,60]
+		"atmosphereColor":[110,175,255,200], # vanilla: [127,190,255,255]
+	},
+	"star_orange":{
+		"texture":"graphics/svfx/stars/svfx_star_orange.jpg",
+		"starCoronaColor":[255,150,72,70], # vanilla: [255,240,150,60]
+		"atmosphereColor":[255,140,60,210], # vanilla: [255,200,160,255]
+	},
+	"star_orange_giant":{
+		"texture":"graphics/svfx/stars/svfx_star_orange.jpg",
+		"starCoronaColor":[255,150,72,70], # vanilla: [255,240,150,60]
+		"atmosphereColor":[255,140,60,210], # vanilla: [255,200,160,255]
+	},
+	"star_red_dwarf":{
+		"texture":"graphics/svfx/stars/svfx_star_red.jpg",
+		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
+	},
+	"star_red_giant":{
+		"texture":"graphics/svfx/stars/svfx_star_red.jpg",
+		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
+	},
+	"star_red_supergiant":{
+		"texture":"graphics/svfx/stars/svfx_star_red.jpg",
+		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
+	},
+	"star_browndwarf":{
+		"texture":"graphics/svfx/stars/svfx_star_brown.jpg",
+		"starCoronaColor":[255,84,36,80], # vanilla: [255,50,10,100]
+	},
+	# Hue unchanged, so the event horizon hazard looks the same. The static halo and edge band are much weaker:
+	# at full strength they drown the accretion disc, and they would tint the gold look purple.
+	"black_hole":{
+		"starCoronaColor":[255,170,255,30], # vanilla: [255,170,255,255]
+		"atmosphereColor":[255,170,255,50], # vanilla: [255,170,255,255]
+		# Map icons for both looks, from tools/make_icons.py. New files, because other mods' black holes use the
+		# vanilla ones. The files are made for this exact iconColor, which also colours black hole names in text.
+		"icon":"graphics/svfx/icons/svfx_black_hole.png", # Starscape off
+		"starscapeIcon":"graphics/svfx/icons/svfx_black_hole_starscape.png", # Starscape on
+		"iconColor":[255,228,255,255], # vanilla: [100,60,100,255]
+	},
+}

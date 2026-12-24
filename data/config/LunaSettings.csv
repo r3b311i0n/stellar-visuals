@@ -1,0 +1,8 @@
+fieldID,fieldName,fieldType,defaultValue,secondaryValue,fieldDescription,minValue,maxValue,tab
+svfx_starsHeader,Stars,Header,Stars,,,,,
+svfx_starsEnabled,Animated Stars,Boolean,true,,"Draws moving coronas, prominences, neutron star glow and black hole discs. Turn off if the campaign map runs slowly near stars. Star surfaces and colors are not affected.",,,
+svfx_starBrightness,Animated Star Brightness,Double,1.0,,"Strength of the animated star effects. 1 is the intended look.",0.2,1.5,
+svfx_blackHoleStyle,Black Hole Style,Radio,Mixed,"Mixed, Gargantua, Purple","How black holes look:
+- Mixed: 1 to 3 black holes per game are Gargantuas, the rest are purple
+- Gargantua: all white-gold, after the film Interstellar
+- Purple: all with a purple swirling disc",,,

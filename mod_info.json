@@ -1,0 +1,18 @@
+{
+  "id": "stellar_visuals",
+  "name": "Stellar Visuals",
+  "author": "TBD",
+  "version": "0.2.0",
+  "description": "Improved visual effects for weapons, engines, stars and more. Cosmetic only.",
+  "gameVersion": "0.98.5a-RC10",
+  "utility": "true",
+  "dependencies": [
+    { "id": "lw_lazylib", "name": "LazyLib" },
+    { "id": "MagicLib", "name": "MagicLib" },
+    { "id": "shaderLib", "name": "GraphicsLib" },
+    { "id": "lunalib", "name": "LunaLib" },
+    { "id": "US", "name": "Unknown Skies" }
+  ],
+  "jars": ["jars/StellarVisuals.jar"],
+  "modPlugin": "stellarvisuals.StellarVisualsPlugin"
+}

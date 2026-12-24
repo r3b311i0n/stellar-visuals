@@ -1,0 +1,90 @@
+package stellarvisuals;
+
+import java.awt.Color;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.fs.graphics.util.GLListManager;
+import com.fs.starfarer.api.campaign.LocationAPI;
+import com.fs.starfarer.api.campaign.PlanetAPI;
+import com.fs.starfarer.api.campaign.RingBandAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
+
+/**
+ * Lights the rings around Gargantuas in a warm colour. The game tints rings with the light of the system's main
+ * star and ignores their own colour, so rings around black holes are usually purplish.
+ *
+ * Light colours are saved, so ours is only set while the rings are being drawn: call warm() right before and
+ * restore() right after.
+ */
+final class RingLight {
+
+    private static final Color WARM = new Color(255, 172, 104);
+
+    /** After this long without a call, the game may have drawn the rings without us. */
+    private static final long GAP_NANOS = 500_000_000L;
+
+    private final Map<RingBandAPI, Color> originals = new IdentityHashMap<>();
+    private Set<RingBandAPI> lastWarmed = Set.of();
+    private long lastTime;
+    private boolean cacheSuspended = false;
+
+    /** @param gargantuas may be empty, which gives rings that were warm before their own light back */
+    void warm(LocationAPI location, List<PlanetAPI> gargantuas) {
+        for (PlanetAPI star : gargantuas) {
+            for (SectorEntityToken entity : location.getAllEntities()) {
+                if (entity instanceof RingBandAPI ring && surrounds(ring, star) && ring.getLightColor() != null) {
+                    Color light = ring.getLightColor();
+                    if (originals.putIfAbsent(ring, light) == null) {
+                        ring.setLightSource(ring.getLightSource(), warmed(light));
+                    }
+                }
+            }
+        }
+        refreshCache();
+    }
+
+    void restore() {
+        originals.forEach((ring, light) -> ring.setLightSource(ring.getLightSource(), light));
+        originals.clear();
+        if (cacheSuspended) {
+            GLListManager.suspend = false;
+            cacheSuspended = false;
+        }
+    }
+
+    /**
+     * The game keeps the tint of spiral rings for as long as they stay on screen, and after a jump it draws them
+     * before our renderer gets its first call. Suspending its cache for one frame makes it forget the old tint.
+     */
+    private void refreshCache() {
+        Set<RingBandAPI> warmed = Collections.newSetFromMap(new IdentityHashMap<>());
+        warmed.addAll(originals.keySet());
+
+        long now = System.nanoTime();
+        boolean outdated = !warmed.equals(lastWarmed) || (!warmed.isEmpty() && now - lastTime > GAP_NANOS);
+        if (outdated && !GLListManager.suspend) {
+            GLListManager.suspend = true;
+            cacheSuspended = true;
+        }
+        lastWarmed = warmed;
+        lastTime = now;
+    }
+
+    /** In close binaries, the accretion disk surrounds the point both stars orbit instead of the black hole. */
+    private static boolean surrounds(RingBandAPI ring, PlanetAPI star) {
+        SectorEntityToken focus = ring.getFocus();
+        return focus == star
+                || (ring.isSpiral() && !(focus instanceof PlanetAPI) && focus == star.getOrbitFocus());
+    }
+
+    /** Our hue at the original brightness. */
+    static Color warmed(Color light) {
+        float brightness = Math.max(light.getRed(), Math.max(light.getGreen(), light.getBlue())) / 255f;
+        return new Color(Math.round(WARM.getRed() * brightness), Math.round(WARM.getGreen() * brightness),
+                Math.round(WARM.getBlue() * brightness), light.getAlpha());
+    }
+}

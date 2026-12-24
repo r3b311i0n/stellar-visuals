@@ -1,0 +1,35 @@
+package stellarvisuals;
+
+import com.fs.starfarer.api.BaseModPlugin;
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.PlanetSpecAPI;
+import lunalib.lunaUtil.campaign.LunaCampaignRenderer;
+import org.apache.log4j.Logger;
+
+public class StellarVisualsPlugin extends BaseModPlugin {
+
+    public static final String MOD_ID = "stellar_visuals";
+
+    private static final Logger LOG = Global.getLogger(StellarVisualsPlugin.class);
+
+    @Override
+    public void onApplicationLoad() {
+        LOG.info("Stellar Visuals " + Global.getSettings().getModManager().getModSpec(MOD_ID).getVersion() + " loaded");
+
+        // The values that won after all mods merged. A star type whose texture isn't svfx_* was overridden by another mod.
+        for (PlanetSpecAPI spec : Global.getSettings().getAllPlanetSpecs()) {
+            if (spec.isStar() && !spec.isNebulaCenter()) {
+                LOG.info(spec.getPlanetType() + ": texture=" + spec.getTexture()
+                        + " corona=" + spec.getCoronaColor() + " alpha=" + spec.getCoronaColor().getAlpha()
+                        + " size=" + spec.getCoronaSize());
+            }
+        }
+    }
+
+    @Override
+    public void onGameLoad(boolean newGame) {
+        if (!LunaCampaignRenderer.hasRendererOfClass(StarRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new StarRenderer());
+        }
+    }
+}

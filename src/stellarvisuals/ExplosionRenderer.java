@@ -69,8 +69,7 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         if (layer == SMOKE) {
             blastWatch.lookForNew(viewport);
         }
-        boolean burning = layer == FIRE && !(ships.fire.isEmpty() && blasts.fire.isEmpty());
-        int program = burning ? FireShader.program() : 0;
+        int program = FireShader.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {

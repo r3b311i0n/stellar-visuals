@@ -18,7 +18,6 @@ public final class FlameBatch {
     private static final float BEND = 0.15f;
 
     private float strength;
-    private int drawn;
 
     /**
      * Always follow with {@link #end()}, in a finally block.
@@ -26,15 +25,16 @@ public final class FlameBatch {
      * @param program  from svfx_engine
      * @param noise    texture ID of svfx_fx_noise.png
      * @param strength 1 is the intended look
+     * @param kind     of all the flames that follow
      */
-    public void begin(int program, int noise, float strength) {
+    public void begin(int program, int noise, float strength, FlameShape.Kind kind) {
         this.strength = strength;
-        drawn = 0;
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);
-        // Where flames overlap they come closer to white, but never get there. Simply added up, a row of them would be one flat bar
-        GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_COLOR);
+        // Where flames overlap they come closer to white, but never get there. Simply added up, a row of nozzles would be one flat
+        // bar. Missiles are too far apart for that, and their glow has to show in front of a bright nebula
+        GL11.glBlendFunc(GL11.GL_ONE, kind == FlameShape.Kind.MISSILE ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_COLOR);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, noise);
         GL20.glUseProgram(program);
         GL11.glBegin(GL11.GL_QUADS);
@@ -45,11 +45,6 @@ public final class FlameBatch {
         GL20.glUseProgram(0);
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glPopAttrib();
-    }
-
-    /** Flames drawn since begin. */
-    public int drawn() {
-        return drawn;
     }
 
     /**
@@ -65,7 +60,6 @@ public final class FlameBatch {
         if (visible <= 0f || shape.length <= 0f) {
             return;
         }
-        drawn++;
         float bend = (float) Math.tan(Math.toRadians(-BEND * Math.max(-FASTEST_TURN, Math.min(FASTEST_TURN, turning))));
         float radius = shape.glowRadius;
         float left = -Math.max(radius, 0.5f * shape.width);

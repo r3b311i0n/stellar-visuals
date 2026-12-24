@@ -8,13 +8,16 @@ package stellarvisuals;
 public final class FlameShape {
 
     public enum Kind {
-        SHIP(1f), FIGHTER(0.66f), MISSILE(2f);
+        SHIP(1f, 1f), FIGHTER(0.66f, 1f), MISSILE(2f, 1.5f);
 
         /** The game gives them glows of different size. */
         private final float glow;
+        /** Most of a missile's light comes from its glow, and players have to see torpedoes coming. */
+        private final float light;
 
-        Kind(float glow) {
+        Kind(float glow, float light) {
             this.glow = glow;
+            this.light = light;
         }
     }
 
@@ -57,7 +60,7 @@ public final class FlameShape {
         // Same as in the game, see G.Object(float) there
         float light = 0.75f * Math.max(0.6f, 0.75f * (float) Math.sqrt(state.flash()));
         float size = plainWidth * kind.glow * (2f + state.boost() + 2f * moreGlow) * Math.min(1f, 0.15f + 1.7f * light);
-        glowStrength = Math.min(strength, light);
+        glowStrength = Math.min(strength, light) * kind.light;
         glowRadius = Math.max(0f, glowSize * (size + 0.5f * Math.min(size, 15f) * state.boost() * (1f + state.flash())));
         if (length <= 0f || width <= 0f || strength <= 0f) {
             length = width = 0f;

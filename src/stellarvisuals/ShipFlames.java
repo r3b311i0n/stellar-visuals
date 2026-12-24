@@ -224,7 +224,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             }
             // While a phase ship jumps, the game draws it twice, and only the first time its flames are still on
             boolean again = hidden.contains(ship);
-            if (engines.state == null || !again && !ship.isRenderEngines() || hasHiddenEngine(engines)) {
+            if (engines.state == null || !again && !ship.isRenderEngines() || hasHiddenEngine(engines.slots)) {
                 return;
             }
             if (!again) {
@@ -240,8 +240,8 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     }
 
     /** Scripts can do that at any time. */
-    private static boolean hasHiddenEngine(Engines engines) {
-        for (EngineSlotAPI slot : engines.slots) {
+    static boolean hasHiddenEngine(EngineSlotAPI[] slots) {
+        for (EngineSlotAPI slot : slots) {
             if (slot.getColor().getAlpha() == 0 || slot.getGlowSizeMult() <= NO_GLOW) {
                 return true;
             }
@@ -259,7 +259,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         float facing = ship.getFacing(), alpha = alpha(ship);
         FlameState state = engines.state;
 
-        batch.begin(program, noise, strength);
+        batch.begin(program, noise, strength, engines.kind);
         try {
             for (int i = 0; i < engines.slots.length; i++) {
                 EngineSlotAPI slot = engines.slots[i];

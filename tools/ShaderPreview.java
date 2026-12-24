@@ -68,7 +68,9 @@ public class ShaderPreview {
             } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
                 Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.equals("engines:fighters")) {
-                tiles.addAll(Engines.fighters());
+                tiles.addAll(Engines.sheet(List.of("idle", "full"), "talon", "broadsword", "warthog", "wasp", "thunder", "drone_terminator"));
+            } else if (arg.equals("engines:missiles")) {
+                tiles.addAll(Engines.sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv"));
             } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
                 Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
             } else {
@@ -893,11 +895,13 @@ public class ShaderPreview {
     }
 
     /**
-     * Engine flames of a real hull: engines:hull:state:look[:option...]. "strip" instead of the state makes one tile per state in STRIP.
-     *   hull = file name in data/hulls     look = vanilla, ours
-     *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), a number (pixels per unit),
-     *             a number with s (seconds, to see the flames move)
-     * engines:fighters is a sheet of fighters at idle and full thrust, the game's on the left and ours on the right of each pair.
+     * Engine flames of a real hull or missile: engines:hull:state:look[:option...]. "strip" instead of the state makes one tile per
+     * state in STRIP.
+     *   hull = file name in data/hulls or data/weapons/proj     look = vanilla, ours
+     *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), volley (five of them),
+     *             a number (pixels per unit), a number with s (seconds, to see the flames move)
+     * engines:fighters and engines:missiles are sheets with several of them in two states, the game's on the left and ours on the right
+     * of each pair.
      * The vanilla look follows G.Object(float) in the game exactly. Ours comes from the classes in the jar, so build first.
      */
     static class Engines {
@@ -924,14 +928,16 @@ public class ShaderPreview {
                 case "turn" -> new Case(1, false, false, 45, false, 0, 0, 0, null, 0);
                 case "system" -> new Case(1, false, false, 0, true, 0, 0, 1, null, 0); // maneuveringjets.system
                 case "shift" -> new Case(1, false, false, 0, true, 2, 0, 1, new Color(100, 255, 100), 0.67f);
+                case "abyss" -> new Case(1, false, false, 0, false, -0.33f, 0, 0, Color.BLACK, 0.4f); // BattleCreationPluginImpl
+                case "ending" -> new Case(1, false, false, 0, false, -0.3f, -0.3f, -0.3f, null, 0); // a missile shortly before it runs out
                 default -> throw new IllegalArgumentException("Unknown state " + name);
             };
         }
 
-        static List<String> fighters() {
+        static List<String> sheet(List<String> states, String... names) {
             List<String> tiles = new ArrayList<>();
-            for (String hull : List.of("talon", "broadsword", "warthog", "wasp", "thunder", "drone_terminator")) {
-                for (String state : List.of("idle", "full")) {
+            for (String hull : names) {
+                for (String state : states) {
                     for (String look : List.of("vanilla", "ours")) {
                         tiles.add("engines:" + hull + ":" + state + ":" + look);
                     }
@@ -945,10 +951,10 @@ public class ShaderPreview {
         static float start;
 
         static void draw(String name, String stateName, String look, List<String> options) throws Exception {
-            var hull = Booms.hull(name);
-            List<Slot> slots = slots(name);
+            Body body = body(name);
             Case state = state(stateName);
-            float zoom = hull.fighter() ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (hull.height() + 130f));
+            boolean small = body.kind() != stellarvisuals.FlameShape.Kind.SHIP;
+            float zoom = small ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (body.height() + 130f));
             start = 3f;
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -959,21 +965,43 @@ public class ShaderPreview {
             } else {
                 Booms.backdrop(zoom, options.contains("bright"));
             }
-            float up = options.contains("wide") || hull.fighter() ? 0 : TILE / zoom / 2 - hull.height() / 2 - 8;
+            float up = options.contains("wide") || small ? 0 : TILE / zoom / 2 - body.height() / 2 - 8;
             if (options.contains("close")) {
-                up = hull.height() / 2 + TILE / zoom * 0.25f;
+                up = body.height() / 2 + TILE / zoom * 0.25f;
             }
-            ship(name, hull, 0, up, slots, state, look);
+            // Heads up. The game draws missiles before their flames, but ours have to come first
+            boolean flamesFirst = body.kind() == stellarvisuals.FlameShape.Kind.MISSILE && look.equals("ours");
+            float x = body.centreX() - body.width() / 2, y = up + body.centreY() - body.height() / 2;
+            float[][] places = options.contains("volley") ? new float[][]{{-32, -6}, {-16, 8}, {0, 0}, {16, 10}, {32, -4}} : new float[][]{{0, 0}};
+            for (boolean flames : new boolean[]{flamesFirst, !flamesFirst}) {
+                for (float[] at : places) {
+                    if (flames) {
+                        flames(body.slots(), x + at[0], y + at[1], 90, state, look, body.kind());
+                    } else {
+                        Rocks.picture(body.sprite(), at[0], up + at[1], body.width(), body.height(), 0, Color.WHITE, 1f, false);
+                    }
+                }
+            }
         }
 
-        /** Heads up, with the middle of its picture at the given place. */
-        static void ship(String name, Booms.Hull hull, float x, float y, List<Slot> slots, Case state, String look) throws Exception {
-            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
-            String[] centre = Booms.find(json, "\\n {4}\"center\":\\s*\\[\\s*([0-9.]+,\\s*[0-9.]+)").split(",");
-            Rocks.picture(hull.sprite(), x, y, hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
-            x += Float.parseFloat(centre[0].trim()) - hull.width() / 2;
-            y += Float.parseFloat(centre[1].trim()) - hull.height() / 2;
-            flames(slots, x, y, 90, state, look, hull.fighter() ? stellarvisuals.FlameShape.Kind.FIGHTER : stellarvisuals.FlameShape.Kind.SHIP);
+        record Body(Path sprite, float width, float height, float centreX, float centreY, stellarvisuals.FlameShape.Kind kind, List<Slot> slots) {}
+
+        static Body body(String name) throws Exception {
+            Path missile = core.resolve("data/weapons/proj/" + name + ".proj");
+            if (Files.exists(missile)) {
+                String json = Files.readString(missile).replaceAll("#[^\\n]*", "");
+                String[] size = Booms.find(json, "\"size\":\\s*\\[([0-9., ]+)").split(","), centre = Booms.find(json, "\"center\":\\s*\\[([0-9., ]+)").split(",");
+                List<Slot> slots = new ArrayList<>();
+                for (String part : json.substring(json.indexOf("\"engineSlots\"")).split("\"id\"")) {
+                    if (part.contains("\"engineColor\"")) slots.add(slot(part, "loc", part));
+                }
+                return new Body(core.resolve(Booms.find(json, "\"sprite\":\\s*\"([^\"]+)")), Float.parseFloat(size[0]), Float.parseFloat(size[1]),
+                        Float.parseFloat(centre[0]), Float.parseFloat(centre[1]), stellarvisuals.FlameShape.Kind.MISSILE, slots);
+            }
+            var hull = Booms.hull(name);
+            String[] centre = Booms.find(Files.readString(core.resolve("data/hulls/" + name + ".ship")), "\\n {4}\"center\":\\s*\\[\\s*([0-9.]+,\\s*[0-9.]+)").split(",");
+            return new Body(hull.sprite(), hull.width(), hull.height(), Float.parseFloat(centre[0].trim()), Float.parseFloat(centre[1].trim()),
+                    hull.fighter() ? stellarvisuals.FlameShape.Kind.FIGHTER : stellarvisuals.FlameShape.Kind.SHIP, slots(name));
         }
 
         static void flames(List<Slot> slots, float x, float y, float facing, Case state, String look, stellarvisuals.FlameShape.Kind kind) throws Exception {
@@ -992,7 +1020,7 @@ public class ShaderPreview {
                 }
                 int noise = Booms.sheet("noise");
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-                batch.begin(flame, noise, Booms.STRENGTH);
+                batch.begin(flame, noise, Booms.STRENGTH, kind);
             }
             float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
             for (int i = 0; i < slots.size(); i++) {
@@ -1102,17 +1130,21 @@ public class ShaderPreview {
             List<Slot> slots = new ArrayList<>();
             for (String part : list.split("\\{")) {
                 if (!part.contains("\"length\"")) continue;
-                String[] at = Booms.find(part, "\"location\":\\s*\\[\\s*([-0-9.]+,\\s*[-0-9.]+)").split(",");
                 String style = Booms.find(part, "\"style\":\\s*\"(\\w+)\"");
                 String styles = Files.readString(core.resolve(SHIP_STYLES)).replaceAll("#[^\\n]*", "");
                 styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
                 styles = styles.substring(0, styles.indexOf('}'));
-                Color colour = Blasts.colour(styles, "engineColor", null);
-                slots.add(new Slot(Float.parseFloat(at[0].trim()), Float.parseFloat(at[1].trim()), Blasts.number(part, "angle", 180f),
-                        Blasts.number(part, "length", 0f), Blasts.number(part, "width", 0f), Blasts.number(part, "contrailSize", 0f) == 128f,
-                        colour, Blasts.colour(styles, "glowAlternateColor", colour), Blasts.number(styles, "glowSizeMult", 1f)));
+                slots.add(slot(part, "location", styles));
             }
             return slots;
+        }
+
+        static Slot slot(String json, String place, String style) {
+            String[] at = Booms.find(json, "\"" + place + "\":\\s*\\[\\s*([-0-9.]+,\\s*[-0-9.]+)").split(",");
+            Color colour = Blasts.colour(style, "engineColor", null);
+            return new Slot(Float.parseFloat(at[0].trim()), Float.parseFloat(at[1].trim()), Blasts.number(json, "angle", 180f),
+                    Blasts.number(json, "length", 0f), Blasts.number(json, "width", 0f), Blasts.number(json, "contrailSize", 0f) == 128f,
+                    colour, Blasts.colour(style, "glowAlternateColor", colour), Blasts.number(style, "glowSizeMult", 1f));
         }
     }
 

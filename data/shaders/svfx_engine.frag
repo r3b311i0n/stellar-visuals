@@ -11,7 +11,9 @@ varying vec4 glow;
 varying vec4 flow;
 
 vec3 deep(vec3 colour) {
-	return pow(colour, vec3(1.7));
+	// Only the hue. A dark colour, as in the abyss, is dark enough already
+	float most = max(0.001, max(colour.r, max(colour.g, colour.b)));
+	return pow(colour / most, vec3(1.7)) * most;
 }
 
 void main() {
@@ -55,7 +57,8 @@ void main() {
 	light *= gl_Color.a;
 
 	float d = length(at.xy) / max(shape.w, 0.001);
-	light += deep(glow.rgb) * glow.a * 2.9 * max(0.0, exp(-4.2 * d) - 0.015);
+	float halo = glow.a * max(0.0, exp(-4.2 * d) - 0.015);
+	light += deep(glow.rgb) * 2.9 * halo + vec3(1.2 * halo * halo);
 
 	gl_FragColor = vec4(1.0 - exp(-light), 1.0);
 }

@@ -1,0 +1,282 @@
+package stellarvisuals;
+
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
+import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.combat.CombatEngineLayers;
+import com.fs.starfarer.api.combat.EngineSlotAPI;
+import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.combat.ShipEngineControllerAPI;
+import com.fs.starfarer.api.combat.ShipEngineControllerAPI.ShipEngineAPI;
+import com.fs.starfarer.api.combat.ShipHullSpecAPI;
+import com.fs.starfarer.api.combat.ShipSystemAPI;
+import com.fs.starfarer.api.combat.ViewportAPI;
+import com.fs.starfarer.api.combat.listeners.ShipRenderListener;
+import com.fs.starfarer.api.util.ColorShifterAPI;
+import org.apache.log4j.Logger;
+import org.lwjgl.util.vector.Vector2f;
+
+/**
+ * Draws the engine flames of ships instead of the game.
+ *
+ * While the game draws a ship, it calls us between the hull and the engines. We switch off the game's flames of that ship
+ * there and draw ours in the same place. When all ships are drawn, the flames are switched on again. Menus draw ships too
+ * and also call us, so outside of these two layers nothing happens.
+ */
+final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipRenderListener {
+
+    private static final Logger LOG = Global.getLogger(ShipFlames.class);
+
+    /** The layers before and after those of ships. */
+    private static final CombatEngineLayers BEFORE = CombatEngineLayers.BELOW_SHIPS_LAYER;
+    private static final CombatEngineLayers AFTER = CombatEngineLayers.BELOW_INDICATORS_LAYER;
+
+    /** Engine styles we can draw. Omega, Threat, Dweller and modded ones look different on purpose. */
+    private static final Set<String> STYLES = Set.of("LOW_TECH", "MIDLINE", "HIGH_TECH", "COBRA_BOMBER", "ONSLAUGHT_MKI");
+
+    /** Scripts make the glow this small to hide an engine. */
+    private static final float NO_GLOW = 0.05f;
+
+    private final CombatEngineAPI engine;
+    private final float strength;
+    private final Random random = new Random();
+    private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
+    private final List<ShipAPI> hidden = new ArrayList<>();
+    private final FlameBatch batch = new FlameBatch();
+    private final FlameShape shape = new FlameShape();
+    private final int noise = FlameShader.noise();
+    private int program = 0;
+    /** The game is drawing its ships, and ours can be used. */
+    private boolean open = false;
+    private int replaced = 0, left = 0, late = 0;
+    private boolean broken = false, logged = false;
+
+    /** The engines of one ship. */
+    private static final class Engines {
+        final ShipEngineAPI[] engines;
+        final EngineSlotAPI[] slots;
+        final float[] seeds;
+        /** null if the ship keeps the game's flames. */
+        final FlameState state;
+
+        Engines(ShipAPI ship, Random random) {
+            engines = ship.getEngineController().getShipEngines().toArray(new ShipEngineAPI[0]);
+            slots = new EngineSlotAPI[engines.length];
+            seeds = new float[engines.length];
+            for (int i = 0; i < engines.length; i++) {
+                slots[i] = engines[i].getEngineSlot();
+                seeds[i] = random.nextFloat();
+            }
+            state = canDraw(ship, engines) ? new FlameState(engines.length, random.nextFloat() * 100f) : null;
+        }
+    }
+
+    ShipFlames(CombatEngineAPI engine, float strength) {
+        this.engine = engine;
+        this.strength = strength;
+    }
+
+    /** The game can only hide all flames of a ship together, so we have to know every one of its engines. */
+    private static boolean canDraw(ShipAPI ship, ShipEngineAPI[] engines) {
+        ShipHullSpecAPI hull = ship.getHullSpec();
+        // Flames below the hull are drawn before the game calls us
+        if (engines.length == 0 || ship.isFighter() || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
+            return false;
+        }
+        for (String tag : BlastWatch.ALIEN) {
+            if (hull.hasTag(tag)) {
+                return false;
+            }
+        }
+        for (ShipEngineAPI engine : engines) {
+            if (engine.getStyleId() == null || !STYLES.contains(engine.getStyleId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public EnumSet<CombatEngineLayers> getActiveLayers() {
+        return EnumSet.of(BEFORE, AFTER);
+    }
+
+    @Override
+    public float getRenderRadius() {
+        return 1e7f; // always on screen
+    }
+
+    // Not called while the game is paused.
+    @Override
+    public void advance(float amount) {
+        if (!broken) {
+            try {
+                for (Iterator<Map.Entry<ShipAPI, Engines>> it = ships.entrySet().iterator(); it.hasNext(); ) {
+                    Map.Entry<ShipAPI, Engines> entry = it.next();
+                    ShipAPI ship = entry.getKey();
+                    if (ship.isHulk() || ship.wasRemoved()) {
+                        it.remove();
+                    } else if (entry.getValue().state != null) {
+                        advance(ship, entry.getValue(), amount * ship.getMutableStats().getTimeMult().getModifiedValue());
+                    }
+                }
+            } catch (RuntimeException | LinkageError e) {
+                giveUp(e);
+            }
+        }
+        if (!logged && engine.isCombatOver()) {
+            logged = true;
+            LOG.info(this);
+        }
+    }
+
+    private static void advance(ShipAPI ship, Engines engines, float seconds) {
+        ShipEngineControllerAPI controls = ship.getEngineController();
+        boolean forward = controls.isAccelerating();
+        // Stations only turn. The game shows that as braking
+        boolean brakes = controls.isStrafingLeft() || controls.isStrafingRight() || controls.isAcceleratingBackwards()
+                || controls.isDecelerating() || forward && ship.isStation();
+        ShipSystemAPI system = ship.getSystem();
+        engines.state.advance(seconds, forward && !ship.isStation(),
+                brakes && !ship.isDoNotFlareEnginesWhenStrafingOrDecelerating(), ship.getFluxTracker().isEngineBoostActive(),
+                system != null && system.isActive() && system.getSpecAPI().isEngineActivateHiddenNozzles());
+        boolean flamedOut = controls.isFlamedOut();
+        for (int i = 0; i < engines.engines.length; i++) {
+            if (engines.engines[i].isActive()) {
+                engines.state.advanceEngine(i, seconds, flamedOut || engines.engines[i].isDisabled());
+            } else {
+                engines.state.cut(i);
+            }
+        }
+    }
+
+    @Override
+    public void render(CombatEngineLayers layer, ViewportAPI viewport) {
+        if (layer == BEFORE) {
+            late += hidden.size(); // should never happen
+            restoreAll();
+            program = broken ? 0 : FlameShader.program();
+            open = program != 0;
+        } else {
+            open = false;
+            restoreAll();
+        }
+    }
+
+    @Override
+    public void reportRenderedShipSprite(ShipAPI ship, CombatEngineLayers layer, ViewportAPI viewport, boolean withModules) {
+        if (!open || ship.isHulk() || ship.isPiece()) {
+            return;
+        }
+        try {
+            Engines engines = ships.get(ship);
+            if (engines == null) {
+                engines = new Engines(ship, random);
+                ships.put(ship, engines);
+                if (engines.state != null) {
+                    replaced++;
+                } else {
+                    left++;
+                }
+            }
+            // While a phase ship jumps, the game draws it twice, and only the first time its flames are still on
+            boolean again = hidden.contains(ship);
+            if (engines.state == null || !again && !ship.isRenderEngines() || hasHiddenEngine(engines)) {
+                return;
+            }
+            if (!again) {
+                hidden.add(ship);
+                ship.setRenderEngines(false);
+            }
+            if (!ship.getEngineController().isDisabled()) {
+                draw(ship, engines);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
+    /** Scripts can do that at any time. */
+    private static boolean hasHiddenEngine(Engines engines) {
+        for (EngineSlotAPI slot : engines.slots) {
+            if (slot.getColor().getAlpha() == 0 || slot.getGlowSizeMult() <= NO_GLOW) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The game has already moved the origin to the ship. Read everything here: a jumping phase ship changes its place in between. */
+    private void draw(ShipAPI ship, Engines engines) {
+        ShipEngineControllerAPI controls = ship.getEngineController();
+        ColorShifterAPI colours = controls.getFlameColorShifter();
+        float longer = controls.getExtendLengthFraction().getCurr();
+        float wider = controls.getExtendWidthFraction().getCurr();
+        float moreGlow = controls.getExtendGlowFraction().getCurr();
+        float facing = ship.getFacing(), alpha = alpha(ship);
+        FlameState state = engines.state;
+
+        batch.begin(program, noise, strength);
+        try {
+            for (int i = 0; i < engines.slots.length; i++) {
+                EngineSlotAPI slot = engines.slots[i];
+                float level = engines.engines[i].isSystemActivated() ? state.hiddenLevel(i) : state.level(i);
+                shape.set(FlameShape.Kind.SHIP, slot.getLength(), slot.getWidth(), slot.getGlowSizeMult(), level, state,
+                        longer, wider, moreGlow);
+                Vector2f at = slot.computePosition(new Vector2f(), facing);
+                Color glow = slot.getGlowAlternateColor() != null ? slot.getGlowAlternateColor() : slot.getColor();
+                batch.flame(shape, at.x, at.y, slot.computeMidArcAngle(facing), ship.getAngularVelocity(),
+                        colours.getCurrForBase(slot.getColor()), colours.getCurrForBase(glow), alpha, state.time(), engines.seeds[i]);
+            }
+        } finally {
+            batch.end();
+        }
+    }
+
+    /** What the game uses for its flames. Only phase cloaks fade them together with the hull. */
+    private static float alpha(ShipAPI ship) {
+        float alpha = ship.getCombinedAlphaMult();
+        if (ship.getPhaseCloak() == null && ship.getExtraAlphaMult() > 0f) {
+            alpha /= ship.getExtraAlphaMult();
+        }
+        return Math.min(1f, alpha);
+    }
+
+    @Override
+    public void reportRenderedDHullOverlay(ShipAPI ship, CombatEngineLayers layer, ViewportAPI viewport, boolean withModules) {
+    }
+
+    @Override
+    public void reportRenderedExtraOverlay(ShipAPI ship, CombatEngineLayers layer, ViewportAPI viewport, boolean withModules) {
+    }
+
+    private void restoreAll() {
+        for (ShipAPI ship : hidden) {
+            ship.setRenderEngines(true);
+        }
+        hidden.clear();
+    }
+
+    private void giveUp(Throwable e) {
+        broken = true;
+        open = false;
+        restoreAll();
+        LOG.error("The rest of this battle has the game's own engine flames", e);
+    }
+
+    /** For the log. */
+    @Override
+    public String toString() {
+        return "Our flames on " + replaced + " ships, the game's on " + left + ", " + late + " restored late";
+    }
+}

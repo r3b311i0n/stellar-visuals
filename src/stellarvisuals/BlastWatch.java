@@ -24,7 +24,7 @@ final class BlastWatch {
     private static final Logger LOG = Global.getLogger(BlastWatch.class);
 
     /** Omega, Threat and Dweller weapons keep their own look. */
-    private static final List<String> ALIEN = List.of("omega", "threat", "dweller");
+    static final List<String> ALIEN = List.of("omega", "threat", "dweller");
 
     /** Flak and the like. The game's own flash covers all of these, and there are too many of them already. */
     private static final float SMALL = 60f;

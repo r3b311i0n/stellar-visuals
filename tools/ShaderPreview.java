@@ -814,7 +814,7 @@ public class ShaderPreview {
 
             Random random = new Random(3);
             var fx = stellarvisuals.ExplosionFx.forBlasts(random, 1f);
-            fx.blast(0, 0, 0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, options.contains("rapid"));
+            fx.blast(0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 1f, options.contains("rapid"));
             if (!look.equals("vanilla")) {
                 Booms.smoke(fx, time);
             }

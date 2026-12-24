@@ -29,6 +29,9 @@ final class BlastWatch {
     /** Flak and the like. The game's own flash covers all of these, and there are too many of them already. */
     private static final float SMALL = 60f;
 
+    /** Below this brightness a blast isn't worth drawing. */
+    private static final float FAINT = 0.05f;
+
     /** Seconds between two shots of a weapon, below which its blasts are kept small. */
     private static final float RAPID = 0.7f;
 
@@ -55,7 +58,7 @@ final class BlastWatch {
                 DamagingExplosionSpec blast = projectile.getExplosionSpecIfExplosion();
                 if (blast != null) {
                     current.add(projectile);
-                    if (!known.contains(projectile) && isVisible(blast) && !isAlien(projectile)
+                    if (!known.contains(projectile) && brightness(blast) >= FAINT && !isAlien(projectile)
                             && viewport.isNearViewport(projectile.getLocation(), blast.getRadius() * 1.5f)) {
                         start(projectile, blast);
                     }
@@ -70,9 +73,13 @@ final class BlastWatch {
         }
     }
 
-    /** Some large ones have no picture on purpose, for example because a script draws something else. */
-    private static boolean isVisible(DamagingExplosionSpec blast) {
-        return blast.getRadius() > SMALL && blast.isShowGraphic() && (blast.getParticleCount() > 0 || blast.getExplosionColor().getAlpha() > 0);
+    /** From 0 to 1. Some large ones have no flash on purpose, for example because a script draws something else. */
+    private static float brightness(DamagingExplosionSpec blast) {
+        float alpha = blast.getExplosionColor().getAlpha() / 255f;
+        if (!blast.isShowGraphic() || blast.getRadius() <= SMALL || blast.getParticleCount() <= 0 && alpha <= 0f) {
+            return 0f;
+        }
+        return blast.isUseDetailedExplosion() ? 1f : alpha; // the game ignores it for detailed ones
     }
 
     private static boolean isAlien(DamagingProjectileAPI projectile) {
@@ -90,11 +97,10 @@ final class BlastWatch {
     private void start(DamagingProjectileAPI projectile, DamagingExplosionSpec blast) {
         count++;
         WeaponAPI weapon = projectile.getWeapon();
-        Vector2f at = projectile.getLocation(), drift = projectile.getVelocity();
+        Vector2f at = projectile.getLocation();
         Color colour = blast.getExplosionColor();
-        fx.blast(at.x, at.y, drift.x, drift.y, blast.getRadius(),
-                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f,
-                weapon != null && weapon.getRefireDelay() < RAPID);
+        fx.blast(at.x, at.y, blast.getRadius(), colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f,
+                brightness(blast), weapon != null && weapon.getRefireDelay() < RAPID);
     }
 
     /** For the log. */

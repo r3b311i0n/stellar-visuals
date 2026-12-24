@@ -76,6 +76,7 @@
 			"light":"graphics/svfx/fx/svfx_fx_light.png",
 			"smoke":"graphics/svfx/fx/svfx_fx_smoke.png",
 			"fire":"graphics/svfx/fx/svfx_fx_fire.png",
+			"noise":"graphics/svfx/fx/svfx_fx_noise.png",
 		},
 	},
 	"plugins":{

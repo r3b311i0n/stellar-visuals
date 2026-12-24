@@ -1,13 +1,14 @@
 """Generates the pictures for fire, smoke and light in combat, in graphics/svfx/fx/.
 
-Usage: python tools/make_effects.py [--draft] [light] [smoke] [fire]     (no names = all)
+Usage: python tools/make_effects.py [--draft] [light] [smoke] [fire] [noise]     (no names = all)
 --draft works at half the resolution: about 8x faster, for tuning only.
 
-All three are sheets of 1024x1024 px, the largest size the game makes mipmaps for. Smaller mipmaps mix neighbouring
+The first three are sheets of 1024x1024 px, the largest size the game makes mipmaps for. Smaller mipmaps mix neighbouring
 tiles, so every tile keeps an empty margin. FxTiles.java knows where each tile is.
   svfx_fx_light  white, shape in alpha. For additive drawing
   svfx_fx_smoke  2x2 puffs, lit from above, thickness in alpha. For normal drawing
   svfx_fx_fire   4x4 puffs, white, heat in alpha. For the fire shader
+  svfx_fx_noise  256x256 px, repeats in both directions. For engine flames and trails: red = fine, green and blue = coarse
 """
 import os
 import sys
@@ -218,7 +219,26 @@ def fire(size, pool):
     save("fire", np.ones_like(alpha), alpha)
 
 
-SHEETS = {"light": light, "smoke": smoke, "fire": fire}
+def cloud(size, seed, lowest, falloff):
+    """Noise that repeats at the edges, evenly spread over 0..1. lowest: how many of its largest lumps fit across."""
+    across = np.fft.fftfreq(size, 1 / size)
+    f = np.hypot(*np.meshgrid(across, across))
+    strength = np.where(f >= lowest, np.maximum(f, 1) ** -falloff, 0) * np.exp(-(f / (size * 0.3)) ** 4)
+    rng = np.random.default_rng(seed)
+    waves = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size, size))) * strength).real
+    rank = np.empty(size * size, np.float32)
+    rank[np.argsort(waves, axis=None)] = np.linspace(0, 1, size * size)
+    return rank.reshape(size, size)
+
+
+def noise(size, pool):
+    channels = [cloud(256, 21, 5, 1.6), cloud(256, 22, 2, 2.2), cloud(256, 23, 2, 2.2)]
+    path = OUT / "svfx_fx_noise.png"
+    Image.fromarray((np.stack(channels, -1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
+    print(f"{path.name}  {path.stat().st_size // 1024} KiB")
+
+
+SHEETS = {"light": light, "smoke": smoke, "fire": fire, "noise": noise}
 
 
 def main():

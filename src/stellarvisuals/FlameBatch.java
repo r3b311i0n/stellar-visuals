@@ -1,0 +1,91 @@
+package stellarvisuals;
+
+import java.awt.Color;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
+
+/**
+ * Draws engine flames, one rectangle per engine for flame and glow together. Call begin, flame for each engine, then end.
+ * The preview uses this class too, so it must not know the game.
+ */
+public final class FlameBatch {
+
+    /** Ships that turn faster than this don't bend their flames any further. In degrees per second. */
+    private static final float FASTEST_TURN = 90f;
+    /** Degrees at the end of the flame for each degree per second, as in the game. */
+    private static final float BEND = 0.15f;
+
+    private float strength;
+    private int drawn;
+
+    /**
+     * Always follow with {@link #end()}, in a finally block.
+     *
+     * @param program  from svfx_engine
+     * @param noise    texture ID of svfx_fx_noise.png
+     * @param strength 1 is the intended look
+     */
+    public void begin(int program, int noise, float strength) {
+        this.strength = strength;
+        drawn = 0;
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        // Where flames overlap they come closer to white, but never get there. Simply added up, a row of them would be one flat bar
+        GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_COLOR);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, noise);
+        GL20.glUseProgram(program);
+        GL11.glBegin(GL11.GL_QUADS);
+    }
+
+    public void end() {
+        GL11.glEnd();
+        GL20.glUseProgram(0);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        GL11.glPopAttrib();
+    }
+
+    /** Flames drawn since begin. */
+    public int drawn() {
+        return drawn;
+    }
+
+    /**
+     * @param angle    where it points, in degrees
+     * @param turning  how fast the ship turns, in degrees per second
+     * @param alpha    of the ship
+     * @param time     see FlameState
+     * @param seed     0 to 1, so that no two flames look the same
+     */
+    public void flame(FlameShape shape, float x, float y, float angle, float turning, Color flame, Color glow, float alpha,
+                      float time, float seed) {
+        float visible = strength * alpha * shape.strength;
+        if (visible <= 0f || shape.length <= 0f) {
+            return;
+        }
+        drawn++;
+        float bend = (float) Math.tan(Math.toRadians(-BEND * Math.max(-FASTEST_TURN, Math.min(FASTEST_TURN, turning))));
+        float radius = shape.glowRadius;
+        float left = -Math.max(radius, 0.5f * shape.width);
+        float right = Math.max(radius, 1.1f * shape.length);
+        float side = Math.max(radius, shape.width * (0.8f + 1.2f * shape.fan) + Math.abs(bend) * shape.length);
+
+        GL11.glColor4f(flame.getRed() / 255f, flame.getGreen() / 255f, flame.getBlue() / 255f, visible * flame.getAlpha() / 255f);
+        GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, shape.thrust, shape.fan, bend, radius);
+        GL13.glMultiTexCoord4f(GL13.GL_TEXTURE2, glow.getRed() / 255f, glow.getGreen() / 255f, glow.getBlue() / 255f,
+                strength * alpha * shape.glowStrength * glow.getAlpha() / 255f);
+        GL13.glMultiTexCoord2f(GL13.GL_TEXTURE3, time, seed);
+        float cos = (float) Math.cos(Math.toRadians(angle)), sin = (float) Math.sin(Math.toRadians(angle));
+        corner(shape, x, y, cos, sin, left, -side);
+        corner(shape, x, y, cos, sin, right, -side);
+        corner(shape, x, y, cos, sin, right, side);
+        corner(shape, x, y, cos, sin, left, side);
+    }
+
+    private static void corner(FlameShape shape, float x, float y, float cos, float sin, float along, float across) {
+        GL13.glMultiTexCoord4f(GL13.GL_TEXTURE0, along, across, shape.length, shape.width);
+        GL11.glVertex2f(x + along * cos - across * sin, y + along * sin + across * cos);
+    }
+}

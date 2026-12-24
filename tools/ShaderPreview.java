@@ -24,7 +24,8 @@ import org.lwjgl.opengl.PixelFormat;
  * Compiles the star shaders and draws them off-screen, without starting the game. Run through tools/preview.sh.
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
- * or rocks:scene[:option], boom:hull:seconds:look[:option...] or blast:projectile:seconds:look[:option...], see Rocks, Booms and Blasts at the end.
+ * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
+ * engines:hull:state:look[:option...], see Rocks, Booms, Blasts and Engines at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -66,6 +67,8 @@ public class ShaderPreview {
                 Booms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
                 Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
+                Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
             } else {
                 tiles.add(arg);
             }
@@ -105,11 +108,12 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    default -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    default -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                 }
                 int err = GL11.glGetError();
                 if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
@@ -882,6 +886,217 @@ public class ShaderPreview {
         static Color colour(String json, String key, Color otherwise) {
             var m = java.util.regex.Pattern.compile("\"" + key + "\":\\s*\\[([0-9,]+)\\]").matcher(json);
             return m.find() ? Booms.rgb(m.group(1)) : otherwise;
+        }
+    }
+
+    /**
+     * Engine flames of a real hull: engines:hull:state:look[:option...]. "strip" instead of the state makes one tile per state in STRIP.
+     *   hull = file name in data/hulls     look = vanilla, ours
+     *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), a number (pixels per unit),
+     *             a number with s (seconds, to see the flames move)
+     * The vanilla look follows G.Object(float) in the game exactly. Ours comes from the classes in the jar, so build first.
+     */
+    static class Engines {
+        static final List<String> STRIP = List.of("idle", "half", "full", "boost", "travel", "strafe", "turn", "system");
+        static final Path SHIP_STYLES = Path.of("data/config/engine_styles.json");
+
+        /** @param x forward, y to the left, both from the centre of the ship */
+        record Slot(float x, float y, float angle, float length, float width, boolean hidden, Color colour, Color glow, float glowSize) {}
+
+        /** What the ship does. The last ones are what its system adds: length, width, glow, a colour and how much of it. */
+        record Case(float thrust, boolean brakes, boolean boost, float turning, boolean system,
+                    float moreLength, float moreWidth, float moreGlow, Color to, float share) {}
+
+        static Case state(String name) {
+            return switch (name) {
+                case "off" -> new Case(-1, false, false, 0, false, 0, 0, 0, null, 0);
+                case "idle" -> new Case(0, false, false, 0, false, 0, 0, 0, null, 0);
+                case "half" -> new Case(0.3f, false, false, 0, false, 0, 0, 0, null, 0);
+                case "most" -> new Case(0.45f, false, false, 0, false, 0, 0, 0, null, 0);
+                case "full" -> new Case(1, false, false, 0, false, 0, 0, 0, null, 0);
+                case "boost" -> new Case(1, false, true, 0, false, 0, 0, 0, null, 0);
+                case "travel" -> new Case(1, false, false, 0, false, 3, 2, 1, Color.WHITE, 0.25f); // traveldrive.system
+                case "strafe" -> new Case(0, true, false, 0, false, 0, 0, 0, null, 0);
+                case "turn" -> new Case(1, false, false, 45, false, 0, 0, 0, null, 0);
+                case "system" -> new Case(1, false, false, 0, true, 0, 0, 1, null, 0); // maneuveringjets.system
+                case "shift" -> new Case(1, false, false, 0, true, 2, 0, 1, new Color(100, 255, 100), 0.67f);
+                default -> throw new IllegalArgumentException("Unknown state " + name);
+            };
+        }
+
+        static final float DT = 1 / 60f;
+        static int flame;
+        static float start;
+
+        static void draw(String name, String stateName, String look, List<String> options) throws Exception {
+            var hull = Booms.hull(name);
+            List<Slot> slots = slots(name);
+            Case state = state(stateName);
+            float zoom = hull.fighter() ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (hull.height() + 130f));
+            start = 3f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.matches("[0-9.]+s")) start = Float.parseFloat(option.replace("s", ""));
+            }
+            if (options.contains("black")) {
+                Rocks.view(zoom);
+            } else {
+                Booms.backdrop(zoom, options.contains("bright"));
+            }
+            float up = options.contains("wide") || hull.fighter() ? 0 : TILE / zoom / 2 - hull.height() / 2 - 8;
+            if (options.contains("close")) {
+                up = hull.height() / 2 + TILE / zoom * 0.25f;
+            }
+            ship(name, hull, 0, up, slots, state, look);
+        }
+
+        /** Heads up, with the middle of its picture at the given place. */
+        static void ship(String name, Booms.Hull hull, float x, float y, List<Slot> slots, Case state, String look) throws Exception {
+            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            String[] centre = Booms.find(json, "\\n {4}\"center\":\\s*\\[\\s*([0-9.]+,\\s*[0-9.]+)").split(",");
+            Rocks.picture(hull.sprite(), x, y, hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
+            x += Float.parseFloat(centre[0].trim()) - hull.width() / 2;
+            y += Float.parseFloat(centre[1].trim()) - hull.height() / 2;
+            flames(slots, x, y, 90, state, look, hull.fighter() ? stellarvisuals.FlameShape.Kind.FIGHTER : stellarvisuals.FlameShape.Kind.SHIP);
+        }
+
+        static void flames(List<Slot> slots, float x, float y, float facing, Case state, String look, stellarvisuals.FlameShape.Kind kind) throws Exception {
+            var flames = new stellarvisuals.FlameState(slots.size(), start);
+            for (float t = 0; t < 1.5f; t += DT) {
+                flames.advance(DT, 1.5f - t < state.thrust(), state.brakes(), state.boost(), state.system());
+                for (int i = 0; i < slots.size(); i++) {
+                    flames.advanceEngine(i, DT, state.thrust() < 0);
+                }
+            }
+            var batch = new stellarvisuals.FlameBatch();
+            var shape = new stellarvisuals.FlameShape();
+            if (look.equals("ours")) {
+                if (flame == 0) {
+                    flame = program(Files.readString(mod.resolve("data/shaders/svfx_engine.vert")), Files.readString(mod.resolve("data/shaders/svfx_engine.frag")), "engine");
+                }
+                int noise = Booms.sheet("noise");
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+                batch.begin(flame, noise, Booms.STRENGTH);
+            }
+            float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
+            for (int i = 0; i < slots.size(); i++) {
+                Slot slot = slots.get(i);
+                float level = slot.hidden() ? flames.hiddenLevel(i) : flames.level(i);
+                if (level <= 0f) continue;
+                float atX = x + slot.x() * cos - slot.y() * sin, atY = y + slot.x() * sin + slot.y() * cos;
+                Color colour = shifted(slot.colour(), state), glow = shifted(slot.glow(), state);
+                if (look.equals("ours")) {
+                    shape.set(kind, slot.length(), slot.width(), slot.glowSize(), level, flames, state.moreLength(), state.moreWidth(), state.moreGlow());
+                    batch.flame(shape, atX, atY, facing + slot.angle(), state.turning(), colour, glow, 1f, flames.time(), (i * 0.618f) % 1f);
+                } else {
+                    vanilla(slot, kind, atX, atY, facing + slot.angle(), level, state, flames, colour, glow, (flames.time() + i * 0.618f) % 1f);
+                }
+            }
+            if (look.equals("ours")) {
+                batch.end();
+            }
+        }
+
+        static Color shifted(Color c, Case state) {
+            if (state.to() == null) return c;
+            float s = state.share();
+            return new Color((int) (c.getRed() + (state.to().getRed() - c.getRed()) * s), (int) (c.getGreen() + (state.to().getGreen() - c.getGreen()) * s),
+                    (int) (c.getBlue() + (state.to().getBlue() - c.getBlue()) * s));
+        }
+
+        static void vanilla(Slot slot, stellarvisuals.FlameShape.Kind kind, float x, float y, float angle, float level, Case state,
+                            stellarvisuals.FlameState flames, Color colour, Color glow, float scroll) throws Exception {
+            boolean fighter = kind == stellarvisuals.FlameShape.Kind.FIGHTER;
+            float wide = Math.max((float) Math.pow(Math.min(level, 0.8f) / 0.8f, 2), 0.45f);
+            float longer = (float) Math.pow(Math.max(0f, level - 0.8f) / 0.2f, 2);
+            if (state.thrust() <= 0f) {
+                wide = Math.max(0.09f, level - 0.8f) / 0.2f;
+                longer = Math.max(0f, level - 0.8f) / 0.2f;
+            }
+            float spread = 90f * flames.fan();
+            wide *= (spread + 90f) / 90f;
+            float full = slot.length() * (1f + 0.25f * flames.boost() + state.moreLength());
+            float length = full * (0.2f + 0.8f * longer);
+            float plain = slot.width() * (0.1f + 0.9f * wide);
+            float width = plain * (1f + state.moreWidth());
+            float fanned = (1f - length / full) * spread, bend = -state.turning() * 0.15f;
+            float begin = Math.min(plain / 2f, length / 4f);
+            float strength = Math.min(1f, level / 0.4f);
+
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, y, 0);
+            GL11.glRotatef(angle, 0, 0, 1);
+            Rocks.bind(core.resolve("graphics/fx/engineglow32.png"));
+            float strips = fighter ? 3 : 6;
+            for (int i = 0; i < strips; i++) {
+                GL11.glPushMatrix();
+                GL11.glRotatef((strips - i - 1) / strips * bend, 0, 0, 1);
+                if (!fighter) {
+                    float side = i % 2 == 0 ? -1f : 1f;
+                    GL11.glRotatef((3f - (i + 1) / 2f - 1f) / 3f * side * 2f * fanned, 0, 0, 1);
+                }
+                GL11.glTranslatef((strips - i - 1) * begin / (strips * 2f), 0, 0);
+                GL11.glScalef(0.5f + 0.5f * (i + 1) / strips, (strips - i) / strips, 1);
+                GL11.glBegin(GL11.GL_QUAD_STRIP);
+                strip(colour, i * 5f * strength, scroll, 0, width);
+                strip(colour, (fighter ? 255f : 100f) * strength, scroll + begin / length, begin, width);
+                strip(colour, 0, scroll + level, length, width);
+                GL11.glEnd();
+                GL11.glPopMatrix();
+                scroll += 1f / strips;
+            }
+            if (!fighter) {
+                Rocks.bind(core.resolve("graphics/fx/engineflame32.png"));
+                GL11.glRotatef((float) Math.sin(flames.time() * 4f) * 0.5f, 0, 0, 1);
+                GL11.glScalef(0.9f, 1, 1);
+                colour(colour, level * 50f * strength);
+                Rocks.corners(0, -width / 2f, length, width / 2f, 0.01f, 0.01f, 0.99f, 0.99f);
+            }
+            float flash = 0.75f * (float) Math.sqrt(flames.flash());
+            float size = plain * (2f + flames.boost() + 2f * state.moreGlow());
+            float light = Math.min(strength, 0.75f * Math.max(Math.max(0.25f * flames.boost(), 0.5f * flames.fan()), Math.max(flash, 0.6f)));
+            size *= fighter ? 0.66f : kind == stellarvisuals.FlameShape.Kind.MISSILE ? 2f : 1f;
+            if (light < 0.5f) {
+                size *= 0.15f + 0.85f * light / 0.5f;
+            }
+            float ring = slot.glowSize() * (2f * size + Math.min(size, 15f) * flames.boost() * (1f + flash));
+            Path blob = core.resolve("graphics/fx/hit_glow.png");
+            Rocks.picture(blob, 0, 0, ring, ring, 0, glow, light, true);
+            Rocks.picture(blob, 0, 0, slot.glowSize() * 0.75f * size, slot.glowSize() * 0.75f * size, 0, Color.WHITE, light, true);
+            GL11.glPopMatrix();
+        }
+
+        static void strip(Color colour, float alpha, float u, float x, float width) {
+            colour(colour, alpha);
+            GL11.glTexCoord2f(u, 0.01f);
+            GL11.glVertex2f(x, -width / 2f);
+            GL11.glTexCoord2f(u, 0.99f);
+            GL11.glVertex2f(x, width / 2f);
+        }
+
+        static void colour(Color c, float alpha) {
+            GL11.glColor4ub((byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue(), (byte) (int) alpha);
+        }
+
+        static List<Slot> slots(String hull) throws Exception {
+            String json = Files.readString(core.resolve("data/hulls/" + hull + ".ship")).replaceAll("#[^\\n]*", "");
+            String list = json.substring(json.indexOf("\"engineSlots\""));
+            list = list.substring(0, list.indexOf("\n    ]"));
+            List<Slot> slots = new ArrayList<>();
+            for (String part : list.split("\\{")) {
+                if (!part.contains("\"length\"")) continue;
+                String[] at = Booms.find(part, "\"location\":\\s*\\[\\s*([-0-9.]+,\\s*[-0-9.]+)").split(",");
+                String style = Booms.find(part, "\"style\":\\s*\"(\\w+)\"");
+                String styles = Files.readString(core.resolve(SHIP_STYLES)).replaceAll("#[^\\n]*", "");
+                styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
+                styles = styles.substring(0, styles.indexOf('}'));
+                Color colour = Blasts.colour(styles, "engineColor", null);
+                slots.add(new Slot(Float.parseFloat(at[0].trim()), Float.parseFloat(at[1].trim()), Blasts.number(part, "angle", 180f),
+                        Blasts.number(part, "length", 0f), Blasts.number(part, "width", 0f), Blasts.number(part, "contrailSize", 0f) == 128f,
+                        colour, Blasts.colour(styles, "glowAlternateColor", colour), Blasts.number(styles, "glowSizeMult", 1f)));
+            }
+            return slots;
         }
     }
 }

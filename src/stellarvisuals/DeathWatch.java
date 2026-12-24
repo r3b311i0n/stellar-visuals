@@ -1,8 +1,10 @@
 package stellarvisuals;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
@@ -21,9 +23,10 @@ import org.lwjgl.util.vector.Vector2f;
 /**
  * Notices when a ship is about to die, keeps the game from drawing its explosion, and starts ours instead.
  *
- * The game draws nothing if a ship's explosion scale is 0.005 or less, but still plays the sound and marks the place on the
- * map if it is above 0. So the scale is low between the two calls below, which happen within one and the same hit, and
- * nobody else ever sees that value.
+ * If the explosion scale of a dying ship is 0.005 or less, the game draws nothing, but still plays the sound and marks the
+ * place on the map if it is above 0. For small wrecks it always draws a fireball, but at such a scale that is a speck under
+ * ours. So the scale is low between the two calls below, which happen within one and the same hit, and nobody else ever
+ * sees that value.
  *
  * GraphicsLib adds its own effects one frame later. Suppressed for that frame, the white glow, ripple and light are gone,
  * but the wreck still burns. Shockwave brings back ripple and light.
@@ -45,6 +48,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     /** Ships in the middle of a deadly hit. More than one, because the modules of a ship die within the hit that kills it. */
     private final Map<ShipAPI, Death> pending = new IdentityHashMap<>();
     private final Set<ShipAPI> pieces = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Those that appeared in the last frame. */
+    private final List<ShipAPI> newPieces = new ArrayList<>();
     private final Queue<FighterWreck> fighterWrecks = new ArrayDeque<>();
     private float time = 0f;
     private int confirmed = 0, cancelled = 0, late = 0;
@@ -56,6 +61,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     /** The ship as it was before it died. A wreck that breaks in two has another size right away. */
     static final class Death {
         final boolean wreck;
+        /** Already destroyed. The game removes such ships only when all hits of a frame are done, so more can follow. */
+        final boolean gone;
         final ShipAPI.HullSize hullSize;
         final float scale;
         final Vector2f location, velocity;
@@ -63,16 +70,19 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         /** Width of the fireball the game would draw. */
         final float size;
 
-        Death(ShipAPI ship) {
+        Death(ShipAPI ship, boolean gone) {
+            this.gone = gone;
             wreck = ship.isHulk();
             hullSize = ship.getHullSize();
             scale = ship.getExplosionScale();
-            location = new Vector2f(ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
+            // The pieces of a wreck share one shield, which stays with the first of them
+            location = new Vector2f(wreck || ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
             velocity = new Vector2f(ship.getExplosionVelocityOverride() != null
                     ? ship.getExplosionVelocityOverride() : ship.getVelocity());
             facing = (float) Math.toRadians(ship.getFacing());
-            halfLength = ship.getSpriteAPI().getHeight() / 2f;
-            halfWidth = ship.getSpriteAPI().getWidth() / 2f;
+            // They also keep the picture of the whole ship
+            halfLength = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getHeight() / 2f;
+            halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getWidth() / 2f;
             size = fireball(ship);
         }
     }
@@ -98,7 +108,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     public boolean notifyAboutToTakeHullDamage(Object param, ShipAPI ship, Vector2f point, float damageAmount) {
         if (!broken && canBeDeadly(ship, damageAmount) && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
             try {
-                pending.put(ship, new Death(ship));
+                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship)));
                 ship.setExplosionScale(HIDDEN);
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
@@ -107,10 +117,12 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         return false; // true would save the ship
     }
 
-    /** The game also calls this for each hit on a wreck. How much a wreck can take is only known afterwards. */
+    /**
+     * The game also calls this for each hit on a wreck. How much a wreck can take is only known afterwards. Some scripts set
+     * the hitpoints to 0 themselves and then finish the ship with a small hit.
+     */
     private static boolean canBeDeadly(ShipAPI ship, float damageAmount) {
-        return ship.isHulk() ? ship.getCollisionRadius() <= SMALL_WRECK
-                : ship.getHitpoints() > 0f && damageAmount >= ship.getHitpoints();
+        return ship.isHulk() ? ship.getCollisionRadius() <= SMALL_WRECK : damageAmount >= ship.getHitpoints();
     }
 
     /** Some ships are meant to vanish without one, and scripts give others a special one. */
@@ -130,7 +142,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         ship.setExplosionScale(death.scale);
         boolean remains = engine.isEntityInPlay(ship);
         if (death.wreck) {
-            if (remains) {
+            if (remains || death.gone) {
                 return;
             }
         } else if (ship.isHulk()) {
@@ -176,8 +188,14 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             return;
         }
         try {
+            // GraphicsLib takes note of a ship one frame after it has appeared, or two if a script broke the wreck
+            for (ShipAPI piece : newPieces) {
+                ShipDestructionEffects.suppressEffects(piece, true, true);
+            }
+            newPieces.clear();
             for (ShipAPI ship : engine.getShips()) {
                 if (ship.isPiece() && pieces.add(ship)) {
+                    newPieces.add(ship);
                     breakOff(ship);
                 }
             }
@@ -193,20 +211,29 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     /** A wreck has just broken in two, and this is the new half. GraphicsLib would show another ship explosion. */
     private void breakOff(ShipAPI piece) {
         ShipDestructionEffects.suppressEffects(piece, true, true);
+        Vector2f at = piece.getLocation();
         ShipAPI rest = null;
+        float nearest = Float.MAX_VALUE;
         for (ShipAPI ship : engine.getShips()) {
-            if (ship.getId().equals(piece.getParentPieceId())) {
-                rest = ship;
+            // All pieces of a ship have the same ID, also this one. It broke off from the one beside it
+            if (ship != piece && ship.isPiece() && ship.getId().equals(piece.getParentPieceId())) {
+                float distance = Vector2f.sub(ship.getLocation(), at, null).lengthSquared();
+                if (distance < nearest) {
+                    nearest = distance;
+                    rest = ship;
+                }
             }
         }
         if (rest == null || hasOwnExplosion(rest)) {
             return;
         }
-        Vector2f between = Vector2f.add(piece.getLocation(), rest.getLocation(), null);
-        between.scale(0.5f);
-        float radius = Math.min(piece.getCollisionRadius(), rest.getCollisionRadius());
-        if (engine.getViewport().isNearViewport(between, radius * 2f)) {
-            fx.breakUp(between.x, between.y, piece.getVelocity().x, piece.getVelocity().y, radius);
+        // The break is closer to the smaller half
+        float radius = piece.getCollisionRadius(), otherRadius = rest.getCollisionRadius();
+        float share = radius / (radius + otherRadius);
+        Vector2f there = new Vector2f(at.x + share * (rest.getLocation().x - at.x), at.y + share * (rest.getLocation().y - at.y));
+        float smaller = Math.min(radius, otherRadius);
+        if (engine.getViewport().isNearViewport(there, smaller * 2f)) {
+            fx.breakUp(there.x, there.y, piece.getVelocity().x, piece.getVelocity().y, smaller);
         }
     }
 

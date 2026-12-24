@@ -44,8 +44,13 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
 - All pieces of a wreck share ID, shield and picture of the whole ship. Use `getLocation()` and the collision radius for them.
 - **Blasts** of torpedoes and mines (`BlastWatch`) are only read, because their spec also holds the damage. Fire and ring stay inside the damage radius and don't take over the torpedo's speed. Omega, Threat and Dweller weapons keep their own look.
-- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours` and `blast:<projectile>:strip:ours`, with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
-- The log has one line per battle with counts. `restored late` should be 0.
+- **Engine flames:** the API can't read the flame level, so `FlameState` repeats the game's rules. Never call `setFlameLevel`, `extendFlame`, `fadeToOtherColor` or `forceFlameout`: they change flight or can't be undone.
+- `ShipFlames` hides the game's flames only between `BELOW_SHIPS_LAYER` and `BELOW_INDICATORS_LAYER`, because menus also call `ShipRenderListener`. It uses a ship's full transparency, or flames would give away a ship that fades out.
+- `MissileFlames` blanks colour and glow size of the engine slots from `BELOW_INDICATORS_LAYER` to `ABOVE_SHIPS_AND_MISSILES_LAYER`. The colour has to be transparent black: colour shifts make any other visible again.
+- **Fleet trails:** the game's points and colours are part of the save. Only `Contrail.color` may change, and only within a frame. Multiply by view, sensor and contact alpha, or unidentified fleets show.
+- `FleetTrails` and `MissileFlames` use game classes outside the API (`campaign.fleet.*`, `loading.specs.EngineSlot`). Check both after a game update.
+- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours`, `trails:straight:ours`, with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
+- The log has one line per battle for each effect. `restored late` should be 0.
 
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.

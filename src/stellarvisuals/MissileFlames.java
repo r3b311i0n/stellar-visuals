@@ -18,6 +18,7 @@ import com.fs.starfarer.api.combat.MissileAPI;
 import com.fs.starfarer.api.combat.ShipEngineControllerAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.util.ColorShifterAPI;
+import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -73,7 +74,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
             for (int i = 0; i < slots.length; i++) {
                 seeds[i] = random.nextFloat();
             }
-            state = slots.length > 0 && canDraw(missile) ? new FlameState(slots.length, random.nextFloat() * 100f) : null;
+            state = slots.length > 0 && canDraw(missile) && !hasOwnPicture(slots) ? new FlameState(slots.length, random.nextFloat() * 100f) : null;
         }
 
         void hide() {
@@ -113,6 +114,25 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
             }
         }
         return true;
+    }
+
+    /** Flames with pictures of their own look different on purpose. The API doesn't show the style of a missile's engines. */
+    private static boolean hasOwnPicture(EngineSlotAPI[] slots) {
+        try {
+            for (EngineSlotAPI each : slots) {
+                if (each instanceof EngineSlot slot
+                        && (isSet(slot.getGlowTexture()) || isSet(slot.getOutlineTexture()) || slot.isOmegaMode())) {
+                    return true;
+                }
+            }
+        } catch (LinkageError e) {
+            // The game's own class has changed. Such missiles are rare, so all others keep our flames
+        }
+        return false;
+    }
+
+    private static boolean isSet(String picture) {
+        return picture != null && !picture.isEmpty();
     }
 
     @Override

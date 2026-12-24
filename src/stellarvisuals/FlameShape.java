@@ -36,6 +36,8 @@ public final class FlameShape {
     float fan;
     /** Of everything, 0 to 1. Only lower if the engine starts or goes out. */
     float strength;
+    /** 1, or less if a ship system makes the flame wider: its share of the new width. */
+    float narrow;
     /** Radius and brightness of the glow around the nozzle. */
     float glowRadius, glowStrength;
 
@@ -56,6 +58,7 @@ public final class FlameShape {
         float wider = 1f - (1f - thrust) * (1f - thrust);
         float plainWidth = slotWidth * (IDLE_WIDTH + (1f - IDLE_WIDTH) * wider) * (1f + state.fan());
         width = plainWidth * (1f + moreWidth);
+        narrow = 1f / Math.max(1f, 1f + moreWidth);
 
         // Same as in the game, see G.Object(float) there
         float light = 0.75f * Math.max(0.6f, 0.75f * (float) Math.sqrt(state.flash()));

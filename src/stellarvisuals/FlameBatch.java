@@ -17,6 +17,9 @@ public final class FlameBatch {
     /** Degrees at the end of the flame for each degree per second, as in the game. */
     private static final float BEND = 0.15f;
 
+    /** How much more the flame fades than the ship. Its gas is far denser than it takes to be white, so it would stay white too long. */
+    private static final float DENSE = 3.5f;
+
     private float strength;
 
     /**
@@ -56,21 +59,23 @@ public final class FlameBatch {
      */
     public void flame(FlameShape shape, float x, float y, float angle, float turning, Color flame, Color glow, float alpha,
                       float time, float seed) {
-        float visible = strength * alpha * shape.strength;
-        if (visible <= 0f || shape.length <= 0f) {
+        if (alpha <= 0f || shape.length <= 0f) {
             return;
         }
+        float visible = alpha * shape.strength * flame.getAlpha() / 255f;
+        visible /= 1f + DENSE * (1f - visible);
         float bend = (float) Math.tan(Math.toRadians(-BEND * Math.max(-FASTEST_TURN, Math.min(FASTEST_TURN, turning))));
-        float radius = shape.glowRadius;
-        float left = -Math.max(radius, 0.5f * shape.width);
+        float radius = shape.glowRadius * (0.16f + 0.84f * alpha); // when a ship fades, the game also makes it smaller
+        float left = -Math.max(radius, 0.8f * shape.width);
         float right = Math.max(radius, 1.1f * shape.length);
         float side = Math.max(radius, shape.width * (0.8f + 1.2f * shape.fan) + Math.abs(bend) * shape.length);
 
-        GL11.glColor4f(flame.getRed() / 255f, flame.getGreen() / 255f, flame.getBlue() / 255f, visible * flame.getAlpha() / 255f);
+        // OpenGL limits these four to 1, so the brightness isn't among them
+        GL11.glColor4f(flame.getRed() / 255f, flame.getGreen() / 255f, flame.getBlue() / 255f, shape.narrow);
         GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, shape.thrust, shape.fan, bend, radius);
         GL13.glMultiTexCoord4f(GL13.GL_TEXTURE2, glow.getRed() / 255f, glow.getGreen() / 255f, glow.getBlue() / 255f,
                 strength * alpha * shape.glowStrength * glow.getAlpha() / 255f);
-        GL13.glMultiTexCoord2f(GL13.GL_TEXTURE3, time, seed);
+        GL13.glMultiTexCoord3f(GL13.GL_TEXTURE3, time, seed, strength * visible);
         float cos = (float) Math.cos(Math.toRadians(angle)), sin = (float) Math.sin(Math.toRadians(angle));
         corner(shape, x, y, cos, sin, left, -side);
         corner(shape, x, y, cos, sin, right, -side);

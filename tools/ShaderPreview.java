@@ -899,13 +899,14 @@ public class ShaderPreview {
      * state in STRIP.
      *   hull = file name in data/hulls or data/weapons/proj     look = vanilla, ours
      *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), volley (five of them),
-     *             a number (pixels per unit), a number with s (seconds, to see the flames move)
+     *             a number (pixels per unit), a number with s (seconds, to see the flames move), a with a number (how visible the ship is:
+     *             a0.25 is a cloaked phase ship)
      * engines:fighters and engines:missiles are sheets with several of them in two states, the game's on the left and ours on the right
      * of each pair.
      * The vanilla look follows G.Object(float) in the game exactly. Ours comes from the classes in the jar, so build first.
      */
     static class Engines {
-        static final List<String> STRIP = List.of("idle", "half", "full", "boost", "travel", "strafe", "turn", "system");
+        static final List<String> STRIP = List.of("idle", "half", "full", "boost", "travel", "burn", "strafe", "turn", "system");
         static final Path SHIP_STYLES = Path.of("data/config/engine_styles.json");
 
         /** @param x forward, y to the left, both from the centre of the ship */
@@ -924,6 +925,7 @@ public class ShaderPreview {
                 case "full" -> new Case(1, false, false, 0, false, 0, 0, 0, null, 0);
                 case "boost" -> new Case(1, false, true, 0, false, 0, 0, 0, null, 0);
                 case "travel" -> new Case(1, false, false, 0, false, 3, 2, 1, Color.WHITE, 0.25f); // traveldrive.system
+                case "burn" -> new Case(1, false, false, 0, false, 1.5f, 2, 1, null, 0); // burndrive.system
                 case "strafe" -> new Case(0, true, false, 0, false, 0, 0, 0, null, 0);
                 case "turn" -> new Case(1, false, false, 45, false, 0, 0, 0, null, 0);
                 case "system" -> new Case(1, false, false, 0, true, 0, 0, 1, null, 0); // maneuveringjets.system
@@ -948,7 +950,7 @@ public class ShaderPreview {
 
         static final float DT = 1 / 60f;
         static int flame;
-        static float start;
+        static float start, alpha;
 
         static void draw(String name, String stateName, String look, List<String> options) throws Exception {
             Body body = body(name);
@@ -956,7 +958,9 @@ public class ShaderPreview {
             boolean small = body.kind() != stellarvisuals.FlameShape.Kind.SHIP;
             float zoom = small ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (body.height() + 130f));
             start = 3f;
+            alpha = 1f;
             for (String option : options) {
+                if (option.matches("a[0-9.]+")) alpha = Float.parseFloat(option.substring(1));
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 if (option.matches("[0-9.]+s")) start = Float.parseFloat(option.replace("s", ""));
             }
@@ -978,7 +982,7 @@ public class ShaderPreview {
                     if (flames) {
                         flames(body.slots(), x + at[0], y + at[1], 90, state, look, body.kind());
                     } else {
-                        Rocks.picture(body.sprite(), at[0], up + at[1], body.width(), body.height(), 0, Color.WHITE, 1f, false);
+                        Rocks.picture(body.sprite(), at[0], up + at[1], body.width(), body.height(), 0, Color.WHITE, alpha, false);
                     }
                 }
             }
@@ -1031,7 +1035,7 @@ public class ShaderPreview {
                 Color colour = shifted(slot.colour(), state), glow = shifted(slot.glow(), state);
                 if (look.equals("ours")) {
                     shape.set(kind, slot.length(), slot.width(), slot.glowSize(), level, flames, state.moreLength(), state.moreWidth(), state.moreGlow());
-                    batch.flame(shape, atX, atY, facing + slot.angle(), state.turning(), colour, glow, 1f, flames.time(), (i * 0.618f) % 1f);
+                    batch.flame(shape, atX, atY, facing + slot.angle(), state.turning(), colour, glow, alpha, flames.time(), (i * 0.618f) % 1f);
                 } else {
                     vanilla(slot, kind, atX, atY, facing + slot.angle(), level, state, flames, colour, glow, (flames.time() + i * 0.618f) % 1f);
                 }
@@ -1065,7 +1069,7 @@ public class ShaderPreview {
             float width = plain * (1f + state.moreWidth());
             float fanned = (1f - length / full) * spread, bend = -state.turning() * 0.15f;
             float begin = Math.min(plain / 2f, length / 4f);
-            float strength = Math.min(1f, level / 0.4f);
+            float strength = Math.min(1f, level / 0.4f), visible = alpha * strength;
 
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             GL11.glPushMatrix();
@@ -1083,8 +1087,8 @@ public class ShaderPreview {
                 GL11.glTranslatef((strips - i - 1) * begin / (strips * 2f), 0, 0);
                 GL11.glScalef(0.5f + 0.5f * (i + 1) / strips, (strips - i) / strips, 1);
                 GL11.glBegin(GL11.GL_QUAD_STRIP);
-                strip(colour, i * 5f * strength, scroll, 0, width);
-                strip(colour, (fighter ? 255f : 100f) * strength, scroll + begin / length, begin, width);
+                strip(colour, i * 5f * visible, scroll, 0, width);
+                strip(colour, (fighter ? 255f : 100f) * visible, scroll + begin / length, begin, width);
                 strip(colour, 0, scroll + level, length, width);
                 GL11.glEnd();
                 GL11.glPopMatrix();
@@ -1094,12 +1098,12 @@ public class ShaderPreview {
                 Rocks.bind(core.resolve("graphics/fx/engineflame32.png"));
                 GL11.glRotatef((float) Math.sin(flames.time() * 4f) * 0.5f, 0, 0, 1);
                 GL11.glScalef(0.9f, 1, 1);
-                colour(colour, level * 50f * strength);
+                colour(colour, level * 50f * visible);
                 Rocks.corners(0, -width / 2f, length, width / 2f, 0.01f, 0.01f, 0.99f, 0.99f);
             }
             float flash = 0.75f * (float) Math.sqrt(flames.flash());
             float size = plain * (2f + flames.boost() + 2f * state.moreGlow());
-            float light = Math.min(strength, 0.75f * Math.max(Math.max(0.25f * flames.boost(), 0.5f * flames.fan()), Math.max(flash, 0.6f)));
+            float light = Math.min(strength, alpha * 0.75f * Math.max(Math.max(0.25f * flames.boost(), 0.5f * flames.fan()), Math.max(flash, 0.6f)));
             size *= fighter ? 0.66f : kind == stellarvisuals.FlameShape.Kind.MISSILE ? 2f : 1f;
             if (light < 0.5f) {
                 size *= 0.15f + 0.85f * light / 0.5f;

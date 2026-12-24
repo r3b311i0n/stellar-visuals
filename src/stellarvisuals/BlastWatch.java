@@ -1,0 +1,105 @@
+package stellarvisuals;
+
+import java.awt.Color;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.CombatEngineAPI;
+import com.fs.starfarer.api.combat.DamagingProjectileAPI;
+import com.fs.starfarer.api.combat.ViewportAPI;
+import com.fs.starfarer.api.combat.WeaponAPI;
+import com.fs.starfarer.api.loading.DamagingExplosionSpec;
+import org.apache.log4j.Logger;
+import org.lwjgl.util.vector.Vector2f;
+
+/**
+ * Adds our fire to the blasts of torpedoes, mines and large shells, also modded ones. The game keeps blasts in its list of
+ * projectiles for about a tenth of a second. They are only read: what describes a blast also holds its damage.
+ */
+final class BlastWatch {
+
+    private static final Logger LOG = Global.getLogger(BlastWatch.class);
+
+    /** Omega, Threat and Dweller weapons keep their own look. */
+    private static final List<String> ALIEN = List.of("omega", "threat", "dweller");
+
+    /** Flak and the like. The game's own flash covers all of these, and there are too many of them already. */
+    private static final float SMALL = 60f;
+
+    /** Seconds between two shots of a weapon, below which its blasts are kept small. */
+    private static final float RAPID = 0.7f;
+
+    private final CombatEngineAPI engine;
+    private final ExplosionFx fx;
+    private Set<DamagingProjectileAPI> known = Collections.newSetFromMap(new IdentityHashMap<>());
+    private Set<DamagingProjectileAPI> current = Collections.newSetFromMap(new IdentityHashMap<>());
+    private int count = 0;
+    private boolean broken = false;
+
+    BlastWatch(CombatEngineAPI engine, ExplosionFx fx) {
+        this.engine = engine;
+        this.fx = fx;
+    }
+
+    /** Call it while drawing. Hits come at the very end of a frame, so any earlier they would be noticed one frame late. */
+    void lookForNew(ViewportAPI viewport) {
+        if (broken) {
+            return;
+        }
+        try {
+            current.clear();
+            for (DamagingProjectileAPI projectile : engine.getProjectiles()) {
+                DamagingExplosionSpec blast = projectile.getExplosionSpecIfExplosion();
+                if (blast != null) {
+                    current.add(projectile);
+                    if (!known.contains(projectile) && isVisible(blast) && !isAlien(projectile)
+                            && viewport.isNearViewport(projectile.getLocation(), blast.getRadius() * 1.5f)) {
+                        start(projectile, blast);
+                    }
+                }
+            }
+            Set<DamagingProjectileAPI> previous = known;
+            known = current;
+            current = previous;
+        } catch (RuntimeException e) {
+            broken = true;
+            LOG.error("The rest of this battle has no blasts of ours", e);
+        }
+    }
+
+    /** Some large ones have no picture on purpose, for example because a script draws something else. */
+    private static boolean isVisible(DamagingExplosionSpec blast) {
+        return blast.getRadius() > SMALL && blast.isShowGraphic() && (blast.getParticleCount() > 0 || blast.getExplosionColor().getAlpha() > 0);
+    }
+
+    private static boolean isAlien(DamagingProjectileAPI projectile) {
+        WeaponAPI weapon = projectile.getWeapon();
+        for (String tag : ALIEN) {
+            // Mines laid by a ship system have no weapon
+            if (weapon != null ? weapon.getSpec().hasTag(tag)
+                    : projectile.getSource() != null && projectile.getSource().getHullSpec().hasTag(tag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void start(DamagingProjectileAPI projectile, DamagingExplosionSpec blast) {
+        count++;
+        WeaponAPI weapon = projectile.getWeapon();
+        Vector2f at = projectile.getLocation(), drift = projectile.getVelocity();
+        Color colour = blast.getExplosionColor();
+        fx.blast(at.x, at.y, drift.x, drift.y, blast.getRadius(),
+                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f,
+                weapon != null && weapon.getRefireDelay() < RAPID);
+    }
+
+    /** For the log. */
+    @Override
+    public String toString() {
+        return count + " blasts";
+    }
+}

@@ -68,8 +68,11 @@ public final class FxBatch {
         GL11.glEnd();
     }
 
-    /** @param program from FireShader, or 0 to do without: then every puff has one colour and fades evenly */
-    public void drawFire(FxPool pool, int texture, int program) {
+    /**
+     * @param covers  whether the fire hides what is behind it. Not if there is already a glow, which it would darken
+     * @param program from FireShader, or 0 to do without: then every puff has one colour and fades evenly
+     */
+    public void drawFire(FxPool pool, int texture, boolean covers, int program) {
         if (pool.isEmpty()) {
             return;
         }
@@ -78,7 +81,7 @@ public final class FxBatch {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         } else {
             GL20.glUseProgram(program);
-            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA); // the shader decides how much it covers
+            GL11.glBlendFunc(GL11.GL_ONE, covers ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_ONE_MINUS_SRC_COLOR);
         }
         GL11.glBegin(GL11.GL_QUADS);
         for (int n = 0; n < pool.capacity; n++) {

@@ -64,6 +64,8 @@ public class ShaderPreview {
         for (String arg : List.of(args).subList(1, args.length)) {
             if (arg.startsWith("boom:") && arg.contains(":strip:")) {
                 Booms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
+                Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else {
                 tiles.add(arg);
             }
@@ -103,11 +105,11 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (t[0].equals("rocks") || t[0].equals("boom")) {
-                if (t[0].equals("rocks")) {
-                    Rocks.draw(t[1], t.length > 2 ? t[2] : "");
-                } else {
-                    Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+            if (List.of("rocks", "boom", "blast").contains(t[0])) {
+                switch (t[0]) {
+                    case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
+                    case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    default -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                 }
                 int err = GL11.glGetError();
                 if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
@@ -630,9 +632,7 @@ public class ShaderPreview {
                     default -> zoom = Float.parseFloat(option);
                 }
             }
-            Rocks.view(zoom);
-            float back = 2048f * Math.max(1f, TILE / zoom / 2048f);
-            Rocks.picture(core.resolve("graphics/backgrounds/background" + (bright ? 3 : 4) + ".jpg"), 0, 0, back, back, 0, Color.WHITE, 1f, false);
+            backdrop(zoom, bright);
             float grey = 1f - Math.min(1f, time / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
             Rocks.picture(hull.sprite(), 0, 0, hull.width(), hull.height(), 0, new Color(grey, grey, grey), 1f, false);
 
@@ -645,18 +645,20 @@ public class ShaderPreview {
                     glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
                 }
                 case "ours", "plain" -> {
-                    var fx = new stellarvisuals.ExplosionFx(random, 1f);
+                    var fx = stellarvisuals.ExplosionFx.forShips(random, 1f);
                     if (hull.fighter()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
                         fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom());
                     }
-                    ours(fx, time, look.equals("plain"));
+                    smoke(fx, time);
+                    fire(fx, true, look.equals("plain"));
                 }
                 case "break" -> {
-                    var fx = new stellarvisuals.ExplosionFx(random, 1f);
+                    var fx = stellarvisuals.ExplosionFx.forShips(random, 1f);
                     fx.breakUp(0, 0, 0, 0, hull.radius() * 0.6f);
-                    ours(fx, time, false);
+                    smoke(fx, time);
+                    fire(fx, true, false);
                 }
                 default -> throw new IllegalArgumentException("Unknown look " + look);
             }
@@ -669,22 +671,37 @@ public class ShaderPreview {
             }
         }
 
-        /** In the same order as ExplosionRenderer. */
-        static void ours(stellarvisuals.ExplosionFx fx, float time, boolean plain) throws Exception {
-            if (fire == 0) {
-                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
-            }
+        static void backdrop(float zoom, boolean bright) throws Exception {
+            Rocks.view(zoom);
+            float back = 2048f * Math.max(1f, TILE / zoom / 2048f);
+            Rocks.picture(core.resolve("graphics/backgrounds/background" + (bright ? 3 : 4) + ".jpg"), 0, 0, back, back, 0, Color.WHITE, 1f, false);
+        }
+
+        /** Moves on in steps, like the game does, and draws the smoke. */
+        static void smoke(stellarvisuals.ExplosionFx fx, float time) throws Exception {
             for (float t = 0; t < time; t += 1 / 60f) {
                 fx.advance(1 / 60f);
             }
+            int smoke = sheet("smoke");
             var batch = new stellarvisuals.FxBatch();
-            int smoke = sheet("smoke"), flames = sheet("fire"), light = sheet("light");
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
             batch.drawSmoke(fx.smoke, smoke);
-            batch.drawFire(fx.fire, flames, plain ? 0 : fire);
+            batch.end();
+            System.out.printf("%.2f s: %d smoke", time, batch.drawn());
+        }
+
+        /** The rest, in the same order as ExplosionRenderer. The game draws its own particles before this. */
+        static void fire(stellarvisuals.ExplosionFx fx, boolean covers, boolean plain) throws Exception {
+            if (fire == 0) {
+                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
+            }
+            int flames = sheet("fire"), light = sheet("light");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawFire(fx.fire, flames, covers, plain ? 0 : fire);
             batch.drawLight(fx.light, light);
             batch.end();
-            System.out.printf("%.2f s: %d quads (%d smoke, %d fire, %d light in use)%n", time, batch.drawn(), fx.smoke.alive(), fx.fire.alive(), fx.light.alive());
+            System.out.printf(", %d fire and light. In use: %s%n", batch.drawn(), fx);
         }
 
         static int fire;
@@ -769,6 +786,101 @@ public class ShaderPreview {
         static Color rgb(String list) {
             String[] c = list.split(",");
             return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
+        }
+    }
+
+    /**
+     * Blasts of torpedoes, mines and large shells next to a cruiser: blast:projectile:seconds:look[:option...], or "strip" as above.
+     *   projectile = file name in data/weapons/proj     look = vanilla, ours (on top of vanilla), plain (ours without shaders)
+     *   options = bright, rapid, edge (circles where the damage ends and where it is full), a number (pixels per unit)
+     * The vanilla look follows DamagingExplosion.init and the hit glow in Missile.notifyDealtDamage, at its mean size.
+     */
+    static class Blasts {
+        static final List<String> STRIP = List.of("0.03", "0.1", "0.2", "0.4", "0.6", "0.9");
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            String json = Files.readString(core.resolve("data/weapons/proj/" + name + ".proj")).replaceAll("#[^\\n]*", "");
+            String spec = json.substring(json.indexOf("\"explosionSpec\""));
+            spec = spec.substring(0, spec.indexOf('}'));
+            float radius = number(spec, "radius", 0f);
+            Color colour = colour(spec, "explosionColor", colour(spec, "particleColor", Color.WHITE));
+            float zoom = TILE / (4.4f * radius);
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            Booms.backdrop(zoom, options.contains("bright"));
+            var hull = Booms.hull("eagle");
+            Rocks.picture(hull.sprite(), 0, -hull.height() / 2 - 10, hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
+
+            Random random = new Random(3);
+            var fx = stellarvisuals.ExplosionFx.forBlasts(random, 1f);
+            fx.blast(0, 0, 0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, options.contains("rapid"));
+            if (!look.equals("vanilla")) {
+                Booms.smoke(fx, time);
+            }
+            vanilla(json, spec, radius, colour, time, random);
+            if (!look.equals("vanilla")) {
+                Booms.fire(fx, false, look.equals("plain"));
+            }
+            if (options.contains("edge")) {
+                circle(radius);
+                circle(number(spec, "coreRadius", 0f));
+            }
+        }
+
+        static void vanilla(String json, String spec, float radius, Color colour, float time, Random random) throws Exception {
+            float seconds = number(spec, "particleDuration", 1f);
+            for (int i = 0; i < number(spec, "particleCount", 0f); i++) {
+                double direction = 2 * Math.PI * random.nextFloat();
+                float distance = 0.75f * radius * random.nextFloat() * (1f + 3f * random.nextFloat() * time);
+                float size = number(spec, "particleSizeMin", 0f) + number(spec, "particleSizeRange", 0f) * random.nextFloat();
+                if (time < seconds) {
+                    Rocks.picture(core.resolve("graphics/fx/hit_glow.png"), distance * (float) Math.cos(direction), distance * (float) Math.sin(direction),
+                            size, size, 0, colour(spec, "particleColor", Color.WHITE), 1f - time / seconds, true);
+                }
+            }
+            if (spec.contains("\"useDetailedExplosion\":true")) {
+                Booms.fireball(number(spec, "detailedExplosionRadius", 1.25f * radius), seconds, time, colour, random);
+                float width = number(spec, "detailedExplosionFlashRadius", 75f * (float) Math.sqrt(radius));
+                float fade = 1f - time / number(spec, "detailedExplosionFlashDuration", 1.5f);
+                Booms.glow(width, fade, colour(spec, "detailedExplosionFlashColorFringe", colour));
+                Booms.glow(width / 4f, fade, colour(spec, "detailedExplosionFlashColorCore", Color.WHITE));
+            } else {
+                hit(3f * radius, time, colour);
+                hit(0.75f * radius, time, Color.WHITE);
+            }
+            float wide = 2.17f * number(json, "explosionRadius", 0f);
+            if (wide > 0f) {
+                hit(wide, time, colour(json, "explosionColor", colour));
+                hit(wide / 4f, time, Color.WHITE);
+            }
+        }
+
+        /** CombatEngine.addHitParticle without a duration. */
+        static void hit(float width, float time, Color colour) throws Exception {
+            float seconds = width < 50f ? width / 100f : width < 100f ? 0.5f : Math.min(2f, 0.5f + (width - 100f) / 100f);
+            Booms.glow(width, 1f - time / seconds, colour);
+        }
+
+        static void circle(float radius) {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glColor4f(0.3f, 1f, 0.4f, 0.8f);
+            GL11.glBegin(GL11.GL_LINE_LOOP);
+            for (int i = 0; i < 120; i++) {
+                GL11.glVertex2d(radius * Math.cos(i * Math.PI / 60), radius * Math.sin(i * Math.PI / 60));
+            }
+            GL11.glEnd();
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+        }
+
+        static float number(String json, String key, float otherwise) {
+            var m = java.util.regex.Pattern.compile("\"" + key + "\":\\s*([0-9.]+)").matcher(json);
+            return m.find() ? Float.parseFloat(m.group(1)) : otherwise;
+        }
+
+        static Color colour(String json, String key, Color otherwise) {
+            var m = java.util.regex.Pattern.compile("\"" + key + "\":\\s*\\[([0-9,]+)\\]").matcher(json);
+            return m.find() ? Booms.rgb(m.group(1)) : otherwise;
         }
     }
 }

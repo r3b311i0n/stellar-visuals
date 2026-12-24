@@ -20,18 +20,21 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private static final CombatEngineLayers FIRE = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
 
     private final CombatEngineAPI engine;
-    private final ExplosionFx fx;
-    private final DeathWatch deaths;
+    private final ExplosionFx ships, blasts;
+    private final DeathWatch deathWatch;
+    private final BlastWatch blastWatch;
     private final FxBatch batch = new FxBatch();
     private final int smokeTexture = texture("smoke");
     private final int fireTexture = texture("fire");
     private final int lightTexture = texture("light");
     private boolean logged = false;
 
-    ExplosionRenderer(CombatEngineAPI engine, ExplosionFx fx, DeathWatch deaths) {
+    ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts) {
         this.engine = engine;
-        this.fx = fx;
-        this.deaths = deaths;
+        this.ships = ships;
+        this.blasts = blasts;
+        this.deathWatch = deathWatch;
+        this.blastWatch = new BlastWatch(engine, blasts);
     }
 
     private static int texture(String name) {
@@ -51,26 +54,34 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     // Not called while the game is paused.
     @Override
     public void advance(float amount) {
-        fx.advance(amount);
-        deaths.advance(amount);
+        ships.advance(amount);
+        blasts.advance(amount);
+        deathWatch.advance(amount);
         if (!logged && engine.isCombatOver()) {
             logged = true;
-            LOG.info(deaths + ", most particles at once: " + fx.smoke.peak() + " smoke, " + fx.fire.peak() + " fire, "
-                    + fx.light.peak() + " light");
+            LOG.info(deathWatch + ", most particles at once: " + ships);
+            LOG.info(blastWatch + ", most particles at once: " + blasts);
         }
     }
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
-        int fire = layer == FIRE && !fx.fire.isEmpty() ? FireShader.program() : 0;
+        if (layer == SMOKE) {
+            blastWatch.lookForNew(viewport);
+        }
+        boolean burning = layer == FIRE && !(ships.fire.isEmpty() && blasts.fire.isEmpty());
+        int program = burning ? FireShader.program() : 0;
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {
             if (layer == SMOKE) {
-                batch.drawSmoke(fx.smoke, smokeTexture);
+                batch.drawSmoke(ships.smoke, smokeTexture);
+                batch.drawSmoke(blasts.smoke, smokeTexture);
             } else {
-                batch.drawFire(fx.fire, fireTexture, fire);
-                batch.drawLight(fx.light, lightTexture);
+                batch.drawFire(ships.fire, fireTexture, true, program);
+                batch.drawFire(blasts.fire, fireTexture, false, program); // the game draws a flash of its own
+                batch.drawLight(ships.light, lightTexture);
+                batch.drawLight(blasts.light, lightTexture);
             }
         } finally {
             batch.end();

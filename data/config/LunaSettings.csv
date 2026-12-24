@@ -11,5 +11,5 @@ svfx_asteroidsCampaign,New Asteroids on the Map,Boolean,true,,"Replaces the aste
 svfx_clusterDust,Cluster Dust,Double,1.0,,"Strength of the dust in asteroid clusters. 0 turns it off.",0.0,2.0,
 svfx_asteroidsCombat,New Asteroids in Combat,Boolean,true,,"Replaces the asteroids in combat, and adds dust and chips when they are hit and a dust cloud when they are destroyed. Hitboxes, hit points and mass stay the same. Takes effect in the next battle.",,,
 svfx_explosionsHeader,Explosions,Header,Explosions,,,,,
-svfx_explosionsEnabled,New Ship Explosions,Boolean,true,,"Replaces the explosions of dying ships, and the white glow GraphicsLib adds to them, with fire that breaks up into smoke and embers. Damage stays the same. Takes effect in the next battle.",,,
-svfx_explosionStrength,Ship Explosion Strength,Double,1.0,,"How bright the fire and how thick the smoke is. 1 is the intended look. Takes effect in the next battle.",0.3,1.5,
+svfx_explosionsEnabled,New Explosions,Boolean,true,,"Replaces the explosions of dying ships, and the white glow GraphicsLib adds to them, with fire that breaks up into smoke and embers. Also adds fire and a thin ring to the blasts of torpedoes and mines. Damage stays the same. Takes effect in the next battle.",,,
+svfx_explosionStrength,Explosion Strength,Double,1.0,,"How bright the fire and how thick the smoke is. 1 is the intended look. Takes effect in the next battle.",0.3,1.5,

@@ -8,21 +8,34 @@ import java.util.Random;
  */
 public final class ExplosionFx {
 
-    /** Fire of medium heat. Hotter fire is paler, colder fire darker and more red. */
+    /** Burning ships at medium heat. Hotter fire is paler, colder fire darker and more red. */
     private static final float FIRE_RED = 1f, FIRE_GREEN = 0.50f, FIRE_BLUE = 0.08f;
+
+    /** Width of the picture of a ring with radius 1, see make_effects.py. */
+    private static final float RING_WIDTH = 2.39f;
 
     private static final float TURN = 2f * (float) Math.PI;
 
-    public final FxPool smoke = new FxPool(200);
-    public final FxPool fire = new FxPool(400);
-    public final FxPool light = new FxPool(320);
+    public final FxPool smoke, fire, light;
 
     private final Random random;
     private final float strength;
 
-    public ExplosionFx(Random random, float strength) {
+    private ExplosionFx(Random random, float strength, int smoke, int fire, int light) {
         this.random = random;
         this.strength = strength;
+        this.smoke = new FxPool(smoke);
+        this.fire = new FxPool(fire);
+        this.light = new FxPool(light);
+    }
+
+    public static ExplosionFx forShips(Random random, float strength) {
+        return new ExplosionFx(random, strength, 200, 400, 320);
+    }
+
+    /** Separate, so that heavy fire can't push out a ship that is still exploding. */
+    public static ExplosionFx forBlasts(Random random, float strength) {
+        return new ExplosionFx(random, strength, 48, 160, 32);
     }
 
     public void advance(float amount) {
@@ -44,9 +57,9 @@ public final class ExplosionFx {
 
         light(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.25f, 1f, 0.26f * pace, 1f, 0.93f, 0.80f);
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.2f, 0.62f, 1.5f * pace, 1f, 0.52f, 0.20f);
-        ring(x, y, driftX, driftY, size * 0.35f, size * 1.5f, 0.60f, 0.55f * pace);
+        ring(x, y, driftX, driftY, size * 0.35f, size * 1.5f, 0.60f, 0.55f * pace, 1f, 0.80f, 0.58f);
 
-        ball(x, y, driftX, driftY, 0f, size, pace, count(13, room), 1f);
+        ball(x, y, driftX, driftY, 0f, size, pace, count(13, room), 1f, FIRE_RED, FIRE_GREEN, FIRE_BLUE);
         smoke(x, y, driftX, driftY, 0.30f * pace, size, pace, count(9, room));
         embers(x, y, driftX, driftY, 0f, size, pace, count(8, room), count(10, room));
 
@@ -59,7 +72,7 @@ public final class ExplosionFx {
             float delay = 0.6f * (i + between(0.2f, 1f)) / bursts;
             float part = size * between(0.38f, 0.55f);
             light(FxTiles.FLASH, atX, atY, driftX, driftY, delay, part * 1.1f, 0.9f, 0.20f * pace, 1f, 0.90f, 0.72f);
-            ball(atX, atY, driftX, driftY, delay, part, pace * 0.85f, count(4, room), 0.95f);
+            ball(atX, atY, driftX, driftY, delay, part, pace * 0.85f, count(4, room), 0.95f, FIRE_RED, FIRE_GREEN, FIRE_BLUE);
             smoke(atX, atY, driftX, driftY, delay + 0.35f * pace, part * 1.2f, pace * 0.9f, 1);
             embers(atX, atY, driftX, driftY, delay, part * 1.3f, pace * 0.9f, 1, 0);
         }
@@ -70,7 +83,7 @@ public final class ExplosionFx {
         float pace = 0.5f;
         light(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.6f, 1f, 0.16f, 1f, 0.93f, 0.80f);
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.2f, 0.5f, 0.7f, 1f, 0.52f, 0.20f);
-        ball(x, y, driftX, driftY, 0f, size * 1.65f, pace, 3, 1f);
+        ball(x, y, driftX, driftY, 0f, size * 1.65f, pace, 3, 1f, FIRE_RED, FIRE_GREEN, FIRE_BLUE);
         smoke(x, y, driftX, driftY, 0.15f, size, pace, 1);
         embers(x, y, driftX, driftY, 0f, size * 1.4f, pace, 1, 1);
     }
@@ -87,8 +100,28 @@ public final class ExplosionFx {
         smoke(x, y, driftX, driftY, 0f, size, 0.8f, 3);
     }
 
+    /**
+     * A torpedo, mine or shell goes off. The game itself draws a wide glow and many sparks, so this only adds dense fire
+     * and a thin ring. The ring ends where the damage ends, and the fire stays inside it.
+     *
+     * @param radius where the damage ends
+     * @param rapid  the weapon fires several of them per second, so each has to be small
+     */
+    public void blast(float x, float y, float driftX, float driftY, float radius, float red, float green, float blue, boolean rapid) {
+        float life = Math.min(1f, 0.25f + 0.004f * radius) * (rapid ? 0.5f : 1f);
+        float room = Math.min(smoke.room(), fire.room());
+        ring(x, y, driftX, driftY, radius * 1.6f, radius * RING_WIDTH, (rapid ? 0.3f : 0.6f) * Math.min(1f, 175f / radius), life * 0.6f,
+                (1f + red) / 2f, (1f + green) / 2f, (1f + blue) / 2f);
+        int puffs = Math.min(12, 3 + Math.round(radius / 20f));
+        ball(x, y, driftX, driftY, 0f, radius * 2.3f, life * 0.75f, count(rapid ? puffs / 3 : puffs, room), 1.1f, red, green, blue);
+        if (!rapid) {
+            smoke(x, y, driftX, driftY, 0.2f, radius * 1.6f, 0.8f * life, count(puffs / 4, room));
+        }
+    }
+
     /** Puffs of fire that are thrown outward and pile up around the centre. */
-    private void ball(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float heat) {
+    private void ball(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float heat,
+                      float red, float green, float blue) {
         for (int i = 0; i < puffs; i++) {
             float direction = TURN * (i + random.nextFloat()) / puffs;
             float reach = i < 2 ? 0.04f * size : between(0.12f, 0.27f) * Math.min(1f, puffs / 6f) * size;
@@ -104,7 +137,7 @@ public final class ExplosionFx {
             fire.solid[p] = fire.life[p] * 0.7f;
             fire.heat[p] = heat * between(0.95f, 1.25f);
             fire.alpha[p] = Math.min(1f, 0.95f * strength);
-            fire.colour(p, FIRE_RED, FIRE_GREEN, FIRE_BLUE);
+            fire.colour(p, red, green, blue);
         }
     }
 
@@ -168,11 +201,18 @@ public final class ExplosionFx {
         return p;
     }
 
-    private void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life) {
-        int p = light(FxTiles.RING, x, y, driftX, driftY, 0f, from, alpha, life, 1f, 0.80f, 0.58f);
+    private void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life,
+                      float red, float green, float blue) {
+        int p = light(FxTiles.RING, x, y, driftX, driftY, 0f, from, alpha, life, red, green, blue);
         light.drag[p] = 2.2f / life;
         light.growth[p] = (to - from) / 0.89f * light.drag[p];
-        light.colourAtEnd(p, 1f, 0.45f, 0.20f);
+        light.colourAtEnd(p, red * red * red, green * green * green, blue * blue * blue); // the same, but deeper
+    }
+
+    /** For the log. */
+    @Override
+    public String toString() {
+        return smoke.peak() + " smoke, " + fire.peak() + " fire, " + light.peak() + " light";
     }
 
     /** At least one. */

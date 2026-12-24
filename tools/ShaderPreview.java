@@ -5,13 +5,18 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import javax.imageio.ImageIO;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.Pbuffer;
 import org.lwjgl.opengl.PixelFormat;
 
@@ -19,10 +24,11 @@ import org.lwjgl.opengl.PixelFormat;
  * Compiles the star shaders and draws them off-screen, without starting the game. Run through tools/preview.sh.
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
+ * or rocks:scene[:option], see Rocks at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
-    static final int TILE = 480;
+    static final int TILE = Integer.getInteger("tile", 480);
 
     record Star(String surface, Color tint, Color atmosphere) {}
 
@@ -90,6 +96,13 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
+            if (t[0].equals("rocks")) {
+                Rocks.draw(mod, core, t[1], t.length > 2 ? t[2] : "");
+                int err = GL11.glGetError();
+                if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
+                read(sheet, (i % cols) * TILE, (i / cols) * TILE);
+                continue;
+            }
             Star star = star(mod, core, t[1]);
             float time = Float.parseFloat(t[2]);
             float zoom = t.length > 3 ? Float.parseFloat(t[3]) : 3.2f;
@@ -244,6 +257,332 @@ public class ShaderPreview {
                 sheet.setRGB(left + x, top + TILE - 1 - y,
                         (px.get(i) & 255) << 16 | (px.get(i + 1) & 255) << 8 | (px.get(i + 2) & 255));
             }
+        }
+    }
+
+    /**
+     * Asteroids at the sizes they have in the game, 1 unit = 1 pixel. Scenes:
+     *   campaign, campaign-old     loose rocks on a belt band beside a planet; star on the left. Option: band column 0-3
+     *   cluster, cluster-old       a cluster 550 units in radius, best with TILE=1100. Option: stony, dark, metal, ice
+     *   combat, combat-old         the four combat sizes beside a ship, light from the upper right. Option: zoom
+     *   turn                       one rock at eight angles, light from the left. Option: rock name
+     *   breakup                    the dust left by the largest rock. Option: seconds since it was destroyed
+     *   measure                    prints the brightness of every rock when lit
+     * "-old" is the unmodded game. The fireball is an approximation, the rest uses the game's own pictures and our real shader.
+     */
+    static class Rocks {
+        static final float EXTENT = 1.3f; // as in make_asteroids.py
+        static final Color WHITE = Color.WHITE;
+        static final Map<Path, Integer> loaded = new HashMap<>();
+        static Path mod, core;
+        static int rock, old;
+
+        static void draw(Path modDir, Path coreDir, String scene, String option) throws Exception {
+            if (rock == 0) {
+                mod = modDir;
+                core = coreDir;
+                rock = program(Files.readString(mod.resolve("data/shaders/svfx_rock.vert")),
+                        Files.readString(mod.resolve("data/shaders/svfx_rock.frag")), "rock");
+                // The game's own campaign look: a grey picture under a soft shadow on the side away from the star
+                old = program("""
+                        #version 120
+                        varying vec2 uv; varying vec2 across;
+                        void main() { gl_Position = ftransform(); gl_FrontColor = gl_Color; uv = gl_MultiTexCoord0.xy; across = gl_MultiTexCoord1.xy; }""", """
+                        #version 120
+                        varying vec2 uv; varying vec2 across;
+                        uniform sampler2D colourMap; uniform sampler2D shadow;
+                        void main() { vec4 c = texture2D(colourMap, uv) * gl_Color; c.rgb *= 1.0 - texture2D(shadow, across).a; gl_FragColor = c; }""", "old");
+            }
+            float zoom = scene.startsWith("combat") && !option.isEmpty() ? Float.parseFloat(option) : 1f;
+            float half = TILE / 2f / zoom;
+            GL11.glViewport(0, 0, TILE, TILE);
+            GL11.glClearColor(0f, 0f, 0f, 1f);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-half, half, -half, half, -1, 1);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glLoadIdentity();
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            if (!scene.equals("measure")) {
+                picture(core.resolve("graphics/backgrounds/background4.jpg"), 0, 0, 1024, 1024, 0, WHITE, 1f, false);
+            }
+
+            boolean before = scene.endsWith("-old");
+            Random random = new Random(7);
+            switch (scene.replace("-old", "")) {
+                case "campaign" -> {
+                    int column = option.isEmpty() ? 0 : Integer.parseInt(option);
+                    Path band = before ? core.resolve("graphics/planets/rings_asteroids0.png") : ours("rings_asteroids");
+                    float v = TILE / (before ? 512f : 1024f);
+                    region(band, -230, -240, 26, 240, column / 4f, 0f, (column + 1) / 4f, v);
+                    planet(150, 70, 62);
+                    for (int i = 0; i < 26; i++) {
+                        float radius = 4 + 12 * random.nextFloat();
+                        float x = -102 + 75 * (float) Math.max(-1.4, Math.min(1.4, random.nextGaussian()));
+                        campaignRock(before, radius < 9 ? "pebble_stony_0" + (1 + i % 6) : stony(i), x, -225 + 450 * random.nextFloat(),
+                                radius, 360 * random.nextFloat(), -1f, 0f);
+                    }
+                    for (int i = 0; i < 4; i++) {
+                        campaignRock(before, stony(i * 3 + 1), 75 + 48 * i, -90, 7 + 3 * i, 70 * i, -1f, 0f);
+                    }
+                }
+                case "cluster" -> {
+                    String material = option.isEmpty() ? "stony" : option;
+                    int big = switch (material) { case "stony" -> 12; case "metal" -> 2; default -> 3; };
+                    int small = material.equals("stony") ? 6 : 2;
+                    float size = 550;
+                    if (!before) {
+                        Color dust = switch (material) {
+                            case "dark" -> new Color(96, 92, 92);
+                            case "metal" -> new Color(150, 122, 100);
+                            case "ice" -> new Color(150, 172, 190);
+                            default -> new Color(150, 139, 126);
+                        };
+                        // The game's own layout, from the jar
+                        var layout = new stellarvisuals.ClusterLayout(material.hashCode(), size);
+                        for (var p : layout.dust) {
+                            picture(ours("dust"), p.x(), p.y(), p.size(), p.size(), p.angle(), dust, stellarvisuals.ClusterLayout.DUST_ALPHA, false);
+                        }
+                        for (var p : layout.pebbles) {
+                            rock("pebble_" + material + "_0" + (1 + p.picture() % small), p.x(), p.y(), p.size(), p.angle(),
+                                    -0.8f, 0.6f, false, WHITE, stellarvisuals.ClusterLayout.PEBBLE_ALPHA);
+                        }
+                    }
+                    random = new Random(11);
+                    for (int i = Math.max(10, (int) (size * size * 3.14f / 80000)); i > 0; i--) { // as AsteroidFieldGenPlugin does
+                        float a = 6.2832f * random.nextFloat(), u = random.nextFloat(), d = size * (1 - u * u), radius = 4 + 12 * random.nextFloat();
+                        String name = radius < 9 ? "pebble_" + material + "_0" + (1 + i % small) : String.format("rock_%s_%02d", material, 1 + i % big);
+                        campaignRock(before, name, d * (float) Math.cos(a), d * (float) Math.sin(a), radius, 360 * random.nextFloat(), -0.8f, 0.6f);
+                    }
+                }
+                case "combat" -> {
+                    picture(core.resolve("graphics/ships/hammerhead/hammerhead_base.png"), 0, 0, 108, 164, 0, WHITE, 1f, false);
+                    // The game takes the radius from the size of the vanilla picture
+                    float[][] sizes = {{23, 20}, {38, 37}, {53, 53}, {88, 83}};
+                    float[][] spots = {{-95, 30}, {-100, -55}, {105, -60}, {110, 62}, {-60, 98}, {62, -108}, {-28, -108}, {20, 105}};
+                    for (int i = 0; i < 8; i++) {
+                        int size = i < 4 ? i : 7 - i;
+                        float scale = i < 4 ? 1f : 0.8f;
+                        float w = sizes[size][0] * scale, h = sizes[size][1] * scale, grey = 0.8f + 0.2f * random.nextFloat();
+                        float angle = 360 * random.nextFloat();
+                        Color tint = new Color(grey, grey, grey);
+                        if (before) {
+                            picture(core.resolve("graphics/asteroids/asteroid" + (size + 1) + ".png"), spots[i][0], spots[i][1], w, h, angle, tint, 1f, false);
+                        } else {
+                            float radius = (w + h) * 0.25f * 0.87f;
+                            rock(radius < 8 ? "pebble_stony_01" : stony(i * 5 + 3), spots[i][0], spots[i][1], radius, angle, 0.7071f, 0.7071f, true, tint, 1f);
+                        }
+                    }
+                }
+                case "turn" -> {
+                    String name = option.isEmpty() ? "rock_stony_08" : option;
+                    for (int i = 0; i < 8; i++) {
+                        float x = -174 + 116 * (i % 4);
+                        rock(name, x, 175 - 116 * (i / 4), 42, i * 45, -1f, 0f, true, WHITE, 1f);
+                        rock(name, x, -60 - 116 * (i / 4), 42, i * 45, -1f, 0f, false, WHITE, 1f);
+                    }
+                }
+                case "breakup" -> breakup(Float.parseFloat(option), random);
+                case "measure" -> measure();
+                default -> throw new IllegalArgumentException("Unknown scene " + scene);
+            }
+        }
+
+        static String stony(int i) {
+            return String.format("rock_stony_%02d", 1 + i % 12);
+        }
+
+        static Path ours(String name) {
+            return mod.resolve("graphics/svfx/asteroids/svfx_" + name + ".png");
+        }
+
+        /** @param radius what the game calls the asteroid's radius; the vanilla pictures don't fill it */
+        static void campaignRock(boolean before, String name, float x, float y, float radius, float angle, float lightX, float lightY) throws Exception {
+            if (!before) {
+                rock(name, x, y, radius * 0.89f, angle, lightX, lightY, false, WHITE, 1f);
+                return;
+            }
+            int file = radius < 7 ? 1 : radius < 10 ? 2 : radius < 13 ? 3 : 4;
+            GL20.glUseProgram(old);
+            GL20.glUniform1i(GL20.glGetUniformLocation(old, "shadow"), 1);
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            bind(core.resolve("graphics/fx/ship_shadow_mask.png"));
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            bind(core.resolve("graphics/asteroids/asteroid" + file + ".png"));
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+            float cos = (float) Math.cos(Math.toRadians(angle)), sin = (float) Math.sin(Math.toRadians(angle));
+            GL11.glBegin(GL11.GL_QUADS);
+            for (int[] c : new int[][]{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}) {
+                float dx = c[0] * cos - c[1] * sin, dy = c[0] * sin + c[1] * cos;
+                // The mask is dark on its left, so its left has to point away from the light
+                GL13.glMultiTexCoord2f(GL13.GL_TEXTURE1, 0.5f + 0.5f * (dx * lightX + dy * lightY), 0.5f + 0.5f * (dy * lightX - dx * lightY));
+                GL11.glTexCoord2f(0.5f + 0.5f * c[0], 0.5f + 0.5f * c[1]);
+                GL11.glVertex2f(x + radius * dx, y + radius * dy);
+            }
+            GL11.glEnd();
+            GL20.glUseProgram(0);
+        }
+
+        /** Same as RockShader.draw. */
+        static void rock(String name, float x, float y, float radius, float angle, float lightX, float lightY, boolean combat, Color tint, float alpha) throws Exception {
+            GL20.glUseProgram(rock);
+            GL20.glUniform1i(GL20.glGetUniformLocation(rock, "colourMap"), 0);
+            GL20.glUniform1i(GL20.glGetUniformLocation(rock, "normalMap"), 1);
+            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "darkSide"), number(combat ? "COMBAT_DARK_SIDE" : "CAMPAIGN_DARK_SIDE"));
+            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "gain"), number(combat ? "COMBAT_GAIN" : "CAMPAIGN_GAIN"));
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            bind(ours(name + "_n"));
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            float cos = (float) Math.cos(Math.toRadians(angle)), sin = (float) Math.sin(Math.toRadians(angle));
+            float gloss = name.contains("ice") ? number("ICE_GLOSS") : name.contains("metal") ? number("METAL_GLOSS") : 0f;
+            GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, lightX * cos + lightY * sin, lightY * cos - lightX * sin, number("LIGHT_HEIGHT"), gloss);
+            picture(ours(name), x, y, 2 * EXTENT * radius, 2 * EXTENT * radius, angle, tint, alpha, false);
+            GL20.glUseProgram(0);
+        }
+
+        /** A constant from RockShader.java, so preview and game can't drift apart. */
+        static float number(String name) throws Exception {
+            if (!numbers.containsKey(name)) {
+                var m = java.util.regex.Pattern.compile(name + " = ([0-9.]+)f")
+                        .matcher(Files.readString(mod.resolve("src/stellarvisuals/RockShader.java")));
+                if (!m.find()) throw new IllegalStateException(name + " not found in RockShader.java");
+                numbers.put(name, Float.parseFloat(m.group(1)));
+            }
+            return numbers.get(name);
+        }
+
+        static final Map<String, Float> numbers = new HashMap<>();
+
+        static void breakup(float time, Random random) throws Exception {
+            float radius = 37, lx = 0.7071f, ly = 0.7071f;
+            if (time < 0) {
+                rock("rock_stony_08", 0, 0, radius, 20, lx, ly, true, WHITE, 1f);
+                return;
+            }
+            float fade = Math.max(0, Math.min(1, (5f - time) / 2.5f));
+            for (int i = 0; i < 9; i++) {
+                float a = 6.2832f * random.nextFloat(), d = radius * 0.5f + time * (6 + 16 * random.nextFloat()), s = radius * (1.5f + 0.55f * time + random.nextFloat());
+                picture(ours("dust"), d * (float) Math.cos(a), d * (float) Math.sin(a), s, s, 360 * random.nextFloat() + 6 * time,
+                        new Color(140, 128, 115), 0.34f * fade / (1 + 0.25f * time), false);
+            }
+            // The game's fireball: 60 * sqrt(radius) wide, 2 seconds, (255,165,100), additive
+            float glow = Math.max(0, 1 - time / 2f), size = 60 * (float) Math.sqrt(radius);
+            for (int i = 0; i < 7 && glow > 0; i++) {
+                float a = 6.2832f * random.nextFloat(), d = 0.14f * size * random.nextFloat();
+                picture(core.resolve("graphics/fx/explosion" + i + ".png"), d * (float) Math.cos(a), d * (float) Math.sin(a),
+                        size * 0.8f, size * 0.8f, 360 * random.nextFloat(), new Color(255, 165, 100), Math.min(1, 1.3f * glow), true);
+            }
+        }
+
+        /** Mean and brightest 2% over the rock, averaged over eight directions of light. */
+        static void measure() throws Exception {
+            for (boolean combat : new boolean[]{false, true}) {
+                Map<String, double[]> materials = new java.util.TreeMap<>();
+                File[] files = mod.resolve("graphics/svfx/asteroids").toFile().listFiles((d, n) -> n.matches("svfx_(rock|pebble)_[a-z]+_\\d+\\.png"));
+                for (File file : files) {
+                    String name = file.getName().replace("svfx_", "").replace(".png", "");
+                    BufferedImage solid = ImageIO.read(file);
+                    int n = solid.getWidth();
+                    double[] m = materials.computeIfAbsent(name.replaceAll("_\\d+", ""), k -> new double[]{0, 0, 999, 0, 0});
+                    double sum = 0, count = 0;
+                    List<Double> all = new ArrayList<>();
+                    for (int turn = 0; turn < 8; turn++) {
+                        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+                        rock(name, n / 2f - 240, n / 2f - 240, n / 2f / EXTENT, 0, (float) Math.cos(turn * Math.PI / 4), (float) Math.sin(turn * Math.PI / 4), combat, WHITE, 1f);
+                        ByteBuffer px = BufferUtils.createByteBuffer(n * n * 4);
+                        GL11.glReadPixels(0, 0, n, n, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+                        for (int p = 0; p < n * n; p++) {
+                            if ((solid.getRGB(p % n, n - 1 - p / n) >>> 24) < 250) continue;
+                            double l = 0.2126 * (px.get(p * 4) & 255) + 0.7152 * (px.get(p * 4 + 1) & 255) + 0.0722 * (px.get(p * 4 + 2) & 255);
+                            sum += l;
+                            count++;
+                            all.add(l);
+                        }
+                    }
+                    all.sort(null);
+                    double mean = sum / count, top = all.get((int) (all.size() * 0.98));
+                    m[0] += mean;
+                    m[1]++;
+                    m[2] = Math.min(m[2], mean);
+                    m[3] = Math.max(m[3], mean);
+                    m[4] = Math.max(m[4], top);
+                }
+                materials.forEach((name, m) -> System.out.printf("%s %-14s lit mean %.0f (%.0f-%.0f), brightest 2%% up to %.0f%n",
+                        combat ? "combat  " : "campaign", name, m[0] / m[1], m[2], m[3], m[4]));
+            }
+        }
+
+        static void planet(float x, float y, float radius) throws Exception {
+            int p = program("""
+                    #version 120
+                    varying vec2 pos;
+                    void main() { gl_Position = ftransform(); pos = gl_MultiTexCoord0.xy; }""", """
+                    #version 120
+                    varying vec2 pos;
+                    uniform sampler2D tex;
+                    void main() {
+                        float r2 = dot(pos, pos);
+                        if (r2 > 1.0) discard;
+                        vec3 n = vec3(pos, sqrt(1.0 - r2));
+                        vec2 uv = vec2(atan(n.x, n.z) / 6.28319 + 0.5, acos(-n.y) / 3.14159);
+                        gl_FragColor = vec4(texture2D(tex, uv).rgb * clamp(0.62 - 0.75 * n.x, 0.03, 1.0), 1.0);
+                    }""", "planet");
+            GL20.glUseProgram(p);
+            bind(core.resolve("graphics/planets/barren02.jpg"));
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, y, 0);
+            quad(radius, -1f, 1f);
+            GL11.glPopMatrix();
+            GL20.glUseProgram(0);
+        }
+
+        static void picture(Path file, float x, float y, float w, float h, float angle, Color c, float alpha, boolean additive) throws Exception {
+            bind(file);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(c.getRed() / 255f, c.getGreen() / 255f, c.getBlue() / 255f, alpha);
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, y, 0);
+            GL11.glRotatef(angle, 0, 0, 1);
+            corners(-w / 2, -h / 2, w / 2, h / 2, 0, 0, 1, 1);
+            GL11.glPopMatrix();
+        }
+
+        static void region(Path file, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) throws Exception {
+            bind(file);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+            corners(x0, y0, x1, y1, u0, v0, u1, v1);
+        }
+
+        static void corners(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) {
+            GL11.glBegin(GL11.GL_QUADS);
+            GL11.glTexCoord2f(u0, v0);
+            GL11.glVertex2f(x0, y0);
+            GL11.glTexCoord2f(u1, v0);
+            GL11.glVertex2f(x1, y0);
+            GL11.glTexCoord2f(u1, v1);
+            GL11.glVertex2f(x1, y1);
+            GL11.glTexCoord2f(u0, v1);
+            GL11.glVertex2f(x0, y1);
+            GL11.glEnd();
+        }
+
+        /** Like the game: trilinear mipmaps up to 1024 px. */
+        static void bind(Path file) throws Exception {
+            Integer id = loaded.get(file);
+            if (id == null) {
+                id = texture(file);
+                BufferedImage img = ImageIO.read(file.toFile());
+                if (Math.max(img.getWidth(), img.getHeight()) <= 1024) {
+                    GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+                    GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+                }
+                loaded.put(file, id);
+            }
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
         }
     }
 }

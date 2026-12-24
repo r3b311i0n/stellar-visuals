@@ -24,12 +24,19 @@ public class StellarVisualsPlugin extends BaseModPlugin {
                         + " size=" + spec.getCoronaSize());
             }
         }
+
+        RockArt.registerWithGraphicsLib();
     }
 
     @Override
     public void onGameLoad(boolean newGame) {
-        if (!LunaCampaignRenderer.hasRendererOfClass(StarRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new StarRenderer());
+        StarRenderer stars = (StarRenderer) LunaCampaignRenderer.getRendererOfClass(StarRenderer.class);
+        if (stars == null) {
+            stars = new StarRenderer();
+            LunaCampaignRenderer.addTransientRenderer(stars);
+        }
+        if (!LunaCampaignRenderer.hasRendererOfClass(CampaignAsteroidRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new CampaignAsteroidRenderer(stars));
         }
     }
 }

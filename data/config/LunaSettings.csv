@@ -6,3 +6,7 @@ svfx_blackHoleStyle,Black Hole Style,Radio,Mixed,"Mixed, Gargantua, Purple","How
 - Mixed: 1 to 3 black holes per game are Gargantuas, the rest are purple
 - Gargantua: all white-gold, after the film Interstellar
 - Purple: all with a purple swirling disc",,,
+svfx_asteroidsHeader,Asteroids,Header,Asteroids,,,,,
+svfx_asteroidsCampaign,New Asteroids on the Map,Boolean,true,,"Replaces the asteroids in belts and clusters on the campaign map, and adds dust and small rocks to clusters. The bands of rock in belts keep their new look either way.",,,
+svfx_clusterDust,Cluster Dust,Double,1.0,,"Strength of the dust in asteroid clusters. 0 turns it off.",0.0,2.0,
+svfx_asteroidsCombat,New Asteroids in Combat,Boolean,true,,"Replaces the asteroids in combat, and adds dust and chips when they are hit and a dust cloud when they are destroyed. Hitboxes, hit points and mass stay the same. Takes effect in the next battle.",,,

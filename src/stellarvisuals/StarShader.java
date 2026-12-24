@@ -1,11 +1,7 @@
 package stellarvisuals;
 
 import java.awt.Color;
-import java.io.IOException;
 
-import com.fs.starfarer.api.Global;
-import org.apache.log4j.Logger;
-import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 
@@ -17,9 +13,6 @@ public class StarShader {
 
     /** Seconds after which the animation loops. See NOISE_PERIOD in svfx_common.frag. */
     public static final double TIME_PERIOD = 5780.0;
-
-    private static final Logger LOG = Global.getLogger(StarShader.class);
-    private static final String DIR = "data/shaders/";
 
     private final String fragmentFile;
     private boolean loadAttempted = false;
@@ -37,17 +30,8 @@ public class StarShader {
         }
         loadAttempted = true;
 
-        try {
-            program = ShaderLib.loadShader(
-                    Global.getSettings().loadText(DIR + "svfx_star.vert"),
-                    Global.getSettings().loadText(DIR + "svfx_common.frag") + "\n"
-                            + Global.getSettings().loadText(DIR + fragmentFile));
-        } catch (IOException e) {
-            LOG.error("Could not read " + DIR + fragmentFile, e);
-        }
-
+        program = ShaderFiles.load("svfx_star.vert", "svfx_common.frag", fragmentFile);
         if (program == 0) {
-            LOG.error(fragmentFile + " failed to load, stars using it keep their normal look");
             return false;
         }
 
@@ -57,7 +41,6 @@ public class StarShader {
         uAlpha = GL20.glGetUniformLocation(program, "alpha");
         uExtent = GL20.glGetUniformLocation(program, "extent");
         uFront = GL20.glGetUniformLocation(program, "front");
-        LOG.info(fragmentFile + " loaded");
         return true;
     }
 

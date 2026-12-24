@@ -9,6 +9,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
@@ -48,6 +49,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private final RingLight ringLight = new RingLight();
     private double time = 0;
     private Set<String> gargantuas; // worked out once per game load
+    private List<PlanetAPI> warmLights = List.of(); // the Gargantuas drawn in this frame
 
     @Override
     public boolean isExpired() {
@@ -71,6 +73,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
 
+        warmLights = List.of();
         LocationAPI location = Global.getSector().getCurrentLocation();
         if (location == null) {
             return;
@@ -85,7 +88,13 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         }
         if (front) {
             ringLight.warm(location, drawnGargantuas);
+            warmLights = drawnGargantuas;
         }
+    }
+
+    /** Whether rings around this star are drawn in warm light. Correct from the layer of the rings until the next frame. */
+    boolean isWarm(SectorEntityToken star) {
+        return star instanceof PlanetAPI && warmLights.contains(star);
     }
 
     private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {

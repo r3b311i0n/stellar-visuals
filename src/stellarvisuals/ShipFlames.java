@@ -15,6 +15,7 @@ import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.EngineSlotAPI;
+import com.fs.starfarer.api.combat.FighterWingAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.ShipEngineControllerAPI;
 import com.fs.starfarer.api.combat.ShipEngineControllerAPI.ShipEngineAPI;
@@ -27,7 +28,7 @@ import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * Draws the engine flames of ships instead of the game.
+ * Draws the engine flames of ships and fighters instead of the game.
  *
  * While the game draws a ship, it calls us between the hull and the engines. We switch off the game's flames of that ship
  * there and draw ours in the same place. When all ships are drawn, the flames are switched on again. Menus draw ships too
@@ -49,6 +50,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
     private final CombatEngineAPI engine;
     private final float strength;
+    private final boolean largeShips, fighters;
     private final Random random = new Random();
     private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
@@ -66,10 +68,13 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         final ShipEngineAPI[] engines;
         final EngineSlotAPI[] slots;
         final float[] seeds;
+        final FlameShape.Kind kind;
+        final FighterThrust thrust = new FighterThrust();
         /** null if the ship keeps the game's flames. */
         final FlameState state;
 
-        Engines(ShipAPI ship, Random random) {
+        Engines(ShipAPI ship, boolean canDraw, Random random) {
+            kind = ship.isFighter() ? FlameShape.Kind.FIGHTER : FlameShape.Kind.SHIP;
             engines = ship.getEngineController().getShipEngines().toArray(new ShipEngineAPI[0]);
             slots = new EngineSlotAPI[engines.length];
             seeds = new float[engines.length];
@@ -77,12 +82,14 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 slots[i] = engines[i].getEngineSlot();
                 seeds[i] = random.nextFloat();
             }
-            state = canDraw(ship, engines) ? new FlameState(engines.length, random.nextFloat() * 100f) : null;
+            state = canDraw && canDraw(ship, engines) ? new FlameState(engines.length, random.nextFloat() * 100f) : null;
         }
     }
 
-    ShipFlames(CombatEngineAPI engine, float strength) {
+    ShipFlames(CombatEngineAPI engine, boolean largeShips, boolean fighters, float strength) {
         this.engine = engine;
+        this.largeShips = largeShips;
+        this.fighters = fighters;
         this.strength = strength;
     }
 
@@ -90,7 +97,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private static boolean canDraw(ShipAPI ship, ShipEngineAPI[] engines) {
         ShipHullSpecAPI hull = ship.getHullSpec();
         // Flames below the hull are drawn before the game calls us
-        if (engines.length == 0 || ship.isFighter() || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
+        if (engines.length == 0 || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
             return false;
         }
         for (String tag : BlastWatch.ALIEN) {
@@ -146,6 +153,17 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         // Stations only turn. The game shows that as braking
         boolean brakes = controls.isStrafingLeft() || controls.isStrafingRight() || controls.isAcceleratingBackwards()
                 || controls.isDecelerating() || forward && ship.isStation();
+        if (engines.kind == FlameShape.Kind.FIGHTER) {
+            engines.thrust.advance(seconds, ship.getFacing(), ship.getVelocity().x, ship.getVelocity().y,
+                    controls.getMaxSpeedWithoutBoost());
+            if (ship.getWing() != null && ship.getWing().isReturning(ship)) {
+                forward = isPushedHome(ship);
+                brakes = false;
+            } else if (!forward && !brakes) {
+                forward = engines.thrust.thrusts();
+                brakes = engines.thrust.brakes();
+            }
+        }
         ShipSystemAPI system = ship.getSystem();
         engines.state.advance(seconds, forward && !ship.isStation(),
                 brakes && !ship.isDoNotFlareEnginesWhenStrafingOrDecelerating(), ship.getFluxTracker().isEngineBoostActive(),
@@ -158,6 +176,21 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 engines.state.cut(i);
             }
         }
+    }
+
+    /** Same rule as in the game: a returning fighter thrusts until it is close to its bay, or as long as its carrier does. */
+    private static boolean isPushedHome(ShipAPI fighter) {
+        FighterWingAPI.ReturningFighter landing = fighter.getWing().getReturnData(fighter);
+        if (landing == null || landing.bay == null || landing.bay.getShip() == null) {
+            return false;
+        }
+        Vector2f bay = landing.bay.getLandingLocation(fighter);
+        if (bay == null) {
+            return false;
+        }
+        float distance = Vector2f.sub(bay, fighter.getLocation(), null).length();
+        return distance > 0.165f * fighter.getMaxSpeed() * (0.1f + 0.9f * Math.min(1f, distance / 50f))
+                || landing.bay.getShip().getEngineController().isAccelerating();
     }
 
     @Override
@@ -181,7 +214,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         try {
             Engines engines = ships.get(ship);
             if (engines == null) {
-                engines = new Engines(ship, random);
+                engines = new Engines(ship, ship.isFighter() ? fighters : largeShips, random);
                 ships.put(ship, engines);
                 if (engines.state != null) {
                     replaced++;
@@ -231,7 +264,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             for (int i = 0; i < engines.slots.length; i++) {
                 EngineSlotAPI slot = engines.slots[i];
                 float level = engines.engines[i].isSystemActivated() ? state.hiddenLevel(i) : state.level(i);
-                shape.set(FlameShape.Kind.SHIP, slot.getLength(), slot.getWidth(), slot.getGlowSizeMult(), level, state,
+                shape.set(engines.kind, slot.getLength(), slot.getWidth(), slot.getGlowSizeMult(), level, state,
                         longer, wider, moreGlow);
                 Vector2f at = slot.computePosition(new Vector2f(), facing);
                 Color glow = slot.getGlowAlternateColor() != null ? slot.getGlowAlternateColor() : slot.getColor();

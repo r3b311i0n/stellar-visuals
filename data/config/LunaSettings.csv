@@ -15,4 +15,5 @@ svfx_explosionsEnabled,New Explosions,Boolean,true,,"Replaces the explosions of 
 svfx_explosionStrength,Explosion Strength,Double,1.0,,"How hot the fire, how bright the sparks and how thick the smoke is. 1 is the intended look. Less makes the fire darker and more red, more makes it whiter. Takes effect in the next battle.",0.3,1.5,
 svfx_enginesHeader,Engines,Header,Engines,,,,,
 svfx_enginesShips,New Ship Engine Flames,Boolean,true,,"Replaces the engine flames of ships with flickering ones that show how hard the engines work. Ships with unusual engines, for example Omega ships or some from other mods, keep theirs. Takes effect in the next battle.",,,
+svfx_enginesFighters,New Fighter Engine Flames,Boolean,true,,"The same for fighters and drones. Takes effect in the next battle.",,,
 svfx_engineStrength,Engine Strength,Double,1.0,,"How bright the engine flames are. 1 is the intended look. Takes effect in the next battle.",0.3,1.5,

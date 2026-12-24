@@ -67,6 +67,8 @@ public class ShaderPreview {
                 Booms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
                 Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            } else if (arg.equals("engines:fighters")) {
+                tiles.addAll(Engines.fighters());
             } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
                 Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
             } else {
@@ -894,6 +896,7 @@ public class ShaderPreview {
      *   hull = file name in data/hulls     look = vanilla, ours
      *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), a number (pixels per unit),
      *             a number with s (seconds, to see the flames move)
+     * engines:fighters is a sheet of fighters at idle and full thrust, the game's on the left and ours on the right of each pair.
      * The vanilla look follows G.Object(float) in the game exactly. Ours comes from the classes in the jar, so build first.
      */
     static class Engines {
@@ -922,6 +925,18 @@ public class ShaderPreview {
                 case "shift" -> new Case(1, false, false, 0, true, 2, 0, 1, new Color(100, 255, 100), 0.67f);
                 default -> throw new IllegalArgumentException("Unknown state " + name);
             };
+        }
+
+        static List<String> fighters() {
+            List<String> tiles = new ArrayList<>();
+            for (String hull : List.of("talon", "broadsword", "warthog", "wasp", "thunder", "drone_terminator")) {
+                for (String state : List.of("idle", "full")) {
+                    for (String look : List.of("vanilla", "ours")) {
+                        tiles.add("engines:" + hull + ":" + state + ":" + look);
+                    }
+                }
+            }
+            return tiles;
         }
 
         static final float DT = 1 / 60f;

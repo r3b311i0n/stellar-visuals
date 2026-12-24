@@ -19,8 +19,9 @@ public class EngineFlames extends BaseEveryFrameCombatPlugin {
         Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_engineStrength");
         float strength = setting == null ? 1f : setting.floatValue();
         try {
-            if (isOn("svfx_enginesShips")) {
-                ShipFlames ships = new ShipFlames(engine, strength);
+            boolean largeShips = isOn("svfx_enginesShips"), fighters = isOn("svfx_enginesFighters");
+            if (largeShips || fighters) {
+                ShipFlames ships = new ShipFlames(engine, largeShips, fighters, strength);
                 engine.addLayeredRenderingPlugin(ships);
                 engine.getListenerManager().addListener(ships);
             }

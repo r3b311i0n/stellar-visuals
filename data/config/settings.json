@@ -80,5 +80,6 @@
 	},
 	"plugins":{
 		"svfx_asteroids":"stellarvisuals.CombatAsteroids",
+		"svfx_explosions":"stellarvisuals.ShipExplosions",
 	},
 }

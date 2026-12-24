@@ -595,9 +595,10 @@ public class ShaderPreview {
 
     /**
      * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
-     *   hull = file name in data/hulls      look = vanilla, today (vanilla and GraphicsLib's white glow)
+     *   hull = file name in data/hulls      look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow)
      *   options = bright (in front of a nebula), white (the game's white screen flash, less than 2500 units away), a number (pixels per unit)
-     * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly.
+     * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly. Ours comes from the
+     * classes in the jar, so build first. Prints how many quads are drawn.
      */
     static class Booms {
         static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
@@ -642,6 +643,15 @@ public class ShaderPreview {
                     float r = (hull.width() + hull.height()) / 4f * 1.5f;
                     glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
                 }
+                case "ours", "plain" -> {
+                    var fx = new stellarvisuals.ExplosionFx(random, 1f);
+                    if (hull.fighter()) {
+                        fx.fighter(0, 0, 0, 0, hull.boom());
+                    } else {
+                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom());
+                    }
+                    ours(fx, time, look.equals("plain"));
+                }
                 default -> throw new IllegalArgumentException("Unknown look " + look);
             }
             if (white && hull.scale() > 1f) {
@@ -651,6 +661,31 @@ public class ShaderPreview {
                 GL11.glRectf(-TILE / zoom, -TILE / zoom, TILE / zoom, TILE / zoom);
                 GL11.glEnable(GL11.GL_TEXTURE_2D);
             }
+        }
+
+        /** In the same order as ExplosionRenderer. */
+        static void ours(stellarvisuals.ExplosionFx fx, float time, boolean plain) throws Exception {
+            if (fire == 0) {
+                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
+            }
+            for (float t = 0; t < time; t += 1 / 60f) {
+                fx.advance(1 / 60f);
+            }
+            var batch = new stellarvisuals.FxBatch();
+            int smoke = sheet("smoke"), flames = sheet("fire"), light = sheet("light");
+            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawSmoke(fx.smoke, smoke);
+            batch.drawFire(fx.fire, flames, plain ? 0 : fire);
+            batch.drawLight(fx.light, light);
+            batch.end();
+            System.out.printf("%.2f s: %d quads (%d smoke, %d fire, %d light in use)%n", time, batch.drawn(), fx.smoke.alive(), fx.fire.alive(), fx.light.alive());
+        }
+
+        static int fire;
+
+        static int sheet(String name) throws Exception {
+            Rocks.bind(mod.resolve("graphics/svfx/fx/svfx_fx_" + name + ".png"));
+            return GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         }
 
         static void vanilla(Hull hull, float time, Random random) throws Exception {

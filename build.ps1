@@ -18,6 +18,7 @@ function Find-LibJar([string]$name) {
 
 $classpath = @(
     (Join-Path $core 'starfarer.api.jar')
+    (Join-Path $core 'starfarer_obf.jar') # for the trails of fleets, see FleetTrails.java
     (Join-Path $core 'fs.common_obf.jar') # for GLListManager, see RingLight.java
     (Join-Path $core 'lwjgl.jar')
     (Join-Path $core 'lwjgl_util.jar')

@@ -25,7 +25,7 @@ import org.lwjgl.opengl.PixelFormat;
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
- * engines:hull:state:look[:option...], see Rocks, Booms, Blasts and Engines at the end.
+ * engines:hull:state:look[:option...] or trails:scene:look[:option...], see Rocks, Booms, Blasts, Engines and Trails at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -110,12 +110,13 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines", "trails").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    default -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
+                    case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
+                    default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
                 }
                 int err = GL11.glGetError();
                 if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
@@ -1112,6 +1113,136 @@ public class ShaderPreview {
                         colour, Blasts.colour(styles, "glowAlternateColor", colour), Blasts.number(styles, "glowSizeMult", 1f)));
             }
             return slots;
+        }
+    }
+
+    /**
+     * Trails of fleets on the campaign map: trails:scene:look[:option...]
+     *   scene = straight, fast (burn 20), turn, zigzag, stop (a moment after arriving), fleet, states (normal, sustained burn, emergency
+     *           burn, reverse polarity, going dark), one (a single cruiser)     look = vanilla, ours
+     *   options = nebula (in front of a brown one), bare (without the ships), a number (how far the map is zoomed out), a number with s (seconds)
+     * The game's own classes make the points and draw the vanilla look. Ours comes from the classes in the jar, so build first.
+     */
+    static class Trails {
+        static final Color LOW_TECH = new Color(200, 90, 70, 75), MIDLINE = new Color(150, 120, 100, 75), HIGH_TECH = new Color(100, 165, 255, 75);
+        static final float DT = 1 / 60f;
+        static int trail;
+
+        /** @param x where it flies in its fleet, to the right. @param y forward. @param width of the trail at the start. @param life in seconds */
+        record Ship(float x, float y, float width, float life, Color colour, String sprite, float length) {}
+
+        static Ship frigate(float x, float y) { return new Ship(x, y, 4.0f, 0.75f, HIGH_TECH, "wolf", 14); }
+        static Ship destroyer(float x, float y) { return new Ship(x, y, 4.3f, 1.25f, MIDLINE, "hammerhead", 22); }
+        static Ship cruiser(float x, float y) { return new Ship(x, y, 4.1f, 1.5f, MIDLINE, "eagle", 32); }
+        static Ship capital(float x, float y) { return new Ship(x, y, 5.0f, 2f, LOW_TECH, "onslaught", 50); }
+        static Ship coloured(Ship s, Color c) { return new Ship(s.x, s.y, s.width, s.life, c, s.sprite, s.length); }
+
+        static void draw(String scene, String look, List<String> options) throws Exception {
+            float out = 1f, speed = 200f, until = 4f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) out = Float.parseFloat(option);
+                if (option.matches("[0-9.]+s")) until = Float.parseFloat(option.replace("s", ""));
+            }
+            Rocks.view(1f / out);
+            if (options.contains("nebula")) {
+                GL11.glClearColor(0.30f, 0.20f, 0.13f, 1f);
+                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            }
+            float half = TILE * out / 2;
+            List<Ship> ships = new ArrayList<>();
+            float up = 0.75f * half;
+            switch (scene) {
+                case "one" -> ships.add(cruiser(0, 0));
+                case "fleet" -> {
+                    ships.addAll(List.of(capital(0, 0), capital(-60, -25), cruiser(55, 10), cruiser(-20, 55), cruiser(40, -60), destroyer(-60, 45), destroyer(95, -20)));
+                    ships.addAll(List.of(frigate(-100, 0), frigate(25, 85), frigate(80, 50), frigate(-45, 90), destroyer(-25, -75), frigate(-95, -60), frigate(75, -90)));
+                }
+                case "states" -> {
+                    ships.add(cruiser(-0.8f * half, 0));
+                    ships.add(coloured(cruiser(-0.4f * half, 0), new Color(155, 125, 105, 165)));
+                    ships.add(coloured(cruiser(0, 0), new Color(237, 135, 92, 210)));
+                    ships.add(coloured(cruiser(0.4f * half, 0), new Color(180, 90, 255, 160)));
+                    ships.add(coloured(cruiser(0.8f * half, 0), new Color(150, 120, 100, 30)));
+                }
+                default -> ships.addAll(List.of(frigate(-0.75f * half, 0), destroyer(-0.25f * half, 0), coloured(cruiser(0.25f * half, 0), HIGH_TECH), capital(0.75f * half, 0)));
+            }
+            if (scene.equals("fast")) speed = 400f;
+
+            var engine = new com.fs.starfarer.campaign.fleet.ContrailEngineV2();
+            Rocks.bind(core.resolve("graphics/fx/contrail64b.png"));
+            var picture = new com.fs.graphics.Texture(GL11.GL_TEXTURE_2D, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D));
+            for (Ship ship : ships) {
+                var c = new com.fs.starfarer.campaign.fleet.ContrailEngineV2.Contrail();
+                c.source = ship;
+                c.color = ship.colour;
+                c.width = ship.width;
+                c.duration = ship.life;
+                c.minSegLength = 5;
+                c.maxSegLength = 50;
+                c.widthMultiplier = 7.5f;
+                c.mode = com.fs.starfarer.combat.entities.ContrailEngine.ContrailWidthMode.WIDEN;
+                c.blendMode = com.fs.starfarer.loading.specs.EngineSlot.BlendMode.GLOW;
+                c.autoCleanup = true;
+                c.tex = picture;
+                engine.getContrails().put(ship, c);
+            }
+            // The whole fleet turns around its middle, which also is what the camera follows
+            float x = 0, y = 0, heading = 90, push = 0;
+            for (float time = 0; time < until; time += DT) {
+                float left = until - time;
+                boolean moves = !scene.equals("stop") || time < 3.6f;
+                heading += switch (scene) {
+                    case "turn" -> left < 1.2f && left > 0.4f ? 150 * DT : 0;
+                    case "zigzag" -> (int) (left / 0.35f) % 2 == 0 ? 260 * DT : -260 * DT;
+                    default -> 0;
+                };
+                float cos = (float) Math.cos(Math.toRadians(heading)), sin = (float) Math.sin(Math.toRadians(heading));
+                push = moves ? Math.min(1f, push + 2 * DT) : Math.max(0f, push - 2 * DT);
+                if (moves) {
+                    x += cos * speed * DT;
+                    y += sin * speed * DT;
+                }
+                for (Ship ship : ships) {
+                    var at = place(ship, x, y, cos, sin, -0.45f * ship.length);
+                    engine.addPoint(ship, at, new org.lwjgl.util.vector.Vector2f(-cos * speed * 0.25f, -sin * speed * 0.25f), moves ? push : 0f);
+                }
+                engine.advance(DT);
+            }
+            GL11.glTranslatef(-x, up - y, 0);
+            if (scene.equals("fleet") || scene.equals("turn") || scene.equals("zigzag")) GL11.glTranslatef(0, -0.35f * half, 0);
+            float cos = (float) Math.cos(Math.toRadians(heading)), sin = (float) Math.sin(Math.toRadians(heading));
+            if (look.equals("vanilla")) {
+                engine.render(1f);
+            } else {
+                if (trail == 0) {
+                    trail = program(Files.readString(mod.resolve("data/shaders/svfx_trail.vert")), Files.readString(mod.resolve("data/shaders/svfx_trail.frag")), "trail");
+                }
+                int noise = Booms.sheet("noise");
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+                var batch = new stellarvisuals.TrailBatch();
+                var shape = new stellarvisuals.TrailShape();
+                batch.begin(trail, noise, until);
+                for (Ship ship : ships) {
+                    var contrail = engine.getContrails().get(ship);
+                    if (contrail != null && stellarvisuals.FleetTrails.build(shape, contrail, place(ship, x, y, cos, sin, -0.45f * ship.length), place(ship, x, y, cos, sin, 0), out)) {
+                        batch.trail(shape, contrail.color, Booms.STRENGTH, (ships.indexOf(ship) * 0.618f) % 1f);
+                    }
+                }
+                batch.end();
+            }
+            if (!options.contains("bare")) {
+                for (Ship ship : ships) {
+                    var at = place(ship, x, y, cos, sin, 0);
+                    var hull = Booms.hull(ship.sprite);
+                    Rocks.picture(hull.sprite(), at.x, at.y, ship.length * hull.width() / hull.height(), ship.length, heading - 90, Color.WHITE, 1f, false);
+                }
+            }
+        }
+
+        /** @param back how far behind the middle of the ship, negative */
+        static org.lwjgl.util.vector.Vector2f place(Ship ship, float x, float y, float cos, float sin, float back) {
+            float forward = ship.y + back;
+            return new org.lwjgl.util.vector.Vector2f(x + ship.x * sin + forward * cos, y - ship.x * cos + forward * sin);
         }
     }
 }

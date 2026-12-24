@@ -16,5 +16,6 @@ svfx_explosionStrength,Explosion Strength,Double,1.0,,"How hot the fire, how bri
 svfx_enginesHeader,Engines,Header,Engines,,,,,
 svfx_enginesShips,New Ship Engine Flames,Boolean,true,,"Replaces the engine flames of ships with flickering ones that show how hard the engines work. Ships with unusual engines, for example Omega ships or some from other mods, keep theirs. Takes effect in the next battle.",,,
 svfx_enginesFighters,New Fighter Engine Flames,Boolean,true,,"The same for fighters and drones. Takes effect in the next battle.",,,
+svfx_enginesMissiles,New Missile Engine Flames,Boolean,true,,"The same for missiles. This is the most experimental part: if missiles ever fly without a flame or with two, turn it off and please report it. Takes effect in the next battle.",,,
 svfx_campaignTrails,New Fleet Trails,Boolean,true,,"Replaces the trails of fleets on the campaign map with brighter lines in a glow of fine strands. Colors and lengths stay the same.",,,
 svfx_engineStrength,Engine Strength,Double,1.0,,"How bright the engine flames and the trails are. 1 is the intended look. For flames it takes effect in the next battle.",0.3,1.5,

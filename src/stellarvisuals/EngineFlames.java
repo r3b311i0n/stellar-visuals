@@ -6,7 +6,10 @@ import com.fs.starfarer.api.combat.CombatEngineAPI;
 import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
-/** Replaces the flames of engines in combat. ShipFlames decides whose, FlameShape how large they are, and FlameBatch draws them. */
+/**
+ * Replaces the flames of engines in combat. ShipFlames and MissileFlames decide whose, FlameShape how large they are, and
+ * FlameBatch draws them.
+ */
 public class EngineFlames extends BaseEveryFrameCombatPlugin {
 
     private static final Logger LOG = Global.getLogger(EngineFlames.class);
@@ -24,6 +27,9 @@ public class EngineFlames extends BaseEveryFrameCombatPlugin {
                 ShipFlames ships = new ShipFlames(engine, largeShips, fighters, strength);
                 engine.addLayeredRenderingPlugin(ships);
                 engine.getListenerManager().addListener(ships);
+            }
+            if (isOn("svfx_enginesMissiles")) {
+                engine.addLayeredRenderingPlugin(new MissileFlames(engine, strength));
             }
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Engines keep the game's own flames in this battle", e);

@@ -52,7 +52,7 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     @Override
     public void advance(float amount) {
         fx.advance(amount);
-        deaths.advance();
+        deaths.advance(amount);
         if (!logged && engine.isCombatOver()) {
             logged = true;
             LOG.info(deaths + ", most particles at once: " + fx.smoke.peak() + " smoke, " + fx.fire.peak() + " fire, "

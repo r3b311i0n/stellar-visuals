@@ -81,9 +81,10 @@ public final class ExplosionFx {
      * @param radius of the smaller piece
      */
     public void breakUp(float x, float y, float driftX, float driftY, float radius) {
-        float size = radius * 2.2f;
-        embers(x, y, driftX, driftY, 0f, size, 0.7f, 2, 4);
-        smoke(x, y, driftX, driftY, 0f, size, 0.7f, 2);
+        float size = radius * 3f;
+        light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size, 0.8f, 0.6f, 1f, 0.55f, 0.22f);
+        embers(x, y, driftX, driftY, 0f, size, 0.8f, 3, 12);
+        smoke(x, y, driftX, driftY, 0f, size, 0.8f, 3);
     }
 
     /** Puffs of fire that are thrown outward and pile up around the centre. */

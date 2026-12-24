@@ -1,7 +1,11 @@
 package stellarvisuals;
 
+import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
@@ -11,6 +15,7 @@ import com.fs.starfarer.api.combat.listeners.ApplyDamageResultAPI;
 import com.fs.starfarer.api.combat.listeners.DamageListener;
 import com.fs.starfarer.api.combat.listeners.HullDamageAboutToBeTakenListener;
 import org.apache.log4j.Logger;
+import org.dark.graphics.plugins.ShipDestructionEffects;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -19,6 +24,9 @@ import org.lwjgl.util.vector.Vector2f;
  * The game draws nothing if a ship's explosion scale is 0.005 or less, but still plays the sound and marks the place on the
  * map if it is above 0. So the scale is low between the two calls below, which happen within one and the same hit, and
  * nobody else ever sees that value.
+ *
+ * GraphicsLib adds its own effects one frame later. Suppressed for that frame, the white glow, ripple and light are gone,
+ * but the wreck still burns. Shockwave brings back ripple and light.
  */
 final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListener {
 
@@ -27,15 +35,28 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     private static final float SILENT = 0.005f;
     private static final float HIDDEN = 0.004f;
 
+    /** Wrecks with a larger radius break in two when they are shot, smaller ones blow up. */
+    private static final float SMALL_WRECK = 75f;
+    /** Seconds after which the wreck of a fighter has stopped burning. The game removes it after 10. */
+    private static final float BURNT_OUT = 6f;
+
     private final CombatEngineAPI engine;
     private final ExplosionFx fx;
     /** Ships in the middle of a deadly hit. More than one, because the modules of a ship die within the hit that kills it. */
     private final Map<ShipAPI, Death> pending = new IdentityHashMap<>();
+    private final Set<ShipAPI> pieces = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Queue<FighterWreck> fighterWrecks = new ArrayDeque<>();
+    private float time = 0f;
     private int confirmed = 0, cancelled = 0, late = 0;
     private boolean broken = false;
 
+    private record FighterWreck(ShipAPI ship, float burntOutAt) {
+    }
+
     /** The ship as it was before it died. A wreck that breaks in two has another size right away. */
-    private static final class Death {
+    static final class Death {
+        final boolean wreck;
+        final ShipAPI.HullSize hullSize;
         final float scale;
         final Vector2f location, velocity;
         final float facing, halfLength, halfWidth;
@@ -43,6 +64,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final float size;
 
         Death(ShipAPI ship) {
+            wreck = ship.isHulk();
+            hullSize = ship.getHullSize();
             scale = ship.getExplosionScale();
             location = new Vector2f(ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
             velocity = new Vector2f(ship.getExplosionVelocityOverride() != null
@@ -73,17 +96,21 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     @Override
     public boolean notifyAboutToTakeHullDamage(Object param, ShipAPI ship, Vector2f point, float damageAmount) {
-        // The game also calls this for hits on wrecks, which have no hit points left
-        if (!broken && !ship.isHulk() && ship.getHitpoints() > 0f && damageAmount >= ship.getHitpoints()
-                && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
+        if (!broken && canBeDeadly(ship, damageAmount) && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
             try {
                 pending.put(ship, new Death(ship));
                 ship.setExplosionScale(HIDDEN);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
             }
         }
         return false; // true would save the ship
+    }
+
+    /** The game also calls this for each hit on a wreck. How much a wreck can take is only known afterwards. */
+    private static boolean canBeDeadly(ShipAPI ship, float damageAmount) {
+        return ship.isHulk() ? ship.getCollisionRadius() <= SMALL_WRECK
+                : ship.getHitpoints() > 0f && damageAmount >= ship.getHitpoints();
     }
 
     /** Some ships are meant to vanish without one, and scripts give others a special one. */
@@ -101,14 +128,24 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             return;
         }
         ship.setExplosionScale(death.scale);
-        if (!ship.isHulk()) {
+        boolean remains = engine.isEntityInPlay(ship);
+        if (death.wreck) {
+            if (remains) {
+                return;
+            }
+        } else if (ship.isHulk()) {
+            confirmed++;
+        } else {
             cancelled++; // something saved the ship
             return;
         }
-        confirmed++;
         try {
+            ShipDestructionEffects.suppressEffects(ship, true, remains); // for one frame, or for good if it is gone
+            if (remains && ship.isFighter()) {
+                fighterWrecks.add(new FighterWreck(ship, time + BURNT_OUT));
+            }
             explode(ship, death);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             giveUp(e);
         }
     }
@@ -121,14 +158,55 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         if (ship.isFighter()) {
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
-            fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth, death.size);
+            // A wreck has little left to burn
+            fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
+                    death.wreck ? 0.7f * death.size : death.size);
+            Shockwave.add(death);
         }
     }
 
-    void advance() {
+    /** Has to run before GraphicsLib's part of the frame, so call it from a layered plugin. */
+    void advance(float amount) {
+        time += amount;
         if (!pending.isEmpty()) {
             late += pending.size(); // should never happen
             restoreAll();
+        }
+        if (broken) {
+            return;
+        }
+        try {
+            for (ShipAPI ship : engine.getShips()) {
+                if (ship.isPiece() && pieces.add(ship)) {
+                    breakOff(ship);
+                }
+            }
+            // GraphicsLib would add a white flash when the game removes them
+            while (!fighterWrecks.isEmpty() && fighterWrecks.peek().burntOutAt < time) {
+                ShipDestructionEffects.suppressEffects(fighterWrecks.remove().ship, true, false);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
+    /** A wreck has just broken in two, and this is the new half. GraphicsLib would show another ship explosion. */
+    private void breakOff(ShipAPI piece) {
+        ShipDestructionEffects.suppressEffects(piece, true, true);
+        ShipAPI rest = null;
+        for (ShipAPI ship : engine.getShips()) {
+            if (ship.getId().equals(piece.getParentPieceId())) {
+                rest = ship;
+            }
+        }
+        if (rest == null || hasOwnExplosion(rest)) {
+            return;
+        }
+        Vector2f between = Vector2f.add(piece.getLocation(), rest.getLocation(), null);
+        between.scale(0.5f);
+        float radius = Math.min(piece.getCollisionRadius(), rest.getCollisionRadius());
+        if (engine.getViewport().isNearViewport(between, radius * 2f)) {
+            fx.breakUp(between.x, between.y, piece.getVelocity().x, piece.getVelocity().y, radius);
         }
     }
 
@@ -139,7 +217,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         pending.clear();
     }
 
-    private void giveUp(RuntimeException e) {
+    private void giveUp(Throwable e) {
         broken = true;
         restoreAll();
         LOG.error("The rest of this battle has the game's own explosions", e);

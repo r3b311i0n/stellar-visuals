@@ -25,7 +25,7 @@ public class ShipExplosions extends BaseEveryFrameCombatPlugin {
             DeathWatch deaths = new DeathWatch(engine, fx);
             engine.addLayeredRenderingPlugin(new ExplosionRenderer(engine, fx, deaths));
             engine.getListenerManager().addListener(deaths); // last, so the game's explosions only go if ours can be drawn
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             LOG.error("Ships keep the game's own explosions in this battle", e);
         }
     }

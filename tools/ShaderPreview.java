@@ -595,7 +595,8 @@ public class ShaderPreview {
 
     /**
      * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
-     *   hull = file name in data/hulls      look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow)
+     *   hull = file name in data/hulls      look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
+     *                                       break (its wreck breaks in two)
      *   options = bright (in front of a nebula), white (the game's white screen flash, less than 2500 units away), a number (pixels per unit)
      * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly. Ours comes from the
      * classes in the jar, so build first. Prints how many quads are drawn.
@@ -651,6 +652,11 @@ public class ShaderPreview {
                         fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom());
                     }
                     ours(fx, time, look.equals("plain"));
+                }
+                case "break" -> {
+                    var fx = new stellarvisuals.ExplosionFx(random, 1f);
+                    fx.breakUp(0, 0, 0, 0, hull.radius() * 0.6f);
+                    ours(fx, time, false);
                 }
                 default -> throw new IllegalArgumentException("Unknown look " + look);
             }

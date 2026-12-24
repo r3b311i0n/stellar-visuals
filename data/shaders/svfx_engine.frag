@@ -10,9 +10,13 @@ varying vec4 shape;
 varying vec4 glow;
 varying vec4 flow;
 
+float brightest(vec3 colour) {
+	return max(0.001, max(colour.r, max(colour.g, colour.b)));
+}
+
 vec3 deep(vec3 colour) {
 	// Only the hue. A dark colour, as in the abyss, is dark enough already
-	float most = max(0.001, max(colour.r, max(colour.g, colour.b)));
+	float most = brightest(colour);
 	return pow(colour / most, vec3(1.7)) * most;
 }
 
@@ -23,6 +27,7 @@ void main() {
 	float thrust = shape.x;
 	float fan = shape.y;
 	vec3 colour = deep(gl_Color.rgb);
+	float white = 0.8 * brightest(gl_Color.rgb);
 	vec3 light = vec3(0.0);
 
 	if (x > -0.25 && s < 1.0) {
@@ -49,11 +54,11 @@ void main() {
 		float diamond = clamp(1.0 - 1.25 * beat - 0.7 * rc, 0.0, 1.0);
 		core += 1.3 * diamond * hot * smoothstep(0.65, 1.0, thrust) * smoothstep(0.08, 0.25, along);
 
-		light = colour * (6.0 * gas + 3.0 * core) + vec3(0.8 * core);
+		light = colour * (6.0 * gas + 3.0 * core) + vec3(white * core);
 	}
 	// The hot mouth of the nozzle
 	vec2 mouth = at.xy / at.w;
-	light += (colour + 0.8) * 1.8 * exp(-13.0 * dot(mouth, mouth));
+	light += (colour + white) * 1.8 * exp(-13.0 * dot(mouth, mouth));
 	light *= gl_Color.a;
 
 	float d = length(at.xy) / max(shape.w, 0.001);

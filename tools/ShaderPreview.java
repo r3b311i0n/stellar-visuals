@@ -24,15 +24,17 @@ import org.lwjgl.opengl.PixelFormat;
  * Compiles the star shaders and draws them off-screen, without starting the game. Run through tools/preview.sh.
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
- * or rocks:scene[:option], see Rocks at the end.
+ * or rocks:scene[:option], see Rocks, or boom:hull:seconds:look[:option...], see Booms at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
     static final int TILE = Integer.getInteger("tile", 480);
+    static final Path mod = Path.of(System.getProperty("mod"));
+    static final Path core = Path.of(System.getProperty("core"));
 
     record Star(String surface, Color tint, Color atmosphere) {}
 
-    static Star star(Path mod, Path core, String name) throws Exception {
+    static Star star(String name) throws Exception {
         String type = switch (name) {
             case "blue", "orange", "red" -> "star_" + name + "_giant";
             case "brown" -> "star_browndwarf";
@@ -40,11 +42,11 @@ public class ShaderPreview {
             default -> "star_" + name;
         };
         String surface = name.equals("blackhole") ? null : name;
-        return new Star(surface, colour(mod, core, type, "starCoronaColor"), colour(mod, core, type, "atmosphereColor"));
+        return new Star(surface, colour(type, "starCoronaColor"), colour(type, "atmosphereColor"));
     }
 
     /** A colour from planets.json: ours if we override it, otherwise vanilla's. */
-    static Color colour(Path mod, Path core, String type, String key) throws Exception {
+    static Color colour(String type, String key) throws Exception {
         for (Path root : List.of(mod, core)) {
             String json = Files.readString(root.resolve("data/config/planets.json"));
             var m = java.util.regex.Pattern.compile("\"" + type + "\":\\{(?:(?!\\n\\s*\\},).)*?\\n\\s*\"" + key
@@ -58,11 +60,16 @@ public class ShaderPreview {
     }
 
     public static void main(String[] args) throws Exception {
-        List<String> tiles = new ArrayList<>(List.of(args).subList(1, args.length));
-        int cols = Math.min(4, tiles.size());
+        List<String> tiles = new ArrayList<>();
+        for (String arg : List.of(args).subList(1, args.length)) {
+            if (arg.startsWith("boom:") && arg.contains(":strip:")) {
+                Booms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            } else {
+                tiles.add(arg);
+            }
+        }
+        int cols = Math.min(Integer.getInteger("cols", 4), tiles.size());
         int rows = (tiles.size() + cols - 1) / cols;
-        Path mod = Path.of(System.getProperty("mod"));
-        Path core = Path.of(System.getProperty("core"));
 
         Pbuffer buffer = new Pbuffer(TILE, TILE, new PixelFormat(8, 0, 0), null);
         buffer.makeCurrent();
@@ -96,19 +103,23 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (t[0].equals("rocks")) {
-                Rocks.draw(mod, core, t[1], t.length > 2 ? t[2] : "");
+            if (t[0].equals("rocks") || t[0].equals("boom")) {
+                if (t[0].equals("rocks")) {
+                    Rocks.draw(t[1], t.length > 2 ? t[2] : "");
+                } else {
+                    Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                }
                 int err = GL11.glGetError();
                 if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
                 read(sheet, (i % cols) * TILE, (i / cols) * TILE);
                 continue;
             }
-            Star star = star(mod, core, t[1]);
+            Star star = star(t[1]);
             float time = Float.parseFloat(t[2]);
             float zoom = t.length > 3 ? Float.parseFloat(t[3]) : 3.2f;
             int effect = program(vert, common + "\n" + Files.readString(mod.resolve("data/shaders/svfx_" + t[0] + ".frag")), t[0]);
-            float back = extent(mod, t[0], false);
-            float front = extent(mod, t[0], true);
+            float back = extent(t[0], false);
+            float front = extent(t[0], true);
 
             GL11.glViewport(0, 0, TILE, TILE);
             GL11.glClearColor(0.012f, 0.014f, 0.024f, 1f);
@@ -164,7 +175,7 @@ public class ShaderPreview {
     }
 
     /** Reads the extent constants from StarRenderer, so preview and game can't drift apart. */
-    static float extent(Path mod, String effect, boolean front) throws Exception {
+    static float extent(String effect, boolean front) throws Exception {
         String name = switch (effect) {
             case "corona" -> front ? "RIM_EXTENT" : "CORONA_EXTENT";
             case "neutron" -> "NEUTRON_EXTENT";
@@ -268,19 +279,16 @@ public class ShaderPreview {
      *   turn                       one rock at eight angles, light from the left. Option: rock name
      *   breakup                    the dust left by the largest rock. Option: seconds since it was destroyed
      *   measure                    prints the brightness of every rock when lit
-     * "-old" is the unmodded game. The fireball is an approximation, the rest uses the game's own pictures and our real shader.
+     * "-old" is the unmodded game. Everything uses the game's own pictures and our real shader.
      */
     static class Rocks {
         static final float EXTENT = 1.3f; // as in make_asteroids.py
         static final Color WHITE = Color.WHITE;
         static final Map<Path, Integer> loaded = new HashMap<>();
-        static Path mod, core;
         static int rock, old;
 
-        static void draw(Path modDir, Path coreDir, String scene, String option) throws Exception {
+        static void draw(String scene, String option) throws Exception {
             if (rock == 0) {
-                mod = modDir;
-                core = coreDir;
                 rock = program(Files.readString(mod.resolve("data/shaders/svfx_rock.vert")),
                         Files.readString(mod.resolve("data/shaders/svfx_rock.frag")), "rock");
                 // The game's own campaign look: a grey picture under a soft shadow on the side away from the star
@@ -294,17 +302,7 @@ public class ShaderPreview {
                         void main() { vec4 c = texture2D(colourMap, uv) * gl_Color; c.rgb *= 1.0 - texture2D(shadow, across).a; gl_FragColor = c; }""", "old");
             }
             float zoom = scene.startsWith("combat") && !option.isEmpty() ? Float.parseFloat(option) : 1f;
-            float half = TILE / 2f / zoom;
-            GL11.glViewport(0, 0, TILE, TILE);
-            GL11.glClearColor(0f, 0f, 0f, 1f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-half, half, -half, half, -1, 1);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-            GL11.glLoadIdentity();
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            view(zoom);
             if (!scene.equals("measure")) {
                 picture(core.resolve("graphics/backgrounds/background4.jpg"), 0, 0, 1024, 1024, 0, WHITE, 1f, false);
             }
@@ -390,6 +388,21 @@ public class ShaderPreview {
             }
         }
 
+        /** An empty tile. @param zoom pixels per unit */
+        static void view(float zoom) {
+            float half = TILE / 2f / zoom;
+            GL11.glViewport(0, 0, TILE, TILE);
+            GL11.glClearColor(0f, 0f, 0f, 1f);
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-half, half, -half, half, -1, 1);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glLoadIdentity();
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+        }
+
         static String stony(int i) {
             return String.format("rock_stony_%02d", 1 + i % 12);
         }
@@ -468,13 +481,7 @@ public class ShaderPreview {
                 picture(ours("dust"), d * (float) Math.cos(a), d * (float) Math.sin(a), s, s, 360 * random.nextFloat() + 6 * time,
                         new Color(140, 128, 115), 0.34f * fade / (1 + 0.25f * time), false);
             }
-            // The game's fireball: 60 * sqrt(radius) wide, 2 seconds, (255,165,100), additive
-            float glow = Math.max(0, 1 - time / 2f), size = 60 * (float) Math.sqrt(radius);
-            for (int i = 0; i < 7 && glow > 0; i++) {
-                float a = 6.2832f * random.nextFloat(), d = 0.14f * size * random.nextFloat();
-                picture(core.resolve("graphics/fx/explosion" + i + ".png"), d * (float) Math.cos(a), d * (float) Math.sin(a),
-                        size * 0.8f, size * 0.8f, 360 * random.nextFloat(), new Color(255, 165, 100), Math.min(1, 1.3f * glow), true);
-            }
+            Booms.fireball(60 * (float) Math.sqrt(radius), 2f, time, new Color(255, 165, 100), random);
         }
 
         /** Mean and brightest 2% over the rock, averaged over eight directions of light. */
@@ -583,6 +590,144 @@ public class ShaderPreview {
                 loaded.put(file, id);
             }
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        }
+    }
+
+    /**
+     * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
+     *   hull = file name in data/hulls      look = vanilla, today (vanilla and GraphicsLib's white glow)
+     *   options = bright (in front of a nebula), white (the game's white screen flash, less than 2500 units away), a number (pixels per unit)
+     * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly.
+     */
+    static class Booms {
+        static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
+
+        record Hull(Path sprite, float width, float height, float radius, String size, Color flash, Color fire) {
+            boolean fighter() {
+                return size.equals("FIGHTER");
+            }
+
+            float scale() {
+                return switch (size) { case "CAPITAL_SHIP" -> 1.7f; case "CRUISER", "DESTROYER" -> 1.5f; default -> 1f; };
+            }
+
+            /** Width of the game's fireball. */
+            float boom() {
+                return (float) Math.sqrt(radius) * (fighter() ? 15f * 1.75f : 60f) * scale();
+            }
+        }
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            Hull hull = hull(name);
+            float zoom = TILE / (1.25f * hull.boom());
+            boolean bright = false, white = false;
+            for (String option : options) {
+                switch (option) {
+                    case "bright" -> bright = true;
+                    case "white" -> white = true;
+                    default -> zoom = Float.parseFloat(option);
+                }
+            }
+            Rocks.view(zoom);
+            float back = 2048f * Math.max(1f, TILE / zoom / 2048f);
+            Rocks.picture(core.resolve("graphics/backgrounds/background" + (bright ? 3 : 4) + ".jpg"), 0, 0, back, back, 0, Color.WHITE, 1f, false);
+            float grey = 1f - Math.min(1f, time / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
+            Rocks.picture(hull.sprite(), 0, 0, hull.width(), hull.height(), 0, new Color(grey, grey, grey), 1f, false);
+
+            Random random = new Random(name.hashCode());
+            switch (look) {
+                case "vanilla" -> vanilla(hull, time, random);
+                case "today" -> {
+                    vanilla(hull, time, random);
+                    float r = (hull.width() + hull.height()) / 4f * 1.5f;
+                    glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
+                }
+                default -> throw new IllegalArgumentException("Unknown look " + look);
+            }
+            if (white && hull.scale() > 1f) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glColor4f(1f, 1f, 1f, Math.max(0f, Math.min(1f, 1.15f - 0.5f * time)));
+                GL11.glRectf(-TILE / zoom, -TILE / zoom, TILE / zoom, TILE / zoom);
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+            }
+        }
+
+        static void vanilla(Hull hull, float time, Random random) throws Exception {
+            fireball(hull.boom(), hull.fighter() ? 1f : 2f, time, hull.fire(), random);
+            float size = (float) Math.sqrt(hull.radius()) * 60f * (hull.fighter() ? 0.5f : 1f) * hull.scale();
+            glow(3f * size, 1f - time / 1.5f, hull.flash());
+            if (hull.size().equals("FRIGATE")) {
+                glow(0.5f * size, 1f - time / 1.5f, Color.WHITE);
+            }
+            if (hull.scale() > 1f) { // the flare, see ShipExplosionFlareVisual
+                float b = time < 0.25f ? (float) Math.sqrt(time / 0.25f) : (float) Math.pow(Math.max(0f, 1f - (time - 0.25f) / 2f), 2);
+                float flare = hull.boom() * 0.47786722f * hull.scale();
+                Path star = core.resolve("graphics/fx/starburst_glow1.png");
+                Rocks.picture(star, 0, 0, 4f * flare, 1.6f * flare, 0, hull.flash(), b, true);
+                Rocks.picture(star, 0, 0, 4f * flare, 1.6f * flare * 0.33f, 0, Color.WHITE, b, true);
+            }
+        }
+
+        static void glow(float size, float alpha, Color colour) throws Exception {
+            if (alpha > 0f) {
+                Rocks.picture(core.resolve("graphics/fx/hit_glow.png"), 0, 0, size, size, 0, colour, alpha, true);
+            }
+        }
+
+        static void fireball(float size, float life, float time, Color colour, Random random) throws Exception {
+            float base = 20f + 0.12f * size;
+            float count = Math.max(5f, 6f * (size * size / 4f) / (0.66f * 0.66f * base * base));
+            for (int i = 0; i < count; i++) {
+                int kind = (int) (random.nextDouble() * 4);
+                if (kind == 3) {
+                    kind = (int) (random.nextDouble() * 4);
+                }
+                boolean ring = kind == 3;
+                float from = base * (1f + random.nextFloat()), to = from * 1.25f;
+                if (ring) {
+                    to = from * 3f;
+                    from = to / 10f;
+                }
+                double direction = 360f * random.nextFloat();
+                float angle = 360f * random.nextFloat();
+                float distance = size / 4f * random.nextFloat();
+                float speed = 10f + 0.04f * size * random.nextFloat();
+                if (ring || i < 5) {
+                    distance = 0f;
+                }
+                if (!ring) {
+                    distance += speed * time;
+                }
+                float age = time / life, now = from + (to - from) * age;
+                if (age < 1f) {
+                    Rocks.picture(core.resolve("graphics/fx/explosion" + (ring ? "_ring0" : kind) + ".png"), distance * (float) Math.cos(direction),
+                            distance * (float) Math.sin(direction), now, now, angle, colour, 50f / 255f * (1f - age), true);
+                }
+            }
+        }
+
+        static Hull hull(String name) throws Exception {
+            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            String size = find(json, "\"hullSize\":\\s*\"(\\w+)\"");
+            // The hull's own style and size stand at the top level, which is indented less than those of its parts
+            String style = find(json, "\\n {4}\"style\":\\s*\"(\\w+)\"");
+            String styles = Files.readString(core.resolve("data/config/hull_styles.json"));
+            styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
+            return new Hull(core.resolve(find(json, "\"spriteName\":\\s*\"([^\"]+)\"")), Float.parseFloat(find(json, "\\n {4}\"width\":\\s*([0-9.]+)")),
+                    Float.parseFloat(find(json, "\\n {4}\"height\":\\s*([0-9.]+)")), Float.parseFloat(find(json, "\"collisionRadius\":\\s*([0-9.]+)")),
+                    size, rgb(find(styles, "\"baseCombatExplosionColor\":\\[([0-9,]+)\\]")), rgb(find(styles, "\"combatExplosionNonFlashColorOverride\":\\[([0-9,]+)\\]")));
+        }
+
+        static String find(String text, String pattern) {
+            var m = java.util.regex.Pattern.compile(pattern).matcher(text);
+            if (!m.find()) throw new IllegalStateException("No match for " + pattern);
+            return m.group(1);
+        }
+
+        static Color rgb(String list) {
+            String[] c = list.split(",");
+            return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
         }
     }
 }

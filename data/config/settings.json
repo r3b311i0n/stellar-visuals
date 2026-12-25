@@ -69,8 +69,10 @@
 			"dust":"graphics/svfx/asteroids/svfx_dust.png",
 		},
 		"misc":{
-			# The bands of rock in asteroid belts. Saves only store the name on the left.
+			# The bands of rock in asteroid belts, and rings of dust and ice. Saves only store the name on the left.
 			"rings_asteroids0":"graphics/svfx/asteroids/svfx_rings_asteroids.png",
+			"rings_dust0":"graphics/svfx/rings/svfx_rings_dust.png",
+			"rings_ice0":"graphics/svfx/rings/svfx_rings_ice.png",
 		},
 		"svfx_fx":{
 			"light":"graphics/svfx/fx/svfx_fx_light.png",

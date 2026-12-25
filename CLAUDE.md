@@ -28,7 +28,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`, all listed in the file).
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file.
 
 `tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
@@ -41,6 +41,13 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 `planets.json` weakens the game's purple halo and edge band, or they would drown our disc. `HoleGlow` draws the missing part wherever the disc isn't drawn: in star systems with the setting off, without shaders or if a shader failed, and always for the small copies that mark gravity wells in hyperspace (`JumpPoint.render`). There a Gargantua is gold while it is gold in its system, everything else purple. Change its two weak colours together with `planets.json`.
 - The well's alpha comes from `getAlphaMultFromAbyssalDepth()` and the sensor fader. Leave neither out, or undiscovered black holes show.
 - Codex, tooltips and intel show the hole with our weaker edge band. We can't draw there.
+
+## Rings of dust and ice
+`tools/make_rings.py` makes the two sheets in `graphics/svfx/rings/`. It uses the finished rocks of `make_asteroids.py`, so run it again after changing those. The sheets replace `rings_dust0` and `rings_ice0` by key, so rings of other mods change too. `rings_special0` stays the game's.
+- Keep the layout: 1024 px wide, four bands of 256 px, inner side on the left. Mods also use odd band numbers and widths, which wrap around.
+- Every band keeps the brightness, opacity and layout across that players know (`LIGHT`, `OPACITY`, the script checks it). The same band is often drawn 2 to 4 times on top of itself.
+- About 40% of all uses are the spiral discs around black holes. Slanted or long clouds look like rope or wool there, so look at `rings:disc:ours:whole:0.33` (the game's farthest zoom) with TILE=2000 after every change.
+- Nothing may stand out along the ring, the picture repeats every 1024 units. The script stops if a clump does.
 
 ## Combat effects
 - Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.

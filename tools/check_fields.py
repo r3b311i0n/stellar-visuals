@@ -38,18 +38,23 @@ def world(name):
     u = (np.hypot(X, Y) - inner) / (outer - inner)
     rest = f"black:alone:{zoom}"
     times = [0, 3, 7, 11, 13, 17]
-    full = "storm0-359.9-1"
+    # The largest storms of the game, all around the ring. Only their middle is measured, because their ends are soft
+    toward = [0] * 6 if name == "star" else [60 * i for i in range(6)]
+    full = [f"storm{d}-80-1" for d in toward]
+    angle = np.degrees(np.arctan2(Y, X))
+    middles = [np.abs((angle - d + 180) % 360 - 180) < 20 for d in toward]
     game = [f"field:{name}:{t}:vanilla:{rest}" for t in times]
     ours = [f"field:{name}:{t * 9}:ours:seed{(0.13 + 0.17 * i) % 1:.2f}:turn{70 * i}:{rest}" for i, t in enumerate(times)]
-    scenes = game + ours + [s + ":" + full for s in game + ours]
-    scenes += [f"field:{name}:5:vanilla:hidden:{rest}", f"field:{name}:5:vanilla:hidden:{full}:{rest}"]
+    scenes = game + ours + [f"{s}:{f}" for look in (game, ours) for s, f in zip(look, full)]
+    scenes += [f"field:{name}:5:vanilla:hidden:{rest}", f"field:{name}:5:vanilla:hidden:{full[0]}:{rest}"]
     scenes += [f"field:{name}:{t}:ours:{rest}" for t in (0, 240, 239.93, 0.07)]
     im = render(scenes)
-    across = lambda tiles: np.array([np.mean([t.sum(-1)[(u >= a) & (u < b)].mean() for t in tiles]) for a, b in zip(BINS, BINS[1:])])
+    across = lambda tiles, where: np.array([np.mean([t.sum(-1)[(u >= a) & (u < b) & w].mean() for t, w in zip(tiles, where)]) for a, b in zip(BINS, BINS[1:])])
     area = lambda v: (v * (inner + (BINS[:-1] + BINS[1:]) / 2 * (outer - inner))).sum()
     text = name + "\n"
     for what, k, gain in (("calm", 0, CALM.get(name, 1.5)), ("storm", 12, 1)):
-        a, b = across(im[k:k + 6]) * gain, across(im[k + 6:k + 12])
+        where = middles if k else [u > 0] * 6
+        a, b = across(im[k:k + 6], where) * gain, across(im[k + 6:k + 12], where)
         text += f"  {what}: game x{gain} " + " ".join(f"{v:5.1f}" for v in a) + f"\n  {what}: ours      " + " ".join(f"{v:5.1f}" for v in b) + "\n"
         text += check("light of the whole ring", area(b) / area(a), 0.9, 1.1)
         level = 0.12 * a.max()
@@ -58,7 +63,12 @@ def world(name):
     text += check("hidden strip, brightest pixel", max(im[24].max(), im[25].max()), 0, 2)
     text += check("end of the loop, largest difference", np.abs(im[26] - im[27]).max(), 0, 1)
     text += check("two steps over the end of the loop", np.abs(im[28] - im[29]).max(), 0, 6)
-    if name != "star":  # the ring's noise begins and ends at 180 degrees
+    if name == "star":  # the ring's noise begins and ends at 180 degrees. How many cells it has depends on the radius
+        sizes = (1406, 1701, 2363, 5342)
+        for size, tile in zip(sizes, render([f"field:star{s}:5:ours:storm180-60-1:black:left" for s in sizes])):
+            steps = np.abs(np.diff(tile, axis=0)).mean(axis=(1, 2))
+            text += check(f"seam on the left, inner radius {size}", steps[T // 2 - 2:T // 2 + 1].max() / np.median(steps[T // 4:-T // 4]), 0, 2)
+    else:
         row = im[6][T // 2 - 3:T // 2 + 3, :int((middle - inner) * zoom + T / 2)]
         text += check("seam on the left", np.abs(np.diff(row, axis=0)).mean(axis=(1, 2)).max() / max(0.05, np.abs(np.diff(im[6][:, :row.shape[1]], axis=0)).mean()), 0, 4)
     return text

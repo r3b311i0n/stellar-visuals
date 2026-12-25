@@ -70,6 +70,6 @@ final class PlanetAxis {
     }
 
     private static float[] of(PlanetAPI planet, float tilt, float pitch) {
-        return FieldRing.axes(tilt, pitch, planet.getAngle(), StarLooks.seed(planet.getId() + "pole"), "ice_giant".equals(planet.getTypeId()));
+        return FieldRing.axes(tilt, pitch, planet.getAngle(), StarLooks.seed(planet.getId() + "pole"), GiantLooks.isIce(planet));
     }
 }

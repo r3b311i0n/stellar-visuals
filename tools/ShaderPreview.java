@@ -1444,13 +1444,14 @@ public class ShaderPreview {
     /**
      * Magnetic fields: field:world:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
      *   world = barad, balar (has an aurora in the game), mazalot (a colony), rock (no air, never has storms), air (like Earth), small (air, radius 60),
-     *           us (Magnetic from Unknown Skies), star (a part of the ring around a star)
+     *           us (Magnetic from Unknown Skies), star (a part of the ring around a star, star1701 for another inner radius)
      *   look  = vanilla (the game's own class draws it), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), storm or storm40-60-1 (direction, arc, strength), palette1 (other colours of
      *             the storm, 0 to 5), x1.5 (brighter than ours normally is), from20 (direction of the star), h0.3 (height of the light), seed0.3, nebula, black, alone
      *             (without the planet), pitch50 (its north pole leans towards us), turn200 (how far the planet has turned), ice (magnetic poles
      *             of an ice giant, far from the axis), hidden (the game's strip as FieldRenderer hides it), aurora or aurora1.5 (at the poles, only
-     *             with ours, and how strong), ambient (light from everywhere, as in nebulas)
+     *             with ours, and how strong), ambient (light from everywhere, as in nebulas), left (the other side
+     *             of the ring around a star, where its pattern begins and ends)
      * Runs the classes in the jar, so build first.
      */
     static class Fields {
@@ -1486,8 +1487,11 @@ public class ShaderPreview {
                         new Color(60, 160, 215, 160), 0.25f, 40, 20, 30, 110, 110, 360, violet, 1);
                 case "us" -> new World(core.resolve(US + "US_planet_textureMagnetic.jpg"), core.resolve(US + "US_clouds_textureMedium.png"), Color.WHITE,
                         new Color(140, 150, 165, 140), 0.1f, 40, 10, 0, 150, 150, 260, new Color(50, 175, 200, 100), 5);
-                case "star" -> new World(null, null, null, null, 0, 0, 0, 0, 0, 1406, 1806, violet, 1);
-                default -> throw new IllegalArgumentException("Unknown world " + name);
+                default -> {
+                    if (!name.matches("star[0-9]*")) throw new IllegalArgumentException("Unknown world " + name);
+                    int inner = name.length() > 4 ? Integer.parseInt(name.substring(4)) : 1406;
+                    yield new World(null, null, null, null, 0, 0, 0, 0, 0, inner, inner + 400, violet, 1);
+                }
             };
         }
 
@@ -1529,7 +1533,7 @@ public class ShaderPreview {
             for (String option : options) {
                 if (option.startsWith("aurora")) aurora = option.length() == 6 ? 1 : Float.parseFloat(option.substring(6));
                 else if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-                else if (option.equals("storm")) storm = new float[] {name.equals("star") ? 0 : 35, name.equals("star") ? 30 : 60, 1};
+                else if (option.equals("storm")) storm = new float[] {name.startsWith("star") ? 0 : 35, name.startsWith("star") ? 30 : 60, 1};
                 else if (option.startsWith("storm")) {
                     String[] s = option.substring(5).split("-");
                     storm = new float[] {Float.parseFloat(s[0]), Float.parseFloat(s[1]), Float.parseFloat(s[2])};
@@ -1541,7 +1545,7 @@ public class ShaderPreview {
                 else if (option.equals("ice")) ice = true;
                 else if (option.startsWith("seed")) seed = Float.parseFloat(option.substring(4));
                 else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
-                else if (!List.of("nebula", "black", "alone", "hidden", "ambient").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+                else if (!List.of("nebula", "black", "alone", "hidden", "ambient", "left").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
             float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
             Rocks.view(zoom);
@@ -1553,8 +1557,8 @@ public class ShaderPreview {
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 Clouds.tiles(200, 200, half, 400, 0, 1f, null, null);
             }
-            if (name.equals("star")) {
-                GL11.glTranslatef(-0.5f * (w.inner + w.outer), 0, 0);
+            if (name.startsWith("star")) {
+                GL11.glTranslatef((options.contains("left") ? 0.5f : -0.5f) * (w.inner + w.outer), 0, 0);
             }
             if (w.surface != null && !options.contains("alone")) {
                 globe(name, w, pitch, turned, from, height, half, !look.equals("vanilla"), aurora > 0);
@@ -1571,7 +1575,7 @@ public class ShaderPreview {
                         Files.readString(shaders.resolve("svfx_common.frag")) + "\n" + Files.readString(shaders.resolve("svfx_field.frag")), "svfx_field");
             }
             var ring = new stellarvisuals.FieldRing(program);
-            float[] pole = name.equals("star") ? null : stellarvisuals.FieldRing.axes(w.tilt, pitch, turned, seed, ice);
+            float[] pole = name.startsWith("star") ? null : stellarvisuals.FieldRing.axes(w.tilt, pitch, turned, seed, ice);
             String before = Storms.state();
             if (aurora > 0 && pole != null) {
                 if (polar == null) {

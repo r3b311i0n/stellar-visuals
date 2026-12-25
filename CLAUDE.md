@@ -29,7 +29,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`.
 
 `tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids, `tools/make_giants.py` the giants (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
@@ -79,6 +79,21 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - The game puts night lights at the wrong place in battles. A `lightPosition` 1000 times as long in the copy cures that.
 - The colony screen lights planets from the front, so lights hardly show there. In systems whose light comes from a nebula they never show on the map. Both as without us.
 - Preview: `city:jangala:ours:turn180:h0.2`, with `vanilla` for today's lights, `size3` to `size8`, `alive0.5`, `damage0.5`, `t12` for a moving aurora after 12 seconds. The worlds are in `tools/worlds.tsv`.
+
+## Magnetic fields and their auroras
+`FieldRenderer` draws the fields of planets and stars, `FieldRing` holds the rules and the mesh, `svfx_field.frag` the look. `PolarRenderer` and `PolarLight` draw auroras at the poles of planets that have a field and air. `PlanetAxis` is the only one of them that uses game classes outside the API (`CampaignPlanet`, `Planet`, `BaseLocation`), check it after a game update. `FieldRing`, `PolarLight` and `Aurora` are shared with the preview tool and must not import game classes.
+- Chosen by the user on 2026-12-25: glowing lines from pole to pole on planets, long belts around stars, calm fields 1.5 times as bright as the game's, storms as bright as the game's. Fields that are bright already (the teal one of Unknown Skies) keep the game's brightness (`FieldRing.boost`). The light ends where it ended before, and nothing marks the real limit of the hiding zone.
+- **A storm hides fleets.** So its light has to fill the arc of the game's active flare, never go beyond it, and stay clearly brighter than the calm field. That is why the setting brings the game's look back below 0.3 instead of getting fainter. Storms run most of the time, and most of them are only 10 to 20 degrees wide: look at those too. The lines end at different angles inside the arc (`late` in the shader), straight ends look cut out.
+- **Hiding the game's strip:** each field has a sprite object of its own, never saved. A width of 1e9 makes the strip show only the transparent edge of its picture. Set in `TERRAIN_1`, put back in `TERRAIN_7A`, and always put back first, whatever went wrong. The field must never be invisible.
+- Only the class `MagneticFieldTerrainPlugin` itself is ours. Solar flares, coronas and other mods' subclasses keep the game's look.
+- The poles follow the planet's own tilt, pitch and rotation, taken from the drawing object because `GiantPainter` turns some giants upside down. They sit 3 to 12 degrees beside the axis, 40 to 60 on ice giants (`FieldRing.axes`, `GiantLooks.isIce`, which includes `US_gas_giant`). Field and aurora have to use the same poles.
+- **The game's own aurora** (Balar, Skoll, Chaxiraxi): `GiantPainter` gives them our copy of the picture (`svfx_giant_aurora.png`, 2x2 px, filled by `CloudSheets.copyAurora`). `PolarRenderer` makes it transparent only while the planets are drawn and ours comes on top. So the game's aurora shows in battles, lists and whenever ours is off. Never swap the values of a planet every frame: the game would build its globe anew each time.
+- `glPushAttrib(GL_TEXTURE_BIT)` also saves the settings of the texture that is bound at that moment, and `glPopAttrib` undoes what was changed on it in between.
+- GLSL: `mod(n, n)` is `n` instead of 0 on many graphics cards for some whole numbers. Round before using it to close a pattern, or it shows a cut.
+- Skoll's and Balar's magnetic poles pass almost straight through the line of sight once per turn. Nothing seen from above may depend on the direction of the pole on the screen, or it flickers then.
+- Three worlds have a haze although a condition says `no_atmosphere`. They lose the aurora from survey level `PRELIMINARY` on, where the game shows that condition. Earlier, it would give the condition away.
+- Cost on the test computer at 1920x1080: 0.03 to 0.7 ms for a field, up to 0.25 ms for an aurora (both the most when they fill the screen).
+- After every change: `python tools/check_fields.py` compares light, visible edge, hidden strip, seams and the end of the loop with the game's own class (20 seconds). Then look at `field:air:5:ours:storm`, `field:star:5:ours:storm`, `field:barad:5:ours:0.45` and `field:mazalot:5:ours:1.4:aurora`.
 
 ## Clouds of nebulas and hyperspace
 `tools/make_clouds.py` makes the five sheets in `graphics/svfx/clouds/` (about a minute, one sheet by name 5 to 25 s). They replace the `terrain` keys `nebula`, `nebula_blue`, `nebula_amber`, `deep_hyperspace` and `deep_hyperspace_glow`. The small `_map` pictures stay the game's.

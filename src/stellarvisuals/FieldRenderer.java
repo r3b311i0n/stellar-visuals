@@ -38,6 +38,8 @@ public class FieldRenderer implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers AFTER = CampaignEngineLayers.TERRAIN_7A;
 
     private static final float HIDDEN = 1e9f;
+    /** Below this setting the game draws its own fields. A storm hides fleets, so it must never be too faint to see. */
+    private static final float WEAKEST = 0.3f;
     /** The picture whose edge is transparent. If another mod uses its own, its fields stay as they are. */
     private static final String PICTURE = "graphics/planets/aurorae.png";
 
@@ -109,7 +111,7 @@ public class FieldRenderer implements LunaCampaignRenderingPlugin {
         // The setting is read every frame so changes in the settings menu show immediately
         Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_fieldStrength");
         strength = setting == null ? 1f : setting.floatValue();
-        if (strength <= 0f) {
+        if (strength < WEAKEST) {
             return;
         }
         int all = 0;

@@ -80,7 +80,9 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
             for (Crown aurora : auroras) {
                 PlanetAPI planet = aurora.planet;
                 Vector2f at = planet.getLocation();
-                light.draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, time, viewport.getViewMult(),
+                // Each begins somewhere else, or two worlds side by side would show the same folds
+                double moment = time + StarLooks.seed(planet.getId() + "aurora") * Aurora.LOOP;
+                light.draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, moment, viewport.getViewMult(),
                         viewport.getAlphaMult());
             }
             auroras.clear();

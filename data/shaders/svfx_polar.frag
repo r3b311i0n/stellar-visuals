@@ -59,16 +59,18 @@ void main() {
 	float r2 = dot(pos, pos), r = sqrt(r2);
 	if (r > 1.0 + RISE) discard;
 	vec3 sky = vec3(0.0);
-	if (r < 1.0) sky = glow(vec3(pos, sqrt(1.0 - r2)), 0.0, 0.0) * (1.0 - smoothstep(1.0 - 1.5 * pixel, 1.0, r));
+	// The game's ball has 32 sides, so its edge lies up to 0.005 further in. Across that band the ground gives way to the curtains behind it
+	float beyond = smoothstep(1.0 - max(0.008, 3.0 * pixel), 1.0 - max(0.003, pixel), r);
+	if (r < 1.0) sky = glow(vec3(pos, sqrt(1.0 - r2)), 0.0, 0.0) * (1.0 - smoothstep(1.0 - pixel, 1.0, r));
 	// At the edge of the planet they stand upright before the sky. From here the look goes through several of them, also on the far side
 	float edge = smoothstep(1.0 - 1.4 * RISE, 1.0, r);
 	if (edge > 0.0) {
 		vec3 stand = vec3(0.0);
-		float far = sqrt((1.0 + RISE) * (1.0 + RISE) - r2), near = r < 1.0 ? sqrt(1.0 - r2) : -far, part = (far - near) / float(STEPS);
+		float far = sqrt((1.0 + RISE) * (1.0 + RISE) - r2), near = beyond > 0.0 ? -far : sqrt(1.0 - r2), part = (far - near) / float(STEPS);
 		for (int i = 0; i < STEPS; i++) {
 			vec3 p = vec3(pos, near + (float(i) + 0.5) * part);
 			float radius = length(p), h = (radius - 1.0) / RISE;
-			stand += glow(p / radius, 18.0 * h, 1.0) * (1.0 - h * h);
+			if (h > 0.0) stand += glow(p / radius, 18.0 * h, 1.0) * (1.0 - h * h) * (p.z > 0.0 ? 1.0 : beyond);
 		}
 		sky += stand * edge * part * 6.0;
 	}

@@ -101,6 +101,8 @@ public final class GiantLooks {
             "ice_giant", new Before(new Color(32, 98, 153), new Color(83, 153, 199, 150), 0.415f),
             "US_gas_giant", new Before(new Color(98, 118, 148), new Color(59, 75, 102, 100), 0.778f));
     private static final Set<String> GAS = Set.of("gas_giant", "US_gas_giantB");
+    /** Not simply all others: Unknown Skies makes its fluorescent giant out of any type. */
+    private static final Set<String> ICE = Set.of("ice_giant", "US_gas_giant");
 
     // How often each picture is used, in the order in which the next one is tried if a system already has it
     private static final List<Look> GAS_LOOKS = List.of(Look.CREAM, Look.GOLD, Look.RUST, Look.GREY, Look.BROWN);
@@ -273,6 +275,10 @@ public final class GiantLooks {
         boolean flipped = generated ? look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f : look == Look.AMBER && banks(id).flipped;
         String cloudPicture = ownPicture ? spec.getCloudTexture() : thick ? CLOUDS.get(banks(id).picture) : HAZE;
         return new Style(look, tint, edge, cloudPicture, clouds, flipped);
+    }
+
+    static boolean isIce(PlanetAPI planet) {
+        return ICE.contains(planet.getTypeId());
     }
 
     private static Banks banks(String id) {

@@ -1,11 +1,13 @@
 package stellarvisuals;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.BoundsAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.DamageAPI;
@@ -37,12 +39,14 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     private static final float TINY = 5f;
     /** Most effects per ship and frame. */
     private static final int MOST = 4;
+    /** Hits further inside the hull than this get no help from its outline. */
+    private static final float NEAR_EDGE = 25f;
 
     private final CombatEngineAPI engine;
     private final WeaponFx fx;
     private final List<Hit> open = new ArrayList<>();
     private final Map<ShipAPI, Integer> shown = new IdentityHashMap<>();
-    private int onArmour = 0, unclear = 0;
+    private int onArmour = 0, onHull = 0, unclear = 0;
     private boolean broken = false;
 
     /** A note about a hit that isn't over yet. */
@@ -59,7 +63,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
     }
 
-    private record Shot(float x, float y, float damage, float brightness) {
+    private record Shot(DamagingProjectileAPI projectile, float x, float y, WeaponFx.Kind kind, float damage, float brightness, Color colour) {
     }
 
     HitListener(CombatEngineAPI engine, WeaponFx fx) {
@@ -85,7 +89,24 @@ final class HitListener implements DamageTakenModifier, DamageListener {
                 || hasBlast(projectile) || isAlien(projectile) || !engine.getViewport().isNearViewport(point, 100f)) {
             return null;
         }
-        return new Shot(point.x, point.y, damage.getDamage(), Math.min(1f, damage.getMultiplier()));
+        Color colour = colour(projectile);
+        if (colour == null || colour.getAlpha() == 0) {
+            return null; // an invisible shot, a script draws something of its own
+        }
+        WeaponFx.Kind kind = switch (damage.getType()) {
+            case KINETIC -> WeaponFx.Kind.KINETIC;
+            case HIGH_EXPLOSIVE -> WeaponFx.Kind.EXPLOSIVE;
+            case FRAGMENTATION -> WeaponFx.Kind.FRAGMENTS;
+            default -> WeaponFx.Kind.ENERGY;
+        };
+        return new Shot(projectile, point.x, point.y, kind, damage.getDamage(), Math.min(1f, damage.getMultiplier()), colour);
+    }
+
+    private static Color colour(DamagingProjectileAPI projectile) {
+        if (projectile instanceof MissileAPI missile) {
+            return missile.getSpec() == null ? null : missile.getSpec().getExplosionColor();
+        }
+        return projectile.getProjectileSpec() == null ? null : projectile.getProjectileSpec().getFringeColor();
     }
 
     /** Blasts are shown by BlastWatch or the game, and missiles that end in one don't need a second effect. */
@@ -135,16 +156,68 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         if (result.getDamageToShields() > 0f) {
             return;
         }
-        onArmour++;
-        fx.armour(spot(ship, shot.x, shot.y), shot.damage, shot.brightness);
+        boolean hull = result.getDamageToHull() > 0f;
+        if (hull) {
+            onHull++;
+        } else {
+            onArmour++;
+        }
+        Color colour = shot.colour;
+        fx.hit(spot(ship, shot.x, shot.y, shot.projectile.getVelocity()), shot.kind, hull, shot.damage, shot.brightness,
+                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 
-    private static WeaponFx.Spot spot(ShipAPI ship, float x, float y) {
+    /** @param flight which way the shot came */
+    private static WeaponFx.Spot spot(ShipAPI ship, float x, float y, Vector2f flight) {
         Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
         float fromX = x - centre.x, fromY = y - centre.y;
+        Vector2f away = outward(ship, fromX, fromY, flight);
+        // Half of the sparks' direction comes from the hull, the other half from how the shot bounces off it
+        float speed = flight.length();
+        if (speed > 0f) {
+            float into = (flight.x * away.x + flight.y * away.y) / speed;
+            away.set(away.x + 0.5f * (flight.x / speed - 2f * into * away.x), away.y + 0.5f * (flight.y / speed - 2f * into * away.y));
+        }
         float turning = (float) Math.toRadians(ship.getAngularVelocity());
-        return new WeaponFx.Spot(x, y, velocity.x - turning * fromY, velocity.y + turning * fromX,
-                (float) Math.atan2(fromY, fromX));
+        return new WeaponFx.Spot(x, y, velocity.x - turning * fromY, velocity.y + turning * fromX, (float) Math.atan2(away.y, away.x));
+    }
+
+    /**
+     * Which way the nearest piece of the hull's outline faces. The outline is only read in the ship's own coordinates: the
+     * game moves the other copy around for its own purposes.
+     *
+     * @param x from the centre of the ship
+     */
+    private static Vector2f outward(ShipAPI ship, float x, float y, Vector2f flight) {
+        double facing = Math.toRadians(ship.getFacing());
+        float cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
+        float shipX = x * cos + y * sin, shipY = y * cos - x * sin;
+        Vector2f result = new Vector2f(x, y);
+        float nearest = NEAR_EDGE * NEAR_EDGE;
+        if (ship.getExactBounds() != null) {
+            for (BoundsAPI.SegmentAPI side : ship.getExactBounds().getOrigSegments()) {
+                float alongX = side.getP2().x - side.getP1().x, alongY = side.getP2().y - side.getP1().y;
+                float length2 = alongX * alongX + alongY * alongY;
+                if (length2 <= 0f) {
+                    continue;
+                }
+                float toX = shipX - side.getP1().x, toY = shipY - side.getP1().y;
+                float share = Math.max(0f, Math.min(1f, (toX * alongX + toY * alongY) / length2));
+                float offX = toX - share * alongX, offY = toY - share * alongY;
+                if (offX * offX + offY * offY < nearest) {
+                    nearest = offX * offX + offY * offY;
+                    result.set(-alongY * cos - alongX * sin, alongX * cos - alongY * sin);
+                }
+            }
+        }
+        // It faces the shot, whichever way round the outline goes
+        if (result.x * flight.x + result.y * flight.y > 0f) {
+            result.negate();
+        }
+        if (result.lengthSquared() > 0f) {
+            result.normalise();
+        }
+        return result;
     }
 
     /** Once per frame. No hit lasts longer than that. */
@@ -162,6 +235,6 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     /** For the log. */
     @Override
     public String toString() {
-        return "Hits: " + onArmour + " on armour, " + unclear + " unclear";
+        return "Hits: " + onArmour + " on armour, " + onHull + " on hull, " + unclear + " unclear";
     }
 }

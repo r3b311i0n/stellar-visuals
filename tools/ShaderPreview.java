@@ -25,7 +25,8 @@ import org.lwjgl.opengl.PixelFormat;
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
- * engines:hull:state:look[:option...] or trails:scene:look[:option...], see Rocks, Booms, Blasts, Engines and Trails at the end.
+ * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...],
+ * see Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -73,6 +74,8 @@ public class ShaderPreview {
                 tiles.addAll(Engines.sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv"));
             } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
                 Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
+            } else if (arg.startsWith("hit:")) {
+                tiles.addAll(Weapons.tiles(arg));
             } else {
                 tiles.add(arg);
             }
@@ -112,12 +115,13 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines", "trails").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
+                    case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
                 }
                 int err = GL11.glGetError();
@@ -1279,6 +1283,168 @@ public class ShaderPreview {
         static org.lwjgl.util.vector.Vector2f place(Ship ship, float x, float y, float cos, float sin, float back) {
             float forward = ship.y + back;
             return new org.lwjgl.util.vector.Vector2f(x + ship.x * sin + forward * cos, y - ship.x * cos + forward * sin);
+        }
+    }
+
+    /**
+     * Shots that hit the flank of an eagle: hit:surface:weapon:seconds:look[:option...]
+     *   surface = armour, hull     weapon = file name in data/weapons, or "types" for one weapon of each damage type
+     *   seconds = since the hit, or "strip" for one tile per moment in STRIP     look = vanilla, ours (on top of vanilla), only (ours alone)
+     *   options = bright (in front of a nebula), a number (pixels per unit)
+     * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
+     */
+    static class Weapons {
+        static final List<String> STRIP = List.of("0.03", "0.1", "0.2", "0.4", "0.7", "1.1");
+        static final List<String> TYPES = List.of("arbalest", "heavymauler", "heavyblaster", "vulcan");
+        /** Where the hull is hit, and which way it faces there. */
+        static final float HIT_X = 60f, HIT_Y = 30f, FACES = (float) Math.toRadians(18);
+
+        /** @param glow width of the wide part of the game's hit glow, before damage changes it */
+        record Gun(float damage, String type, String shot, Color colour, float glow) {
+            stellarvisuals.WeaponFx.Kind kind() {
+                return switch (type) {
+                    case "KINETIC" -> stellarvisuals.WeaponFx.Kind.KINETIC;
+                    case "HIGH_EXPLOSIVE" -> stellarvisuals.WeaponFx.Kind.EXPLOSIVE;
+                    case "FRAGMENTATION" -> stellarvisuals.WeaponFx.Kind.FRAGMENTS;
+                    default -> stellarvisuals.WeaponFx.Kind.ENERGY;
+                };
+            }
+        }
+
+        static List<String> tiles(String arg) {
+            List<String> result = new ArrayList<>();
+            for (String weapon : arg.contains(":types:") ? TYPES : List.of("")) {
+                for (String time : arg.contains(":strip:") ? STRIP : List.of("")) {
+                    result.add(arg.replace(":types:", ":" + weapon + ":").replace(":strip:", ":" + time + ":"));
+                }
+            }
+            return result;
+        }
+
+        static void hit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
+            Gun gun = gun(weapon);
+            float zoom = 1.5f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            Booms.backdrop(zoom, options.contains("bright"));
+            GL11.glTranslatef(-HIT_X - 20f, -HIT_Y, 0f);
+            ship();
+            Random random = new Random(weapon.hashCode());
+            var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
+            fx.zoom(1f / zoom);
+            fx.hit(new stellarvisuals.WeaponFx.Spot(HIT_X, HIT_Y, 0f, 0f, FACES), gun.kind(), surface.equals("hull"), gun.damage, 1f,
+                    gun.colour.getRed() / 255f, gun.colour.getGreen() / 255f, gun.colour.getBlue() / 255f);
+            move(fx, time);
+            if (!look.equals("vanilla")) {
+                smoke(fx);
+            }
+            if (!look.equals("only")) {
+                // Armour stops most of a weak shot. What counts for the glow is the ratio of the damage to that on the weapon's card
+                boolean hull = surface.equals("hull");
+                float dealt = gun.damage * (hull ? 1f : 0.6f * switch (gun.type) { case "KINETIC" -> 0.5f; case "HIGH_EXPLOSIVE" -> 2f; case "FRAGMENTATION" -> 0.25f; default -> 1f; });
+                glow(gun, hull ? 0f : dealt, hull ? dealt : 0f, time);
+                if (!hull) {
+                    armourSparks(dealt, time, random);
+                }
+            }
+            if (!look.equals("vanilla")) {
+                light(fx);
+            }
+        }
+
+        static void ship() throws Exception {
+            Rocks.picture(Booms.hull("eagle").sprite(), 0f, 109f - 86f, 168f, 218f, 0f, Color.WHITE, 1f, false); // turns around a point below its middle
+        }
+
+        static void move(stellarvisuals.WeaponFx fx, float time) {
+            for (float t = 0; t < time; t += 1 / 60f) {
+                fx.advance(1 / 60f);
+            }
+        }
+
+        static void smoke(stellarvisuals.WeaponFx fx) throws Exception {
+            int smoke = Booms.sheet("smoke");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawSmoke(fx.smoke, smoke);
+            batch.end();
+        }
+
+        /** In the same order as WeaponEffects. */
+        static void light(stellarvisuals.WeaponFx fx) throws Exception {
+            int light = Booms.sheet("light");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawLight(fx.flashes, light);
+            batch.drawLight(fx.sparks, light);
+            batch.end();
+        }
+
+        /** The two particles every shot leaves where it hits. */
+        static void glow(Gun gun, float armour, float hull, float time) throws Exception {
+            float size = glowSize(1.25f * gun.glow, gun, armour, hull);
+            GL11.glPushMatrix();
+            GL11.glTranslatef(HIT_X, HIT_Y, 0f);
+            hitParticle(3f * size, time, gun.colour, 0.4f);
+            hitParticle(0.5f * size, time, Color.WHITE, 1f);
+            GL11.glPopMatrix();
+        }
+
+        /** Misc.getHitGlowSize, which can't run without the game. */
+        static float glowSize(float size, Gun gun, float armour, float hull) {
+            float bonus = 0f;
+            if (gun.type.equals("HIGH_EXPLOSIVE")) {
+                bonus = armour > 0f ? 0.1f : 0f;
+                armour *= 0.5f;
+            } else if (gun.type.equals("FRAGMENTATION")) {
+                bonus = hull > 0f ? 0.2f * hull / (hull + armour) : 0f;
+                armour *= 2f;
+                hull *= 2f;
+            }
+            float least = Math.min(1f, Math.max(15f / size, 0.67f + bonus));
+            return size * Math.max(least, Math.min(1.5f, (armour + hull) / gun.damage));
+        }
+
+        static void hitParticle(float width, float time, Color colour, float brightness) throws Exception {
+            float seconds = width < 50f ? width / 100f : width < 100f ? 0.5f : Math.min(2f, 0.5f + (width - 100f) / 100f);
+            Booms.glow(width, brightness * (1f - time / seconds), colour);
+        }
+
+        static void armourSparks(float dealt, float time, Random random) throws Exception {
+            for (int i = 0; i < Math.min(dealt, 100f) / 10f && time < 1f; i++) {
+                double direction = 2 * Math.PI * random.nextFloat();
+                float distance = 10f * random.nextFloat(), speed = 3f * random.nextFloat(), size = 3 + random.nextInt(3);
+                float x = distance * (float) Math.cos(direction), y = distance * (float) Math.sin(direction);
+                Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), HIT_X + x * (1f + speed * time), HIT_Y + y * (1f + speed * time), size, size, 0,
+                        new Color(255, 200, 55), 1f - time, true);
+            }
+        }
+
+        static Gun gun(String name) throws Exception {
+            String json = json("data/weapons/" + name + ".wpn");
+            String shot = json("data/weapons/proj/" + Booms.find(json, "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
+            String id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+            float length = Blasts.number(shot, "length", 0f), width = Blasts.number(shot, "width", 0f);
+            float glow = Blasts.number(shot, "hitGlowRadius", 0f);
+            if (glow == 0f) {
+                glow = switch (Booms.find(shot, "\"spawnType\":\\s*\"(\\w+)\"")) { case "BALLISTIC" -> 2f * length; case "PLASMA" -> 2f * width; default -> 0.5f * length; };
+            }
+            return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "fringeColor", Color.WHITE), glow);
+        }
+
+        static String json(String file) throws Exception {
+            return Files.readString(core.resolve(file)).replaceAll("#[^\\n]*", "");
+        }
+
+        static String cell(String id, String column) throws Exception {
+            List<String> lines = Files.readAllLines(core.resolve("data/weapons/weapon_data.csv"), java.nio.charset.StandardCharsets.ISO_8859_1);
+            int at = List.of(lines.get(0).split(",")).indexOf(column);
+            for (String line : lines) {
+                String[] cells = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
+                if (cells.length > at && cells[1].equals(id)) return cells[at];
+            }
+            throw new IllegalArgumentException("No weapon " + id);
         }
     }
 }

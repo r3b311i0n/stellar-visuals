@@ -14,6 +14,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
 
     private static final Logger LOG = Global.getLogger(WeaponEffects.class);
 
+    private static final CombatEngineLayers SMOKE = CombatEngineLayers.ABOVE_SHIPS_LAYER;
     /** Beside the game's own hit glow, which it draws just before. */
     private static final CombatEngineLayers LIGHT = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
 
@@ -21,6 +22,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     private final WeaponFx fx;
     private final HitListener hits;
     private final FxBatch batch = new FxBatch();
+    private final int smokeTexture = texture("smoke");
     private final int lightTexture = texture("light");
     private boolean logged = false;
 
@@ -36,7 +38,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
 
     @Override
     public EnumSet<CombatEngineLayers> getActiveLayers() {
-        return EnumSet.of(LIGHT);
+        return EnumSet.of(SMOKE, LIGHT);
     }
 
     @Override
@@ -47,6 +49,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     // Not called while the game is paused.
     @Override
     public void advance(float amount) {
+        fx.zoom(engine.getViewport().getViewMult());
         fx.advance(amount);
         hits.advance();
         if (!logged && engine.isCombatOver()) {
@@ -60,7 +63,12 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {
-            batch.drawLight(fx.sparks, lightTexture);
+            if (layer == SMOKE) {
+                batch.drawSmoke(fx.smoke, smokeTexture);
+            } else {
+                batch.drawLight(fx.flashes, lightTexture);
+                batch.drawLight(fx.sparks, lightTexture);
+            }
         } finally {
             batch.end();
         }

@@ -9,6 +9,7 @@ final class FxTiles {
     // svfx_fx_light.png. The spark points to the right, which is angle 0.
     static final int GLOW = tile(0, 0, 1);
     static final int SPARK = tile(1, 0, 1);
+    static final int EMBER = tile(2, 0, 1);
     /** A handful of embers in one picture. */
     static final int EMBERS = tile(3, 0, 1);
     static final int FLASH = tile(0, 2, 2);

@@ -7,6 +7,7 @@ import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
+import com.fs.starfarer.api.campaign.JumpPointAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
@@ -32,6 +33,10 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers IN_FRONT = CampaignEngineLayers.TERRAIN_3;
     /** Right after the rings are drawn. */
     private static final CampaignEngineLayers AFTER_RINGS = CampaignEngineLayers.TERRAIN_4;
+    /** Right after the gravity wells of hyperspace are drawn, and still below its clouds. */
+    private static final CampaignEngineLayers AFTER_WELLS = CampaignEngineLayers.TERRAIN_6;
+    /** Above ships and planets, where the game draws the glow of stars. */
+    private static final CampaignEngineLayers ABOVE = CampaignEngineLayers.ABOVE;
 
     // Half the size of the drawn square, in star radii.
     private static final float CORONA_EXTENT = 3.4f;
@@ -39,13 +44,16 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final float NEUTRON_EXTENT = 6.0f;
     private static final float BLACK_HOLE_EXTENT = 4.6f;
 
+    /** More than the glow of a black hole in hyperspace ever reaches. */
+    private static final float WELL_GLOW = 1000f;
+
     // Static: the plugin makes a new renderer on every game load, but shaders only need compiling once.
     private static final StarShader CORONA = new StarShader("svfx_corona.frag");
     private static final StarShader NEUTRON = new StarShader("svfx_neutron.frag");
     private static final StarShader PURPLE_HOLE = new StarShader("svfx_blackhole.frag");
     private static final StarShader GARGANTUA = new StarShader("svfx_gargantua.frag");
 
-    private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS);
+    private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
     private final RingLight ringLight = new RingLight();
     private double time = 0;
     private Set<String> gargantuas; // worked out once per game load
@@ -73,17 +81,27 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
 
-        warmLights = List.of();
         LocationAPI location = Global.getSector().getCurrentLocation();
+        // The setting is read every frame so changes in the settings menu show immediately.
+        boolean animated = ShaderLib.areShadersAllowed()
+                && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_starsEnabled"));
+        if (location != null && location.isHyperspace() && layer == AFTER_WELLS) {
+            restoreWells(location, viewport, animated);
+        } else if (location != null && !location.isHyperspace() && (layer == ABOVE || layer == IN_FRONT)) {
+            restoreHoles(location, layer, viewport, animated);
+        }
+        if (layer == ABOVE || layer == AFTER_WELLS) {
+            return;
+        }
+
+        warmLights = List.of();
         if (location == null) {
             return;
         }
 
         boolean front = layer == IN_FRONT;
         List<PlanetAPI> drawnGargantuas = new ArrayList<>();
-        // The setting is read every frame so changes in the settings menu show immediately.
-        if (!location.isHyperspace() && ShaderLib.areShadersAllowed()
-                && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_starsEnabled"))) {
+        if (animated && !location.isHyperspace()) {
             renderStars(location, front, viewport, drawnGargantuas);
         }
         if (front) {
@@ -97,19 +115,59 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         return star instanceof PlanetAPI && warmLights.contains(star);
     }
 
-    private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {
-        Double brightness = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_starBrightness");
-        float alpha = viewport.getAlphaMult() * (brightness == null ? 1f : brightness.floatValue());
+    /**
+     * Black holes without our animated disc get the game's glow back, which planets.json has made much weaker. Also the ones
+     * that another mod changed in part: HoleGlow looks at each colour.
+     */
+    private void restoreHoles(LocationAPI location, CampaignEngineLayers layer, ViewportAPI viewport, boolean animated) {
+        for (PlanetAPI planet : location.getPlanets()) {
+            if (!StarLooks.isBlackHole(planet)) {
+                continue;
+            }
+            StarLooks.Look look = pickLook(planet);
+            if (look != null && animated && (look == StarLooks.Look.GARGANTUA ? GARGANTUA : PURPLE_HOLE).load()) {
+                continue;
+            }
+            if (layer == ABOVE) {
+                HoleGlow.drawHalo(planet, viewport);
+            } else {
+                HoleGlow.drawEdge(planet, viewport);
+            }
+        }
+    }
 
-        String blackHoleStyle = LunaSettings.getString(StellarVisualsPlugin.MOD_ID, "svfx_blackHoleStyle");
+    /**
+     * The same for the small copies in hyperspace, which never have our disc. A Gargantua gets a gold glow there, if it is
+     * gold in its system.
+     */
+    private void restoreWells(LocationAPI hyperspace, ViewportAPI viewport, boolean animated) {
+        for (SectorEntityToken entity : hyperspace.getJumpPoints()) {
+            if (!viewport.isNearViewport(entity.getLocation(), WELL_GLOW) || !(entity instanceof JumpPointAPI well)
+                    || !well.isStarAnchor() || !(well.getDestinationVisualEntity() instanceof PlanetAPI star) || !StarLooks.isBlackHole(star)) {
+                continue;
+            }
+            HoleGlow.drawWell(well, star, viewport, animated && pickLook(star) == StarLooks.Look.GARGANTUA && GARGANTUA.load());
+        }
+    }
 
+    /** @return null if we leave it alone */
+    private StarLooks.Look pickLook(PlanetAPI planet) {
+        if (!planet.isStar()) {
+            return null;
+        }
         if (gargantuas == null) {
             gargantuas = StarLooks.findGargantuas();
             LOG.info("Gargantua black holes: " + gargantuas);
         }
+        return StarLooks.pick(planet, LunaSettings.getString(StellarVisualsPlugin.MOD_ID, "svfx_blackHoleStyle"), gargantuas);
+    }
+
+    private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {
+        Double brightness = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_starBrightness");
+        float alpha = viewport.getAlphaMult() * (brightness == null ? 1f : brightness.floatValue());
 
         for (PlanetAPI planet : location.getPlanets()) {
-            StarLooks.Look look = planet.isStar() ? StarLooks.pick(planet, blackHoleStyle, gargantuas) : null;
+            StarLooks.Look look = pickLook(planet);
             if (look == null) {
                 continue;
             }

@@ -56,6 +56,7 @@
 	},
 	# Hue unchanged, so the event horizon hazard looks the same. The static halo and edge band are much weaker:
 	# at full strength they drown the accretion disc, and they would tint the gold look purple.
+	# HoleGlow.java adds the missing part where the disc isn't drawn, also in hyperspace. It has to know both colours.
 	"black_hole":{
 		"starCoronaColor":[255,170,255,30], # vanilla: [255,170,255,255]
 		"atmosphereColor":[255,170,255,50], # vanilla: [255,170,255,255]

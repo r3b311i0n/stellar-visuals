@@ -29,6 +29,8 @@ final class StarLooks {
             "star_yellow", "star_white", "star_blue_giant", "star_blue_supergiant", "star_orange",
             "star_orange_giant", "star_red_dwarf", "star_red_giant", "star_red_supergiant", "star_browndwarf");
 
+    private static final String BLACK_HOLE = "black_hole";
+
     /** Texture paths of the celestial-only mods: Unknown Skies and Kaleidoscope. */
     private static final List<String> CELESTIAL_MODS = List.of("/US_", "/kaleidoscope/");
 
@@ -49,6 +51,11 @@ final class StarLooks {
         return pick(spec, typeDefault(spec), gargantuas.contains(star.getId()), blackHoleStyle);
     }
 
+    /** Also true for the ones whose look another mod has changed. */
+    static boolean isBlackHole(PlanetAPI star) {
+        return BLACK_HOLE.equals(star.getSpec().getPlanetType());
+    }
+
     private static PlanetSpecAPI typeDefault(PlanetSpecAPI spec) {
         if (typeDefaults == null) {
             typeDefaults = new HashMap<>();
@@ -66,7 +73,7 @@ final class StarLooks {
             look = Look.CORONA;
         } else if ("star_neutron".equals(type)) {
             look = Look.NEUTRON;
-        } else if ("black_hole".equals(type)) {
+        } else if (BLACK_HOLE.equals(type)) {
             boolean gold = "Gargantua".equals(blackHoleStyle) || (gargantua && !"Purple".equals(blackHoleStyle));
             look = gold ? Look.GARGANTUA : Look.PURPLE_HOLE;
         } else {

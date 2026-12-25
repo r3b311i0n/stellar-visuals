@@ -27,8 +27,8 @@ import org.lwjgl.opengl.PixelFormat;
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
- * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...],
- * see Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails and Weapons at the end.
+ * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...],
+ * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -119,8 +119,9 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant").contains(t[0])) {
                 switch (t[0]) {
+                    case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length)).draw();
                     case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -993,6 +994,201 @@ public class ShaderPreview {
         static void ship(String name, float x, float y, float facing, float scale) throws Exception {
             var hull = Booms.hull(name);
             Rocks.picture(hull.sprite(), x, y, hull.width() * scale, hull.height() * scale, facing - 90, Color.WHITE, 1f, false);
+        }
+    }
+
+    /**
+     * Gas and ice giants, drawn step by step as in the game's Planet.render3d: giant:look[:option...]
+     *   look  = gas_giant, ice_giant, US_gas_giant, US_gas_giantB, US_fluorescent (as they are without us), or one of our pictures: cream, ...
+     *   options = r350 (radius in pixels; 700, 350 and 117 are the campaign map at zoom 0.5, 1 and 3, 640 is the colony screen), R350 (radius in
+     *             units, for the edge band), h1 (height of the light: the game swings from 1 to 0 and back), from20 (direction of the star in degrees),
+     *             battle (the type's own light), white (white star), tint180-160-150, turn90, pitch100, tilt-10, haze0 (strength of our haze),
+     *             edge0.5 (strength of the edge band), bare (no clouds, no edge)
+     * GIANTS=folder shows drafts.
+     */
+    static class Giants {
+        record Type(String surface, String clouds, Color cloud, Color edge, float thickness, float tilt, float pitch, float[] light, boolean glows) {}
+
+        static final float[] SIDE = {5, -2, 3};
+        static final String US = "../mods/Unknown Skies/graphics/planets/", US_CLOUDS = US + "US_clouds_textureGiant.png", BANDS = "graphics/planets/clouds_banded01.png";
+        /** From the planets.json of the game and of Unknown Skies */
+        static final Map<String, Type> TYPES = Map.of(
+                "gas_giant", new Type("graphics/planets/gas_giant.jpg", BANDS, new Color(220, 174, 96, 200), new Color(140, 100, 45, 140), 0.18f, -10, -15, SIDE, false),
+                "ice_giant", new Type("graphics/planets/ice_giant.jpg", BANDS, new Color(83, 153, 199, 150), new Color(30, 90, 140, 130), 0.2f, 65, -25, new float[]{0, 0, 10}, false),
+                "US_gas_giant", new Type(US + "US_planet_textureBlueGiant.jpg", US_CLOUDS, new Color(150, 174, 220, 100), new Color(50, 74, 120, 100), 0.18f, -10, -15, SIDE, false),
+                "US_gas_giantB", new Type(US + "US_planet_textureOrangeGiant.jpg", US_CLOUDS, new Color(150, 174, 220, 100), new Color(140, 100, 45, 140), 0.18f, 0, 0, SIDE, false),
+                "US_fluorescent", new Type(US + "US_planet_textureFluorescent.jpg", US_CLOUDS, new Color(107, 112, 253, 100), new Color(39, 20, 211, 100), 0.25f, -15, 15, SIDE, true));
+
+        static final Map<Path, Integer> textures = new HashMap<>();
+
+        static void draw(String look, List<String> options) throws Exception {
+            float r = 0.42f * TILE, units = 350, height = 0.75f, from = 25, turn = 90, haze = 1, strength = 1;
+            Color tint = Color.WHITE, star = new Color(255, 223, 183);
+            Type type = TYPES.get(look);
+            Path surface, clouds;
+            if (type != null) {
+                surface = core.resolve(type.surface);
+                clouds = core.resolve(type.clouds);
+            } else {
+                String own = System.getProperty("giants", "");
+                Path folder = own.isEmpty() ? mod.resolve("graphics/svfx/planets") : Path.of(own);
+                surface = folder.resolve("svfx_giant_" + look + ".jpg");
+                clouds = folder.resolve("svfx_giant_haze.png");
+                boolean glows = look.equals("fluorescent");
+                Color edge = glows ? new Color(39, 20, 211, 100) : average(surface, 0.62f, 140);
+                type = new Type(null, null, glows ? new Color(150, 150, 255, 255) : average(surface, 1.12f, 255), edge, glows ? 0.25f : 0.18f, -10, -15, SIDE, glows);
+            }
+            float tilt = type.tilt, pitch = type.pitch;
+            boolean battle = false, bare = false;
+            for (String option : options) {
+                if (option.matches("r[0-9.]+")) r = Float.parseFloat(option.substring(1));
+                else if (option.matches("R[0-9.]+")) units = Float.parseFloat(option.substring(1));
+                else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
+                else if (option.startsWith("from")) from = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("turn")) turn = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("pitch")) pitch = Float.parseFloat(option.substring(5));
+                else if (option.startsWith("tilt")) tilt = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("haze")) haze = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("edge")) strength = Float.parseFloat(option.substring(4));
+                else if (option.equals("battle")) battle = true;
+                else if (option.equals("white")) star = Color.WHITE;
+                else if (option.equals("bare")) bare = true;
+                else if (option.startsWith("tint")) {
+                    String[] c = option.substring(4).split("-");
+                    tint = new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
+                } else throw new IllegalArgumentException("Unknown option " + option);
+            }
+            Rocks.view(1f);
+            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -TILE / 2f, -TILE / 2f, TILE / 2f, TILE / 2f, 0.2f, 0.2f,
+                    0.2f + Math.min(0.8f, TILE / 2048f), 0.2f + Math.min(0.8f, TILE / 2048f));
+
+            GL11.glMatrixMode(GL11.GL_PROJECTION); // Rocks.view is only 2 deep, too little for a sphere
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-TILE / 2f, TILE / 2f, -TILE / 2f, TILE / 2f, -2 * TILE, 2 * TILE);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glLoadIdentity();
+
+            // CampaignPlanet.render: the light stands at the star, 0.75 * distance * (1.5 * height - 0.5) above the plane
+            float far = 3000 * r / units;
+            float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
+            if (battle) {
+                x = type.light[0] * 1000;
+                y = type.light[1] * 1000;
+                z = type.light[2] * 1000;
+            }
+            GL11.glEnable(GL11.GL_LIGHT0);
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(x, y, z, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, floats(1, 1, 1, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, floats(0, 0, 0, 1));
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+            GL11.glEnable(GL11.GL_LIGHTING);
+            smooth(surface);
+            material(tint, 1f);
+            sphere(r, tilt, pitch, turn);
+            material(tint, 0.37f);
+            sphere(r + 0.25f, tilt, pitch, turn);
+            sphere(r + 0.5f, tilt, pitch, turn);
+            if (type.glows) {
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glColor4f(1, 1, 1, 200 / 255f);
+                sphere(r, tilt, pitch, turn);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glEnable(GL11.GL_LIGHTING);
+            }
+            if (!bare && Files.exists(clouds)) {
+                smooth(clouds);
+                material(type.cloud, type.cloud.getAlpha() / 255f * haze);
+                sphere(r, tilt, pitch, turn * 1.7f);
+            }
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_LIGHT0);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            if (!bare) edge(type, r, units, x, y, z, star, strength);
+            GL11.glColor4f(1, 1, 1, 1);
+        }
+
+        /** The bright band around the planet, 64 parts, brightest exactly on the edge */
+        static void edge(Type type, float r, float units, float x, float y, float z, Color star, float strength) throws Exception {
+            float wide = Math.max(units * type.thickness, 62) * r / units, inner = r - 0.4f * wide, outer = r + 0.6f * wide;
+            float plane = (float) Math.sqrt(x * x + y * y), q = plane / (float) Math.sqrt(plane * plane + z * z);
+            float alpha = type.edge.getAlpha() / 255f, bright = 1;
+            float[] c = type.edge.getRGBColorComponents(null), s = star.getRGBColorComponents(null);
+            if (!star.equals(Color.WHITE)) {
+                float mix = 0.8f * Math.min(1, (3 - s[0] - s[1] - s[2]) / 3f);
+                for (int i = 0; i < 3; i++) c[i] += (s[i] - c[i]) * mix;
+                bright = 0.3f * s[0] + 0.59f * s[1] + 0.11f * s[2];
+                alpha = 1;
+            }
+            smooth(core.resolve("graphics/planets/atmosphere2.png"));
+            GL11.glBegin(GL11.GL_QUAD_STRIP);
+            for (int i = 0; i <= 64; i++) {
+                double angle = i * Math.PI / 32;
+                double away = Math.abs(Math.IEEEremainder(angle - Math.atan2(y, x), 2 * Math.PI)) / Math.PI;
+                GL11.glColor4f(c[0] * bright, c[1] * bright, c[2] * bright, strength * alpha * (float) (1 - q + q * Math.pow(1 - away, 1.5)));
+                GL11.glTexCoord2f(0.5f, 0.01f);
+                GL11.glVertex2d(Math.cos(angle) * inner, Math.sin(angle) * inner);
+                GL11.glTexCoord2f(0.5f, 0.99f);
+                GL11.glVertex2d(Math.cos(angle) * outer, Math.sin(angle) * outer);
+            }
+            GL11.glEnd();
+        }
+
+        static void sphere(float r, float tilt, float pitch, float turn) {
+            GL11.glPushMatrix();
+            GL11.glRotatef(tilt, 0, 0, 1);
+            GL11.glRotatef(pitch, 1, 0, 0);
+            GL11.glRotatef(turn, 0, 1, 0);
+            GL11.glRotatef(-90, 1, 0, 0);
+            var ball = new org.lwjgl.util.glu.Sphere();
+            ball.setTextureFlag(true);
+            ball.draw(r, 32, 32);
+            GL11.glPopMatrix();
+        }
+
+        static void material(Color c, float alpha) {
+            float[] v = c.getRGBColorComponents(null);
+            GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, floats(v[0] * 0.2f, v[1] * 0.2f, v[2] * 0.2f, alpha));
+            GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, floats(v[0], v[1], v[2], alpha));
+            GL11.glMaterial(GL11.GL_FRONT, GL11.GL_SPECULAR, floats(0, 0, 0, 1));
+        }
+
+        static java.nio.FloatBuffer floats(float... values) {
+            return BufferUtils.createFloatBuffer(4).put(values).flip();
+        }
+
+        /** With mipmaps and repeating, as the game loads them */
+        static void smooth(Path file) throws Exception {
+            Integer id = textures.get(file);
+            if (id == null) {
+                textures.put(file, id = texture(file));
+                GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            }
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        }
+
+        /** The average colour of a surface, times a factor */
+        static Color average(Path file, float factor, int alpha) throws Exception {
+            BufferedImage img = ImageIO.read(file.toFile());
+            double[] sum = new double[4];
+            for (int y = 0; y < img.getHeight(); y += 4) {
+                double weight = Math.sin((y + 0.5) / img.getHeight() * Math.PI);
+                for (int x = 0; x < img.getWidth(); x += 4) {
+                    int p = img.getRGB(x, y);
+                    sum[0] += weight * (p >> 16 & 255);
+                    sum[1] += weight * (p >> 8 & 255);
+                    sum[2] += weight * (p & 255);
+                    sum[3] += weight;
+                }
+            }
+            return new Color((int) Math.min(255, sum[0] / sum[3] * factor), (int) Math.min(255, sum[1] / sum[3] * factor),
+                    (int) Math.min(255, sum[2] / sum[3] * factor), alpha);
         }
     }
 

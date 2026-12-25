@@ -14,6 +14,8 @@ public final class BoltBatch {
     private static final float CORE_HALF = 1.5f, HALO_HALF = 6.5f, CORE_LEAST = 1.5f, HALO_LEAST = 4f;
     /** Cross-section of a line from its middle to its edge: place and brightness. */
     private static final float[] CORE_AT = {0f, 1f}, CORE_LIGHT = {1f, 0f}, HALO_AT = {0f, 0.3f, 0.65f, 1f}, HALO_LIGHT = {1f, 0.5f, 0.12f, 0f};
+    /** Radius of the light on a struck ship. On the map ships are 15 to 30 units long. */
+    private static final float SHIP = 32f;
     private static final int CORNERS = 14;
     private static final float[] SPOT_AT = {0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f}, SPOT_LIGHT = {1f, 0.86f, 0.53f, 0.22f, 0.05f, 0f};
 
@@ -79,7 +81,7 @@ public final class BoltBatch {
             if (bolts.lit(i) && bolts.strike[i]) {
                 float light = bolts.light[i] * bolts.strength[i] * bolts.visible[i] * alphaMult;
                 GL11.glBlendFunc(GL11.GL_DST_COLOR, GL11.GL_ONE);
-                spot(bolts.toX[i], bolts.toY[i], 50f, 0.9f * light, 0.85f * light, light);
+                spot(bolts.toX[i], bolts.toY[i], SHIP, 0.9f * light, 0.85f * light, light);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
                 spot(bolts.toX[i], bolts.toY[i], Math.max(5f, 4f * unitsPerPixel), 0.7f * light, 0.65f * light, 0.7f * light);
             }
@@ -88,7 +90,8 @@ public final class BoltBatch {
 
     private void cloudLight(StormBolts bolts, int i) {
         BoltShape shape = bolts.shape[i];
-        float light = glow * bolts.light[i] * bolts.strength[i] * bolts.visible[i] * alphaMult;
+        // Weaker close up. There it fills so much of the screen that its flicker could harm people who are sensitive to that
+        float light = glow * Math.min(1f, 0.4f + 0.6f * unitsPerPixel) * bolts.light[i] * bolts.strength[i] * bolts.visible[i] * alphaMult;
         float dx = bolts.toX[i] - bolts.fromX[i], dy = bolts.toY[i] - bolts.fromY[i];
         int last = shape.first[1] - 1, spots = Math.max(3, Math.round((float) Math.hypot(dx, dy) / 28f));
         for (int n = 0; n <= spots; n++) {

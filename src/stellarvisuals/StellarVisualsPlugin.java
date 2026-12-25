@@ -39,6 +39,9 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         if (!LunaCampaignRenderer.hasRendererOfClass(CampaignAsteroidRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new CampaignAsteroidRenderer(stars));
         }
+        if (!LunaCampaignRenderer.hasRendererOfClass(StormRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new StormRenderer());
+        }
         try {
             if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {
                 LunaCampaignRenderer.addTransientRenderer(new CampaignTrailRenderer());

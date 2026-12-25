@@ -17,7 +17,7 @@ public final class StormBolts {
         boolean storm(float x, float y);
     }
 
-    static final int CAPACITY = 24;
+    static final int CAPACITY = 32;
     /** Of the flashes that may have a bolt. About a fifth may not, see {@link #cell}, so this gives a third of all. */
     private static final float CHANCE = 0.42f;
     /** Seconds from one line to a fleet to the next. A fleet that moves through a storm is struck more often than that. */
@@ -45,7 +45,10 @@ public final class StormBolts {
         private int frame;
     }
 
-    /** Whose bolt it is: a Cell, a Fleet, or null if this place isn't in use. */
+    /** Owner of a bolt that lost its cloud or fleet and only fades. */
+    private static final Object GONE = new Object();
+
+    /** Whose bolt it is: a Cell, a Fleet, GONE, or null if this place isn't in use. */
     private final Object[] owner = new Object[CAPACITY];
     private final long[] flash = new long[CAPACITY];
     final BoltShape[] shape = new BoltShape[CAPACITY];
@@ -58,7 +61,7 @@ public final class StormBolts {
     /** How visible the fleet is. 1 for bolts in the clouds. */
     final float[] visible = new float[CAPACITY];
     private final int[] stroke = new int[CAPACITY], frame = new int[CAPACITY];
-    private final boolean[] rising = new boolean[CAPACITY], gone = new boolean[CAPACITY];
+    private final boolean[] rising = new boolean[CAPACITY];
 
     private final Map<Long, Cell> cells = new HashMap<>();
     private final Map<Object, Fleet> fleets = new HashMap<>();
@@ -96,7 +99,7 @@ public final class StormBolts {
         boolean runs = wait <= 0f && burst > 0, same = cell.frame == now - 1 && cell.angle == angle;
         int slot = find(cell);
         if (slot >= 0) {
-            if (runs && same && !gone[slot]) {
+            if (runs && same) {
                 light[slot] = brightness;
                 stroke[slot] = burst;
                 frame[slot] = now;
@@ -160,38 +163,29 @@ public final class StormBolts {
     }
 
     /** Where a line to a ship begins: in the middle of the struck cloud, but neither too near to the ship nor too far away. */
-    public static float[] source(float cloudX, float cloudY, float shipX, float shipY) {
+    public static float[] startNear(float cloudX, float cloudY, float shipX, float shipY) {
         float dx = cloudX - shipX, dy = cloudY - shipY, far = Math.max(1f, (float) Math.hypot(dx, dy));
         float wish = Math.max(120f, Math.min(230f, far)) / far;
         return new float[] {shipX + wish * dx, shipY + wish * dy};
     }
 
     /** Where it ends: inside the outline of the ship, on the side of the storm. The ship is drawn above it and cuts it off. */
-    public static float[] hull(float fromX, float fromY, float shipX, float shipY, float radius) {
-        float dx = fromX - shipX, dy = fromY - shipY, part = 0.45f * radius / Math.max(1f, (float) Math.hypot(dx, dy));
+    public static float[] endInside(float fromX, float fromY, float shipX, float shipY, float radius) {
+        float dx = fromX - shipX, dy = fromY - shipY, part = 0.3f * radius / Math.max(1f, (float) Math.hypot(dx, dy));
         return new float[] {shipX + part * dx, shipY + part * dy};
     }
 
     /**
      * The next stroke of the same flash lights up the same line again. So does one that does damage, or there would be damage without a line.
      *
-     * @param flash from {@link #flash}
+     * @param flash the same for all strokes of a flash
      */
     public void strike(Object fleet, long flash, float fromX, float fromY, float toX, float toY) {
         Fleet known = fleets.get(fleet);
-        if (!known.hurt && push <= 0f) {
-            return;
-        }
         int slot = find(known);
-        if (slot >= 0 && gone[slot]) {
-            slot = -1;
-        }
-        if (slot < 0 || this.flash[slot] != flash && known.since >= PAUSE) {
-            if (known.since < PAUSE) {
-                return;
-            }
+        if (takesNew(fleet, flash)) {
             if (slot >= 0) {
-                owner[slot] = null;
+                owner[slot] = GONE;
             }
             slot = take(known, flash, true, fromX, fromY, toX, toY);
             light[slot] = 0f;
@@ -199,7 +193,7 @@ public final class StormBolts {
             strength[slot] = push;
             visible[slot] = 0f; // until follow is called
             known.since = 0f;
-        } else if (this.flash[slot] != flash && !known.hurt) {
+        } else if (slot < 0 || !known.hurt && (push <= 0f || this.flash[slot] != flash)) {
             return;
         }
         if (known.hurt) {
@@ -210,6 +204,13 @@ public final class StormBolts {
         stroke[slot]++;
     }
 
+    /** Whether {@link #strike} would begin a new line. If not, it doesn't look at the ends. */
+    public boolean takesNew(Object fleet, long flash) {
+        Fleet known = fleets.get(fleet);
+        int slot = find(known);
+        return (known.hurt || push > 0f) && known.since >= PAUSE && (slot < 0 || this.flash[slot] != flash);
+    }
+
     /**
      * The end of the line stays on its ship. Call in every frame for each fleet that the player can see.
      *
@@ -217,7 +218,7 @@ public final class StormBolts {
      */
     public void follow(Object fleet, float x, float y, float alpha) {
         int slot = find(fleets.get(fleet));
-        if (slot < 0 || gone[slot]) {
+        if (slot < 0) {
             return;
         }
         float far = (float) Math.hypot(x - fromX[slot], y - fromY[slot]);
@@ -230,10 +231,10 @@ public final class StormBolts {
         frame[slot] = now;
     }
 
-    /** Whether there is a line to this fleet. */
-    public boolean has(Object fleet) {
-        Fleet known = fleets.get(fleet);
-        return known != null && find(known) >= 0;
+    /** @return where the line to this fleet begins, null if it has none */
+    public float[] startOf(Object fleet) {
+        int slot = find(fleets.get(fleet));
+        return slot < 0 ? null : new float[] {fromX[slot], fromY[slot]};
     }
 
     public void finish() {
@@ -242,9 +243,10 @@ public final class StormBolts {
                 continue;
             }
             if (frame[i] != now) {
-                gone[i] = true;
+                owner[i] = GONE;
             }
-            if (gone[i]) {
+            boolean gone = owner[i] == GONE;
+            if (gone) {
                 light[i] = Math.max(0f, light[i] - seconds / LET_GO);
             } else if (rising[i]) {
                 light[i] = Math.min(1f, light[i] + RISE * seconds);
@@ -252,8 +254,8 @@ public final class StormBolts {
             } else if (strike[i]) {
                 light[i] = Math.max(0f, light[i] - FALL * seconds);
             }
-            branches[i] = stroke[i] <= 1 && !gone[i] ? light[i] : Math.max(branches[i] * (float) Math.exp(-seconds / BRANCHES), 0.08f * light[i]);
-            boolean over = light[i] <= 0f && (gone[i] || owner[i] instanceof Fleet fleet && !rising[i] && fleet.since >= PAUSE);
+            branches[i] = stroke[i] <= 1 && !gone ? light[i] : Math.max(branches[i] * (float) Math.exp(-seconds / BRANCHES), 0.08f * light[i]);
+            boolean over = light[i] <= 0f && (gone || owner[i] instanceof Fleet fleet && !rising[i] && fleet.since >= PAUSE);
             if (over) {
                 owner[i] = null;
             }
@@ -314,7 +316,7 @@ public final class StormBolts {
         shape[slot].build(seed, length[slot], toFleet);
         branches[slot] = 0f;
         frame[slot] = now;
-        rising[slot] = gone[slot] = false;
+        rising[slot] = false;
         started++;
         return slot;
     }

@@ -982,11 +982,12 @@ public class ShaderPreview {
             GL11.glVertex2f(cx + cos + sin + m[6], cy + sin - cos + m[7]);
         }
 
+        /** In the sizes of the game, see the constructor of CampaignFleetMemberView. */
         static void fleet(float x, float y) throws Exception {
-            ship("onslaught", x, y, 60, 50f / 384f);
-            ship("eagle", x + 50, y - 20, 60, 0.13f);
-            ship("hammerhead", x - 45, y + 15, 60, 0.13f);
-            ship("wolf", x + 10, y + 50, 60, 0.13f);
+            ship("onslaught", x, y, 60, 0.07f);
+            ship("eagle", x + 28, y - 11, 60, 0.08f);
+            ship("hammerhead", x - 25, y + 9, 60, 0.09f);
+            ship("wolf", x + 6, y + 27, 60, 0.11f);
         }
 
         static void ship(String name, float x, float y, float facing, float scale) throws Exception {
@@ -1143,8 +1144,8 @@ public class ShaderPreview {
                     float seconds = step * DT;
                     fleetX = (ci + 0.5f) * 200f + 75f + 190f * seconds;
                     fleetY = (cj + 0.5f) * 200f - 85f + 60f * seconds;
-                    float[] cloud = middle(ci, cj), from = stellarvisuals.StormBolts.source(cloud[0], cloud[1], fleetX, fleetY);
-                    float[] end = stellarvisuals.StormBolts.hull(from[0], from[1], fleetX, fleetY, 25f);
+                    float[] cloud = middle(ci, cj), from = stellarvisuals.StormBolts.startNear(cloud[0], cloud[1], fleetX, fleetY);
+                    float[] end = stellarvisuals.StormBolts.endInside(from[0], from[1], fleetX, fleetY, 16f);
                     Flicker f = flickers.get(key(ci, cj));
                     if (bolts.struck(fleet, last, timeout)) {
                         bolts.strike(fleet, stellarvisuals.StormBolts.flash(f.angle, ci, cj), from[0], from[1], end[0], end[1]);

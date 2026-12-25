@@ -138,7 +138,7 @@ public final class BoltShape {
             walk(start, steps, step, along + side * angle);
             if (!crosses(start, start + steps, start)) {
                 for (int i = 0; i <= steps; i++) {
-                    fade[start + i] = 1f - (float) Math.pow(i / (float) steps, 1.5);
+                    fade[start + i] = fade[at] * (1f - (float) Math.pow(i / (float) steps, 1.5)); // never brighter than where it begins
                 }
                 width[lines] = thick;
                 strength[lines] = bright;

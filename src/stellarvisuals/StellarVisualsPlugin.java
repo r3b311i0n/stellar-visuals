@@ -55,6 +55,13 @@ public class StellarVisualsPlugin extends BaseModPlugin {
             LOG.error("Giants keep the look of their type, the game's classes for planets have changed", e);
         }
         try {
+            if (!LunaCampaignRenderer.hasRendererOfClass(CityPainter.class)) {
+                LunaCampaignRenderer.addTransientRenderer(new CityPainter());
+            }
+        } catch (LinkageError e) {
+            LOG.error("Colonies keep the game's own lights, the game's classes for planets have changed", e);
+        }
+        try {
             if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {
                 LunaCampaignRenderer.addTransientRenderer(new CampaignTrailRenderer());
             }

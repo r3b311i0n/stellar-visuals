@@ -7,7 +7,7 @@ A Starsector mod that improves visual effects: weapons, engines, stars, explosio
 - Nothing of ours goes into save files, so the mod can be removed mid-campaign. In campaign code use transient scripts/listeners (`addTransientScript`) and `LunaCampaignRenderer.addTransientRenderer`, never persistent ones.
 - If a saved value has to change for drawing, set it right before the layer that draws it and put it back right after, as `RingLight` does. Never leave it changed between frames.
 - Never change an individual planet or star through `PlanetAPI.getSpec()`: the save stores every value that differs from the type default, including texture paths. Override the type in `planets.json`, draw on top, or give only its drawing object a changed copy (see Gas and ice giants). To give individual stars different looks, choose from a hash of the entity ID at draw time (see `StarLooks.seed`), not during map generation.
-- Leave other mods' stars and planets alone: both types they add and vanilla types they restyle. `StarLooks` decides which stars we draw on. Exception: we may override anything from mods that only add or edit celestial bodies (Unknown Skies, Kaleidoscope), just never through `getSpec()`.
+- Leave other mods' stars and planets alone: both types they add and vanilla types they restyle. `StarLooks` decides which stars we draw on. Exception: we may override anything from mods that only add or edit celestial bodies (Unknown Skies, Kaleidoscope), just never through `getSpec()`. Colonies on planets of any mod get city lights, unless the mod gave the planet a light picture of its own.
 - Never replace or resize the game's asteroid pictures (`graphics/asteroids/*`, keys `terrain/asteroid_N` and `terrain/ring_asteroid_N`): in combat, hitbox, hit points and mass come from their pixel size. `CombatAsteroids` swaps the picture on asteroids that already exist. Never add, move or remove campaign asteroids either: they decide how many appear in a battle.
 - Hidden caches pose as asteroids. Whatever changes the look of campaign asteroids has to change them too, and must never draw one the player hasn't detected (`CampaignAsteroidRenderer.hideDisguises`).
 - The game looks straight down on everything. Draw flat things (discs, rings, shockwaves) face-on and circular, never tilted.
@@ -28,7 +28,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`.
 
 `tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids, `tools/make_giants.py` the giants (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
@@ -51,7 +51,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 
 ## Gas and ice giants
 `planets.json` gives the five types new pictures (codex, missions, and everything if the rest fails). `GiantLooks` chooses a look per giant from its ID, `GiantPainter` puts it on, `GiantFlow` lets the clouds drift. `GiantFlow` is shared with the preview tool and must not import game classes.
-- `CampaignPlanet.getGraphics()` is never saved, `getSpec()` is. So: call `planet.getSpec()` first, `clone()` it, change the clone, `getGraphics().setSpec(clone)`. Never change `getGraphics().getSpec()` itself, it can be the object of the whole type. The clone shares `lightPosition` with the type, give it a new vector.
+- `CampaignPlanet.getGraphics()` is never saved, `getSpec()` is. So: call `planet.getSpec()` first, `clone()` it, change the clone, `getGraphics().setSpec(clone)`. Never change `getGraphics().getSpec()` itself, it can be the object of the whole type.
 - The game replaces the copy when a planet changes (`applySpecChanges`), so `GiantPainter` compares it every frame, and in all systems every 60 frames: Abyss systems only appear during a game.
 - In `planets.json` only change `texture` and `glowTexture` of these types. The generator saves values it works out from the others, and other mods' buildings save the cloud picture. Our clouds are only on the copies. `sortString` in `mod_info.json` loads us after Unknown Skies, or its types keep its pictures.
 - Generated giants have `:planet_` in their ID. Their tint must not decide the picture, other mods change it during a game. All others were made by hand and keep the colour they had before us. Gas giants among them get thick clouds (`svfx_giant_clouds1.png` to `3`) in their old cloud colour over the surface `amber`. The list `BEFORE` holds the old colours.
@@ -59,6 +59,21 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - `make_giants.py` reads the average colours from `GiantLooks.java` and stops if a picture differs. Picture and `_wind.png` belong together, or storms get torn apart.
 - `GiantFlow` draws into the picture the game holds, so it moves on every planet that uses it, and has to be put back (`end`). The thick clouds of hand-made giants are a second moving picture, the haze stands still. About 0.2 ms per picture, 30 times a second, only for giants in view. 11 MB for each moving picture.
 - `CampaignPlanet`, `Planet` and `PlanetSpec` are outside the API. Check them after a game update.
+
+## City lights
+`CityPainter` lights up the colonies of one system: the current one, or the closest one within 3000 units while in hyperspace, so that all is ready on arrival. `CityPlan` decides where towns and roads are, `CityLooks` kind and colours, `CityLights` paints. The last three are shared with the preview tool and must not import game classes.
+- The game's own layer for night lights carries them (`glowTexture` with reversed light: additive, drawn twice, times the star's light). Copies of the values as with the giants: `getSpec()` first, compare every frame, because a planetary shield resets them many times a month. Gas and ice giants get no lights, so the two painters never meet.
+- `graphics/svfx/cities/` holds 16 black pictures of 2x2 px as slots, one per colony. We paint them while the game runs (10.7 MB for planets of radius 90 and more, 2.7 MB below) and shrink them again when the player leaves. Planets get the game's values back before a slot is emptied or used again.
+- Planning (up to 0.2 s) and painting run on a thread of our own, which must not touch the game or OpenGL. Reading the surface and handing over the picture happen while drawing. Only the first frame after loading waits.
+- **Secrets:** only colonies that are not hidden, not condition-only and have a survey level above `NONE`. Never light up or darken anything because of ruins or `decivilized`: living colonies have those too, and elsewhere the player has to find them. A fallen world is one we saw alive, or one with lights and `$wasCivilized`.
+- Some getters change saved data: use `getMemoryWithoutUpdate()`, ask `getPopulation()` only of the player's colonies, never call `getSuppressedConditions()` or `Misc.getMaxMarketSize()`. Never keep a `MarketAPI`, saving replaces those of empty planets.
+- `$recentlyBombarded` has no end of its own, the days are on the entries it requires (`getRequired`).
+- The order of towns must never depend on the size of the colony, or cities move when it grows. The same goes for the seed: planet ID, nothing else.
+- Water is only looked for on worlds with `habitable` or `water_surface`, or blue ice would count as sea. Without land, cities float.
+- What the user chose: the 21 worlds with lights keep their colour (`KNOWN`), Sindria also the places of its cities (traced from the game's picture). Nachiketa and Raesvelg have a new aurora, Mairaath, Eldfell and Qaras lost their faint haze, any other haze stays below the lights. Lava and unknown light pictures are left alone.
+- The game puts night lights at the wrong place in battles. A `lightPosition` 1000 times as long in the copy cures that.
+- The colony screen lights planets from the front, so lights hardly show there. In systems whose light comes from a nebula they never show on the map. Both as without us.
+- Preview: `city:jangala:ours:turn180:h0.2`, with `vanilla` for today's lights, `size3` to `size8`, `alive0.5`, `damage0.5`. The worlds are in `tools/worlds.tsv`.
 
 ## Clouds of nebulas and hyperspace
 `tools/make_clouds.py` makes the five sheets in `graphics/svfx/clouds/` (about a minute, one sheet by name 5 to 25 s). They replace the `terrain` keys `nebula`, `nebula_blue`, `nebula_amber`, `deep_hyperspace` and `deep_hyperspace_glow`. The small `_map` pictures stay the game's.

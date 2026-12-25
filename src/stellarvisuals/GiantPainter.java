@@ -176,8 +176,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         if (style.flipped()) {
             copy.setTilt(copy.getTilt() + 180f);
         }
-        // Only counts in battle. Ice giants are lit from straight above there, which makes them look flat. The clone shares the vector
-        // with the whole type, so it needs a new one.
+        // Only counts in battle. Ice giants are lit from straight above there, which makes them look flat
         copy.lightPosition = new Vector3f(5f, -2f, 3f);
         giant.getGraphics().setSpec(copy);
         return copy;

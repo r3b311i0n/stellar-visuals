@@ -119,9 +119,10 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
+                    case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length)).draw();
                     case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -1122,8 +1123,8 @@ public class ShaderPreview {
                 x = y = 0;
                 z = 1;
             }
-            if (!bare) edge(type.edge, type, r, units, x, y, z, star, strength, 1.5);
-            if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type, r, units, -x, -y, z, star, 0.2f * strength, 2);
+            if (!bare) edge(type.edge, type.thickness, 62, r, units, x, y, z, star, strength, 1.5);
+            if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type.thickness, 62, r, units, -x, -y, z, star, 0.2f * strength, 2);
             moving.forEach(stellarvisuals.GiantFlow::end); // the next tile may want the still pictures
             moving.clear();
             GL11.glColor4f(1, 1, 1, 1);
@@ -1166,8 +1167,8 @@ public class ShaderPreview {
         }
 
         /** The bright band around the planet, 64 parts, brightest exactly on the edge */
-        static void edge(Color color, Type type, float r, float units, float x, float y, float z, Color star, float strength, double power) throws Exception {
-            float wide = Math.max(units * type.thickness, 62) * r / units, inner = r - 0.4f * wide, outer = r + 0.6f * wide;
+        static void edge(Color color, float thickness, float least, float r, float units, float x, float y, float z, Color star, float strength, double power) throws Exception {
+            float wide = Math.max(units * thickness, least) * r / units, inner = r - 0.4f * wide, outer = r + 0.6f * wide;
             float plane = (float) Math.sqrt(x * x + y * y), q = plane / (float) Math.sqrt(plane * plane + z * z);
             float alpha = color.getAlpha() / 255f, bright = 1;
             float[] c = color.getRGBColorComponents(null), s = star.getRGBColorComponents(null);
@@ -1242,6 +1243,181 @@ public class ShaderPreview {
             }
             return new Color((int) Math.min(255, sum[0] / sum[3] * factor), (int) Math.min(255, sum[1] / sum[3] * factor),
                     (int) Math.min(255, sum[2] / sum[3] * factor), alpha);
+        }
+    }
+
+    /**
+     * City lights, on a planet drawn step by step as in the game's Planet.render3d: city:world:look[:option...]
+     *   world = one of tools/worlds.tsv (the colonized worlds of the game)
+     *   look  = none, vanilla (the lights the world has without us), ours
+     *   options = r150 (radius in pixels, normally the size on the campaign map at normal zoom), zoom2 (that much larger), h0.3 (height of the light: the
+     *             game swings from 1 to 0 and back), from20 (direction of the star), turn90, above90 (how far the clouds have turned), bare (no
+     *             clouds, no air), size6 (another size of the colony), alive0.5, damage0.4, flat (only the picture of the lights), seed3 (other places),
+     *             strong1.5, roads2 (try other values), white (white star), aurora (paint the glow of the world below the lights),
+     *             curtains1 (draw an aurora of our own instead)
+     * MEASURE=1 in front prints how long planning and painting take. Runs the classes in the jar, so build first.
+     */
+    static class Cities {
+        static List<String> names;
+        static final Map<String, Map<String, String>> worlds = new HashMap<>();
+
+        static Map<String, String> world(String id) throws Exception {
+            if (worlds.isEmpty()) {
+                List<String> lines = Files.readAllLines(mod.resolve("tools/worlds.tsv"));
+                names = List.of(lines.get(1).split("\t"));
+                for (String line : lines.subList(2, lines.size())) {
+                    String[] fields = line.split("\t", -1);
+                    Map<String, String> world = new HashMap<>();
+                    for (int i = 0; i < fields.length; i++) world.put(names.get(i), fields[i]);
+                    worlds.put(fields[0], world);
+                }
+            }
+            if (!worlds.containsKey(id)) throw new IllegalArgumentException("Unknown world " + id);
+            return worlds.get(id);
+        }
+
+        static void draw(String id, String style, List<String> options) throws Exception {
+            Map<String, String> w = world(id);
+            float units = Float.parseFloat(w.get("radius")), r = units, height = 0.4f, from = 35, turn = 90, above = 200, size = Float.parseFloat(w.get("size")), alive = 1, damage = 0;
+            float curtains = 0;
+            boolean bare = false, flat = false, aurora = false;
+            long seed = stellarvisuals.CityLooks.seed(id);
+            Color star = Giants.color(w.get("star"));
+            stellarvisuals.CityLights.strength = stellarvisuals.CityLights.roads = 1f;
+            for (String option : options) {
+                if (option.matches("r[0-9.]+")) r = Float.parseFloat(option.substring(1));
+                else if (option.startsWith("zoom")) r = units * Float.parseFloat(option.substring(4));
+                else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
+                else if (option.startsWith("from")) from = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("turn")) turn = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("above")) above = Float.parseFloat(option.substring(5));
+                else if (option.startsWith("size")) size = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("alive")) alive = Float.parseFloat(option.substring(5));
+                else if (option.startsWith("damage")) damage = Float.parseFloat(option.substring(6));
+                else if (option.startsWith("strong")) stellarvisuals.CityLights.strength = Float.parseFloat(option.substring(6));
+                else if (option.startsWith("roads")) stellarvisuals.CityLights.roads = Float.parseFloat(option.substring(5));
+                else if (option.startsWith("seed")) seed += Long.parseLong(option.substring(4));
+                else if (option.equals("bare")) bare = true;
+                else if (option.equals("flat")) flat = true;
+                else if (option.equals("aurora")) aurora = true;
+                else if (option.startsWith("curtains")) curtains = Float.parseFloat(option.substring(8));
+                else if (option.equals("white")) star = Color.WHITE;
+                else throw new IllegalArgumentException("Unknown option " + option);
+            }
+            Path surface = core.resolve(w.get("surface"));
+            Giants.smooth(surface);
+            int lights = 0;
+            Color glow = w.get("glowColor").isEmpty() ? Color.WHITE : Giants.color(w.get("glowColor"));
+            boolean night = Boolean.parseBoolean(w.get("night"));
+            if (style.equals("vanilla") && !w.get("glow").isEmpty()) {
+                Giants.smooth(core.resolve(w.get("glow")));
+                lights = Giants.textures.get(core.resolve(w.get("glow")));
+            } else if (style.equals("ours")) {
+                long start = System.nanoTime();
+                var ground = stellarvisuals.CityLights.Surface.read(Giants.textures.get(surface));
+                long read = System.nanoTime();
+                java.util.Set<String> conditions = java.util.Set.of(w.get("conditions").split(" "));
+                var look = stellarvisuals.CityLooks.of(id, w.get("type"), conditions::contains);
+                var plan = look.traced() ? null : new stellarvisuals.CityPlan(seed, look, ground);
+                long planned = System.nanoTime();
+                var picture = new stellarvisuals.CityLights(plan, look, new stellarvisuals.CityLights.State(size, alive, damage), units, units < 90 ? 1024 : 2048);
+                if (aurora) {
+                    Giants.smooth(core.resolve(w.get("glow")));
+                    picture.under(stellarvisuals.CityLights.Surface.read(Giants.textures.get(core.resolve(w.get("glow")))), glow, star);
+                }
+                if (look.traced()) {
+                    Giants.smooth(core.resolve(w.get("glow")));
+                    picture.trace(stellarvisuals.CityLights.Surface.read(Giants.textures.get(core.resolve(w.get("glow")))), Float.parseFloat(w.get("size")), glow, star);
+                }
+                if (curtains > 0 || look.sky() == stellarvisuals.CityLooks.Sky.AURORA) picture.aurora(glow, curtains > 0 ? curtains : stellarvisuals.CityLights.AURORA);
+                lights = GL11.glGenTextures();
+                picture.upload(lights);
+                GL11.glFinish();
+                long end = System.nanoTime();
+                if (Integer.getInteger("measure", 0) > 0 && plan != null) {
+                    System.out.printf("%s: read %.1f, plan %.1f, paint %.1f ms, %s, %d towns, %d villages, %d roads%n", id, (read - start) / 1e6, (planned - read) / 1e6, (end - planned) / 1e6,
+                            plan.kind, plan.towns.size(), plan.villages.size(), plan.roads.size());
+                }
+                glow = stellarvisuals.CityLooks.light(look, star);
+                night = true;
+            }
+            Rocks.view(1f);
+            if (flat) {
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glDisable(GL11.GL_BLEND);
+                GL11.glColor4f(1, 1, 1, 1);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, lights);
+                GL11.glBegin(GL11.GL_QUADS);
+                for (int[] c : new int[][]{{0, 0}, {1, 0}, {1, 1}, {0, 1}}) {
+                    GL11.glTexCoord2f(c[0], c[1]);
+                    GL11.glVertex2f((c[0] - 0.5f) * TILE, (c[1] - 0.5f) * TILE / 2f);
+                }
+                GL11.glEnd();
+                GL11.glEnable(GL11.GL_BLEND);
+                if (style.equals("ours")) GL11.glDeleteTextures(lights);
+                return;
+            }
+            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -TILE / 2f, -TILE / 2f, TILE / 2f, TILE / 2f, 0.2f, 0.2f,
+                    0.2f + Math.min(0.8f, TILE / 2048f), 0.2f + Math.min(0.8f, TILE / 2048f));
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-TILE / 2f, TILE / 2f, -TILE / 2f, TILE / 2f, -2 * TILE - 2 * r, 2 * TILE + 2 * r);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glLoadIdentity();
+
+            float far = 3000 * r / units, tilt = Float.parseFloat(w.get("tilt")), pitch = Float.parseFloat(w.get("pitch"));
+            float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
+            GL11.glEnable(GL11.GL_LIGHT0);
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, Giants.floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, Giants.floats(1, 1, 1, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, Giants.floats(0, 0, 0, 1));
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_LIGHTING);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            Color tint = Giants.color(w.get("tint"));
+            Giants.smooth(surface);
+            Giants.material(tint, 1f);
+            Giants.sphere(r, tilt, pitch, turn);
+            Giants.material(tint, 0.37f);
+            Giants.sphere(r + 0.25f, tilt, pitch, turn);
+            Giants.sphere(r + 0.5f, tilt, pitch, turn);
+            if (lights != 0) {
+                float[] c = glow.getRGBColorComponents(null);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, lights);
+                if (night) { // lit from the other side, less steeply, and drawn twice
+                    GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(-x, -y, -0.75f * z, 1));
+                    GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, Giants.floats(0, 0, 0, glow.getAlpha() / 255f));
+                    GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, Giants.floats(c[0], c[1], c[2], glow.getAlpha() / 255f));
+                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
+                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
+                    GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
+                } else {
+                    GL11.glDisable(GL11.GL_LIGHTING);
+                    GL11.glColor4f(c[0], c[1], c[2], glow.getAlpha() / 255f);
+                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
+                    GL11.glEnable(GL11.GL_LIGHTING);
+                }
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            }
+            if (!bare && !w.get("clouds").isEmpty()) {
+                Color cloud = Giants.color(w.get("cloudColor"));
+                Giants.smooth(core.resolve(w.get("clouds")));
+                Giants.material(cloud, cloud.getAlpha() / 255f);
+                Giants.sphere(r + 1, tilt, pitch, above);
+            }
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_LIGHT0);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            float thickness = Float.parseFloat(w.get("thickness")), least = Float.parseFloat(w.get("thicknessMin"));
+            if (!bare && thickness > 0) {
+                Giants.edge(Giants.color(w.get("rim")), thickness, least, r, units, x, y, z, star, 1, 1.5);
+                if (lights != 0) Giants.edge(glow, thickness, least, r, units, -x, -y, z, star, 0.2f, 2);
+            }
+            if (style.equals("ours")) GL11.glDeleteTextures(lights);
+            GL11.glColor4f(1, 1, 1, 1);
         }
     }
 

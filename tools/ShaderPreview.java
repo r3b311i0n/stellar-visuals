@@ -80,7 +80,7 @@ public class ShaderPreview {
                 Fields.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("storm:") && arg.contains(":strip:")) {
                 Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
-            } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9.]*")) {
+            } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
                 tiles.addAll(Hurts.tiles(arg));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
                 tiles.addAll(Weapons.tiles(arg));
@@ -2676,7 +2676,7 @@ public class ShaderPreview {
      * them is sweep: the beam moves along the hull. With moves, the ship turns and speeds up from the moment of the hit.
      * muzzle:weapon:seconds:look[:option...] is a gun that fires to the right.
      * hitload:seconds:look[:option...] is a battle of 32 ships that all fire. With flood, each has four times as many guns, to fill
-     * the pools. Prints how many quads are drawn.
+     * the pools. With hurt, a third of the ships is badly damaged and smokes. Prints how many quads are drawn, without that smoke.
      * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
      */
     static class Weapons {
@@ -3561,9 +3561,6 @@ public class ShaderPreview {
                 if (option.matches("seed[0-9]+")) seed = Integer.parseInt(option.substring(4));
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
             }
-            if (Integer.getInteger("measure", 0) > 0) {
-                measure(name, zoom, Integer.getInteger("measure"));
-            }
             String key = name + look + options;
             Course course = courses.get(key);
             if (course == null || course.steps * DT > time) {
@@ -3582,6 +3579,10 @@ public class ShaderPreview {
             }
             if (zoom == 0f) {
                 zoom = Math.min(2f, TILE / (ship.body.height() + 130f));
+            }
+            if (Integer.getInteger("measure", 0) > 0) {
+                Rocks.view(zoom);
+                measure(name, zoom, Integer.getInteger("measure"));
             }
             if (options.contains("black") || options.contains("white")) { // both together show how much the smoke hides
                 Rocks.view(zoom);
@@ -3670,6 +3671,8 @@ public class ShaderPreview {
                         GL11.glFinish();
                         moved += middle - start;
                         drawn += System.nanoTime() - before;
+                    } else if (n >= -60) {
+                        effects(fx); // loads the pictures, which must not count
                     }
                 }
                 System.out.printf("%d x %s: %.3f ms to move, %.3f ms to draw, %s%n", count, name, moved / 1e6 / times, drawn / 1e6 / times, fx);

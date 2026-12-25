@@ -68,9 +68,6 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     @Override
     public void advance(float amount) {
         time += amount;
-        if (Global.getCurrentState() == GameState.CAMPAIGN) {
-            BattleLog.writeRest(); // of a simulation, which ends without telling anybody
-        }
     }
 
     @Override
@@ -81,6 +78,9 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     @Override
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
         ringLight.restore();
+        if (Global.getCurrentState() == GameState.CAMPAIGN) {
+            BattleLog.writeRest(); // of a simulation, which ends without telling anybody. Here and not in advance, the game is paused then
+        }
         if (layer == AFTER_RINGS) {
             return;
         }

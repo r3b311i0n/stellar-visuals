@@ -70,8 +70,6 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
             return;
         }
         try {
-            ViewportAPI view = engine.getViewport();
-            fx.view(view.getLLX(), view.getLLY(), view.getVisibleWidth(), view.getVisibleHeight());
             fx.advance(amount);
             ships.keySet().removeIf(ship -> !ship.isAlive() || ship.wasRemoved()); // smoke in the air drifts on by itself
             int places = 0;

@@ -425,6 +425,9 @@ final class HitListener implements DamageTakenModifier, DamageListener {
      * this is the copy at the other end, for those outside the view an old one.
      */
     static float alpha(ShipAPI ship) {
+        if (ship.isLanding() || ship.isLiftingOff()) { // only the last drawing knows how far a fighter has faded
+            return Math.min(1f, ship.getCombinedAlphaMult());
+        }
         return Math.min(1f, ship.getAlphaMult() * ship.getExtraAlphaMult() * ship.getExtraAlphaMult2());
     }
 

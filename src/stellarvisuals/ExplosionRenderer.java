@@ -16,7 +16,6 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     /** Where the game draws the flares of its own ship explosions. */
     private static final CombatEngineLayers FIRE = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
 
-    private final CombatEngineAPI engine;
     private final ExplosionFx ships, blasts;
     private final DeathWatch deathWatch;
     private final BlastWatch blastWatch;
@@ -26,7 +25,6 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final int lightTexture = texture("light");
 
     ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts) {
-        this.engine = engine;
         this.ships = ships;
         this.blasts = blasts;
         this.deathWatch = deathWatch;

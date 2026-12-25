@@ -116,8 +116,8 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Preview: `storm:cloud:strip:ours`, `storm:strike:0.06:ours:2`, `storm:push:...`, with `vanilla` for the game's flash alone.
 
 ## Combat effects
-- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.
-- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
+- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces` and `HurtFx` are shared with the preview tool and must not import game classes.
+- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`, smoke on damaged ships `ShipSmoke`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
 - **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
 - Ships with a scale of 0.005 or less or a flash colour override have an explosion of their own from a script. Leave them alone.
 - GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
@@ -138,8 +138,23 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - A beam's target is only valid while drawing (`BeamHits.look`). A new shot's age is only 0 in the `advance` of an every-frame plugin, not of a layered one.
 - Glowing metal and dark spots belong to a ship (`HullSpots`) and move with it, also with a whole wreck. When it breaks (`isPiece()`), they fly on and fade within 0.8 s. Weapon pools never replace a visible particle, new hits make less instead. Explosion pools replace the oldest.
 - Alien weapons are recognised by `BlastWatch.ALIEN`, shots without a weapon by the tags of their ship. Ships without debris or damage explosions (Dwellers) get no effect on the hull.
-- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours` (with `rgb25-100-255-180` for the colour of a modded engine), `trails:straight:ours`, and `hit:`, `beamhit:`, `muzzle:`, `hitload:` for weapons (all listed in `ShaderPreview.java`), with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
-- The log has one line per battle for each effect. `restored late` should be 0, `unclear` near 0.
+- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours` (with `rgb25-100-255-180` for the colour of a modded engine), `trails:straight:ours`, and `hit:`, `beamhit:`, `muzzle:`, `hitload:` for weapons, `hurt:` for damaged ships (all listed in `ShaderPreview.java`), with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
+- The log has one line per fight for each effect, `restored late` should be 0, `unclear` near 0. Effects hand their line to `BattleLog.add` and never write it themselves: `isCombatOver()` stays false in simulations and after "Claim Victory", so `BattleLog` keeps the text and writes it when the campaign, the title screen or the next fight appears.
+- Modules of a moving ship have speed 0 in the game. Take speed and turning from the parent ship (`HitListener.spot`).
+
+## Smoke on damaged ships
+`ShipSmoke` is the plugin, `SmokeRenderer` finds the ships, `HurtPlaces` chooses the cells, `HurtFx` holds the look.
+- Chosen by the user on 2026-12-26 from three drafts: grey smoke from half hull and a warm glow in the holes, **no flames and no embers**. The game has no flames on living ships either.
+- Only read from ships. `getArmorGrid().getGrid()` is the live armour: changing it changes the fight.
+- Most cells of the armour grid lie beside the hull and lose armour too, so each cell is tested against the outline. `getLocation(x, y)` is a corner of the cell, not its middle.
+- Smoke lies above ships and shields (`CONTRAILS_LAYER`, below fighters, missiles, shots and marks), so it has to stay thin: together at most 0.45 opaque. Measure that after making anything denser, standing ships are the worst case.
+- Space is nearly black, dark smoke is invisible there. It turns mid-grey as it drifts off. Large ships are slow, so it has to be pushed off over the nearest edge or it just covers the ship.
+- Fog of war doesn't hide ships in a battle, transparency and two flags do (`isHidden`). A ship that fades out must not be given away.
+- GraphicsLib's smoke at disabled weapons is far stronger than ours. Places near one wait until it is gone.
+- Never on fighters, wrecks, aliens and the bodies of stations (their modules smoke).
+- Ships outside the view smoke too. The view can move and zoom while the game is paused, and ships that come into it then would have no smoke.
+- Cost on the test computer: 0.1 ms per frame for one ship, up to 0.4 ms for 15 to 30 badly damaged capital ships.
+- Judge it in motion: `sh tools/film.sh out.mp4 hurt:eagle:film6:vanilla:moves hurt:eagle:film6:ours:moves` (needs ffmpeg, about 12 s). `MEASURE=300` with a `hurt:` scene prints the time per frame. `hitload:4:ours:hurt` shows a large battle with damaged ships.
 
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.

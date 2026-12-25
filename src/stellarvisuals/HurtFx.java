@@ -22,8 +22,6 @@ public final class HurtFx {
     private static final float SLOWDOWN = 0.45f;
     /** The pictures of smoke only fill about half of their tile. */
     private static final float TILE = 1.8f;
-    /** Units outside the view where nothing new appears. Slightly more than smoke can drift. */
-    private static final float MARGIN = 300f;
 
     public enum Size {
         FRIGATE(2, 1.6f, 9f, 30f, 0.20f, 28f),
@@ -46,26 +44,18 @@ public final class HurtFx {
         }
     }
 
-    // 15 badly damaged ships at the same time need about 600 puffs
-    public final FxPool smoke = new FxPool(900);
-    public final HullSpots glow = new HullSpots(350);
+    // Ships outside the view smoke too, or those that come into view while the game is paused would have none. FxBatch leaves out
+    // what can't be seen. 15 capital ships that smoke in all their places need about 1100 puffs.
+    public final FxPool smoke = new FxPool(1500);
+    public final HullSpots glow = new HullSpots(800);
 
     private final Random random;
     /** How dense the smoke is. 1 is the intended look, where it never hides more than half of what is behind it. */
     private final float strength;
-    private float left = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE, right = Float.MAX_VALUE, top = Float.MAX_VALUE;
 
     public HurtFx(Random random, float strength) {
         this.random = random;
         this.strength = strength;
-    }
-
-    /** What the player can see. */
-    public void view(float left, float bottom, float width, float height) {
-        this.left = left - MARGIN;
-        this.bottom = bottom - MARGIN;
-        right = left + width + MARGIN;
-        top = bottom + height + MARGIN;
     }
 
     public void advance(float seconds) {
@@ -80,9 +70,6 @@ public final class HurtFx {
      * @param speed the same as one number
      */
     void smoulder(HurtPlaces.Place place, WeaponFx.Spot spot, float speed, Size size, float seconds) {
-        if (spot.x() < left || spot.x() > right || spot.y() < bottom || spot.y() > top) {
-            return;
-        }
         float slow = Math.max(0f, Math.min(1f, (TOO_FAST - speed) / (TOO_FAST - FAST)));
         float puffs = Math.min(MOST_PUFFS, PUFFS + Math.max(0f, speed - STEADY) / 12f) * slow;
         for (int i = due(place, SMOKE, puffs, seconds, smoke); i > 0; i--) {

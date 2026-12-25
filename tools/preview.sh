@@ -10,6 +10,7 @@
 # Beams: tools/preview.sh out.png beamhit:armour:taclaser:1:vanilla beamhit:armour:taclaser:1:ours:sweep beamhit:shield:hil:1:ours
 # Guns: tools/preview.sh out.png muzzle:hellbore:strip:vanilla muzzle:hellbore:strip:ours
 # A battle of 32 ships: tools/preview.sh out.png hitload:3:vanilla hitload:3:ours hitload:3:ours:flood
+# Damaged ships: tools/preview.sh out.png hurt:eagle:6:vanilla:moves hurt:eagle:6:ours:moves hurt:onslaught:strip:ours:hull0.45 (tools/film.sh makes films of them)
 # Rings: TILE=2048 COLS=1 tools/preview.sh out.png rings:bands:vanilla rings:bands:ours, or rings:dust2@3000:ours:0.5 rings:disc:ours:0.4
 # Clouds: tools/preview.sh out.png clouds:nebula:vanilla:1:ships clouds:nebula:ours:1:ships clouds:nebula:ours:battle:ships clouds:hyper:ours:storm clouds:amber:ours:alone
 # Storms: tools/preview.sh out.png storm:cloud:strip:vanilla storm:cloud:strip:ours storm:strike:strip:ours storm:push:0.06:ours:2 storm:cloud:0.06:ours:0.5:seed4

@@ -173,6 +173,9 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         copy.setCloudTexture(style.cloudPicture());
         copy.setCloudColor(style.clouds());
         copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
+        if (CloudSheets.auroraReady && GiantLooks.OLD_AURORA.equals(own.getGlowTexture())) {
+            copy.setGlowTexture(GiantLooks.AURORA); // looks the same, but PolarRenderer can hide it
+        }
         if (style.flipped()) {
             copy.setTilt(copy.getTilt() + 180f);
         }

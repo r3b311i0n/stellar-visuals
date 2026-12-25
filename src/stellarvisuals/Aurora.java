@@ -1,11 +1,16 @@
 package stellarvisuals;
 
 import java.awt.Color;
+import java.nio.ShortBuffer;
+
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 
 /**
  * How the curtains of an aurora move. Each of the three around a pole has a lower edge with folds, gaps, and rays that rise from it. All of
  * that only depends on the direction from the magnetic pole and on the time, so it is worked out once as a table. CityLights paints a still
- * aurora from it, AuroraFlow a moving one. Shared with the preview tool.
+ * aurora from it, AuroraFlow a moving one, and PolarLight those of magnetic fields. Shared with the preview tool.
  */
 final class Aurora {
 
@@ -20,9 +25,21 @@ final class Aurora {
     /** The magnetic poles lie beside the others, in radians. */
     static final float LEAN = 0.16f;
 
-    private static short[] table;
+    private static volatile short[] table;
+    private static boolean begun = false;
 
     private Aurora() {}
+
+    /** @return whether table() has it ready. If not, a thread of its own begins to work it out */
+    static boolean isReady() {
+        if (table == null && !begun) {
+            begun = true;
+            Thread thread = new Thread(Aurora::table, "svfx aurora");
+            thread.setDaemon(true);
+            thread.start();
+        }
+        return table != null;
+    }
 
     /**
      * Takes about a tenth of a second for the first time.
@@ -41,6 +58,31 @@ final class Aurora {
             table = all;
         }
         return table;
+    }
+
+    /** Puts the table into a texture, for the shaders. */
+    static void upload(int texture) {
+        short[] values = table();
+        ShortBuffer data = BufferUtils.createShortBuffer(values.length);
+        data.put(values).flip();
+        GL11.glPushAttrib(GL11.GL_TEXTURE_BIT);
+        GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
+        try {
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            // 16 bits, or the edges would show steps
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA16, AROUND, LINES, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_SHORT, data);
+        } finally {
+            GL11.glPopClientAttrib();
+            GL11.glPopAttrib();
+        }
     }
 
     private static void fill(short[] all, int band, int moment, int i) {

@@ -13,6 +13,8 @@ public final class FieldRing {
     public static final double LOOP = 240;
     /** How much brighter a calm field is than the game's. Storms are as bright as the game's. Chosen by the user from pictures. */
     public static final float CALM = 1.5f;
+    /** Up to the first brightness, 0 to 255, a field gets that. From the second on it stays as bright as in the game, as the teal one of Unknown Skies. */
+    private static final float DIM = 30f, BRIGHT = 60f;
 
     /** Degrees between two spokes of the ring. */
     private static final float STEP = 2f;
@@ -44,7 +46,8 @@ public final class FieldRing {
     }
 
     /**
-     * Direction of a magnetic pole: x to the right, y up, z towards the viewer. It turns with the surface of the planet, so the field sways.
+     * Two directions, each as x to the right, y up and z towards the viewer: the magnetic north pole, and a place at right angles to it. Both
+     * turn with the surface of the planet, so the field sways.
      *
      * @param tilt   of the planet, to the left, in degrees. It is turned by all three angles in the order of the game's Planet.render3d
      * @param pitch  how far its north pole leans towards the viewer
@@ -52,26 +55,31 @@ public final class FieldRing {
      * @param seed   0 to 1, decides where on the planet the magnetic pole is
      * @param ice    ice giants have it far from the axis, like Uranus (59 degrees) and Neptune (47). Earth has 10, Jupiter 10, Saturn 0
      */
-    public static float[] pole(float tilt, float pitch, float turned, float seed, boolean ice) {
+    public static float[] axes(float tilt, float pitch, float turned, float seed, boolean ice) {
         double beside = Math.toRadians(ice ? 40 + 20 * seed : 3 + 9 * seed);
         double at = Math.toRadians(turned) + 2 * Math.PI * (seed * 61.8 % 1);
-        double x = Math.sin(beside) * Math.cos(at), y = Math.cos(beside), z = -Math.sin(beside) * Math.sin(at);
         double p = Math.toRadians(pitch), t = Math.toRadians(tilt);
-        double up = y * Math.cos(p) - z * Math.sin(p);
-        return new float[] {(float) (x * Math.cos(t) - up * Math.sin(t)), (float) (x * Math.sin(t) + up * Math.cos(t)),
-                (float) (y * Math.sin(p) + z * Math.cos(p))};
+        float[] axes = new float[6];
+        for (int i = 0; i < 2; i++) {
+            double out = i == 0 ? Math.sin(beside) : Math.cos(beside), y = i == 0 ? Math.cos(beside) : -Math.sin(beside);
+            double x = out * Math.cos(at), z = -out * Math.sin(at), up = y * Math.cos(p) - z * Math.sin(p);
+            axes[3 * i] = (float) (x * Math.cos(t) - up * Math.sin(t));
+            axes[3 * i + 1] = (float) (x * Math.sin(t) + up * Math.cos(t));
+            axes[3 * i + 2] = (float) (y * Math.sin(p) + z * Math.cos(p));
+        }
+        return axes;
     }
 
     /**
      * @param inner radii of the game's strip, in units
      * @param base  the field's own colour, with its opacity
      * @param storm or null
-     * @param pole  see above, or null for a field without poles, as around stars
+     * @param axes  see above, or null for a field without poles, as around stars
      * @param seed  0 to 1, different for every field
      * @param time  in seconds
      * @param pixel units per pixel
      */
-    public void draw(float x, float y, float inner, float outer, Color base, Storm storm, float[] pole, float seed, double time, float pixel,
+    public void draw(float x, float y, float inner, float outer, Color base, Storm storm, float[] axes, float seed, double time, float pixel,
                      float alpha) {
         outer = Math.max(outer, inner + 10f); // as the game does it
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
@@ -85,11 +93,11 @@ public final class FieldRing {
             GL20.glUniform1f(uTurn, (float) (time / LOOP % 1));
             GL20.glUniform1f(uSeed, seed);
             GL20.glUniform1f(uAlpha, alpha);
-            float seen = pole == null ? 0f : (float) Math.hypot(pole[0], pole[1]);
-            GL20.glUniform3f(uAxis, seen < 1e-4f ? 0f : pole[0] / seen, seen < 1e-4f ? pole == null ? 0f : 1f : pole[1] / seen, seen);
+            float seen = axes == null ? 0f : (float) Math.hypot(axes[0], axes[1]);
+            GL20.glUniform3f(uAxis, seen < 1e-4f ? 0f : axes[0] / seen, seen < 1e-4f ? axes == null ? 0f : 1f : axes[1] / seen, seen);
 
             float[] calm = base.getRGBComponents(null);
-            calm[3] *= CALM;
+            calm[3] *= boost(base);
             GL11.glBegin(GL11.GL_QUAD_STRIP);
             if (storm == null) {
                 GL11.glColor4f(calm[0], calm[1], calm[2], calm[3]);
@@ -102,6 +110,12 @@ public final class FieldRing {
             GL20.glUseProgram(0);
             GL11.glPopAttrib();
         }
+    }
+
+    /** @return how much brighter than in the game a calm field is */
+    static float boost(Color base) {
+        float light = Math.max(base.getRed(), Math.max(base.getGreen(), base.getBlue())) * base.getAlpha() / 255f;
+        return CALM + (1f - CALM) * Math.max(0f, Math.min(1f, (light - DIM) / (BRIGHT - DIM)));
     }
 
     /** Spokes that all have the same colour. */

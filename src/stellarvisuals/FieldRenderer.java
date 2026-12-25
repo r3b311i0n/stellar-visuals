@@ -113,15 +113,9 @@ public class FieldRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
         int all = 0;
-        for (CampaignTerrainAPI terrain : location.getTerrainCopy()) {
-            // Only exactly this class: others that build on it look different on purpose
-            if (terrain.getPlugin() == null || terrain.getPlugin().getClass() != MagneticFieldTerrainPlugin.class) {
-                continue;
-            }
-            MagneticFieldTerrainPlugin field = (MagneticFieldTerrainPlugin) terrain.getPlugin();
-            MagneticFieldParams params = field.getParams();
+        for (MagneticFieldTerrainPlugin field : fields(location)) {
             SpriteAPI strip = field.getAuroraTexture();
-            if (params == null || params.relatedEntity == null || params.baseColor == null || strip == null || !load()) {
+            if (strip == null || !load()) {
                 continue;
             }
             all++;
@@ -138,12 +132,28 @@ public class FieldRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
+    /** @return all fields there that are the game's own kind and have a body in the middle */
+    static List<MagneticFieldTerrainPlugin> fields(LocationAPI location) {
+        List<MagneticFieldTerrainPlugin> fields = new ArrayList<>();
+        for (CampaignTerrainAPI terrain : location.getTerrainCopy()) {
+            // Only exactly this class: others that build on it look different on purpose
+            if (terrain.getPlugin() != null && terrain.getPlugin().getClass() == MagneticFieldTerrainPlugin.class) {
+                MagneticFieldTerrainPlugin field = (MagneticFieldTerrainPlugin) terrain.getPlugin();
+                MagneticFieldParams params = field.getParams();
+                if (params != null && params.relatedEntity != null && params.baseColor != null) {
+                    fields.add(field);
+                }
+            }
+        }
+        return fields;
+    }
+
     private void draw(MagneticFieldTerrainPlugin field, ViewportAPI viewport) {
         SectorEntityToken body = field.getParams().relatedEntity;
         boolean poles = body instanceof PlanetAPI planet && !planet.isStar();
         Vector2f center = field.getAuroraCenterLoc();
         ring.draw(center.x, center.y, field.getAuroraInnerRadius(), field.getAuroraOuterRadius(), field.getParams().baseColor, storm(field),
-                poles ? PlanetAxis.pole((PlanetAPI) body) : null, StarLooks.seed(body.getId()), time, viewport.getViewMult(),
+                poles ? PlanetAxis.of((PlanetAPI) body) : null, StarLooks.seed(body.getId()), time, viewport.getViewMult(),
                 viewport.getAlphaMult() * strength);
     }
 

@@ -30,6 +30,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         RockArt.registerWithGraphicsLib();
         CloudSheets.loadWithMipmaps();
         CloudSheets.loadGiants();
+        CloudSheets.copyAurora();
     }
 
     @Override
@@ -63,6 +64,10 @@ public class StellarVisualsPlugin extends BaseModPlugin {
             }
         } catch (LinkageError e) {
             LOG.error("Colonies keep the game's own lights, the game's classes for planets have changed", e);
+        }
+        // After the two painters: it looks at the values they gave the planets
+        if (!LunaCampaignRenderer.hasRendererOfClass(PolarRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new PolarRenderer());
         }
         try {
             if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {

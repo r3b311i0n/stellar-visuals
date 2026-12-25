@@ -1,5 +1,5 @@
 """Measures the magnetic fields against the game's own, with the preview: light across the ring, visible edge, hidden strip, seams, end of the loop.
-Build first. Needs about 20 seconds. Usage: python tools/check_fields.py [world ...]"""
+Build first. Needs about 15 seconds. Usage: python tools/check_fields.py [world ...]"""
 import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -9,7 +9,7 @@ MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = 640
 # inner and outer radius, zoom, x of the middle of the picture
 WORLDS = {"rock": (60, 310, 1, 0), "air": (110, 360, 0.85, 0), "us": (150, 260, 1.2, 0), "barad": (350, 600, 0.52, 0), "star": (1406, 1806, 1, 1606)}
-CALM = 1.5  # FieldRing.CALM
+CALM = {"us": 1}  # FieldRing.boost, 1.5 for all others
 BINS = np.linspace(0, 1, 11)
 faults = 0
 
@@ -48,7 +48,7 @@ def world(name):
     across = lambda tiles: np.array([np.mean([t.sum(-1)[(u >= a) & (u < b)].mean() for t in tiles]) for a, b in zip(BINS, BINS[1:])])
     area = lambda v: (v * (inner + (BINS[:-1] + BINS[1:]) / 2 * (outer - inner))).sum()
     text = name + "\n"
-    for what, k, gain in (("calm", 0, CALM), ("storm", 12, 1)):
+    for what, k, gain in (("calm", 0, CALM.get(name, 1.5)), ("storm", 12, 1)):
         a, b = across(im[k:k + 6]) * gain, across(im[k + 6:k + 12])
         text += f"  {what}: game x{gain} " + " ".join(f"{v:5.1f}" for v in a) + f"\n  {what}: ours      " + " ".join(f"{v:5.1f}" for v in b) + "\n"
         text += check("light of the whole ring", area(b) / area(a), 0.9, 1.1)

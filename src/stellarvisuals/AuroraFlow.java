@@ -2,11 +2,8 @@ package stellarvisuals;
 
 import java.awt.Color;
 import java.nio.ByteBuffer;
-import java.nio.ShortBuffer;
 
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
@@ -43,35 +40,11 @@ public final class AuroraFlow {
         lights = GL11.glGenTextures();
         table = GL11.glGenTextures();
         try {
-            uploadTable();
+            Aurora.upload(table);
             setLights(width, pixels);
         } catch (IllegalStateException e) {
             end();
             throw e;
-        }
-    }
-
-    private void uploadTable() {
-        short[] values = Aurora.table();
-        ShortBuffer data = BufferUtils.createShortBuffer(values.length);
-        data.put(values).flip();
-        GL11.glPushAttrib(GL11.GL_TEXTURE_BIT);
-        GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
-        try {
-            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 2);
-            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, table);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            // 16 bits, or the edges would show steps
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA16, Aurora.AROUND, Aurora.LINES, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_SHORT, data);
-        } finally {
-            GL11.glPopClientAttrib();
-            GL11.glPopAttrib();
         }
     }
 

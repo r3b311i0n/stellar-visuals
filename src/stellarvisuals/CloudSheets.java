@@ -4,9 +4,13 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.SettingsAPI;
 import com.fs.starfarer.api.campaign.PlanetSpecAPI;
 import org.apache.log4j.Logger;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GLContext;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -19,6 +23,8 @@ import java.util.Set;
 public class CloudSheets {
 
     private static final Logger LOG = Global.getLogger(CloudSheets.class);
+    /** Whether our copy of the game's aurora shows the same as the original. */
+    static boolean auroraReady = false;
     private static final String[] KEYS = {"nebula", "nebula_blue", "nebula_amber"};
 
     /** Only while the game starts: whoever already holds one of the pictures would go on drawing the old, deleted one. */
@@ -64,6 +70,28 @@ public class CloudSheets {
             }
         }
         LOG.info(pictures.size() + " pictures of giants, " + smooth + " with mipmaps, loaded in " + (System.nanoTime() - start) / 1000000 + " ms");
+    }
+
+    /** Fills our copy of the game's aurora, which is an empty picture of 2x2 px until then. */
+    static void copyAurora() {
+        SettingsAPI settings = Global.getSettings();
+        try {
+            ContextCapabilities can = GLContext.getCapabilities();
+            if (!can.OpenGL33 && !can.GL_ARB_texture_swizzle) {
+                LOG.info("This graphics card can't hide the game's auroras, so three giants keep them");
+                return;
+            }
+            settings.loadTexture(GiantLooks.AURORA);
+            CityLights.Surface old = CityLights.Surface.read(settings.getSprite(GiantLooks.OLD_AURORA).getTextureId());
+            if (old != null && old.height() == old.width() / 2) {
+                ByteBuffer pixels = BufferUtils.createByteBuffer(old.rgba().length);
+                pixels.put(old.rgba()).flip();
+                CityLights.upload(settings.getSprite(GiantLooks.AURORA).getTextureId(), old.width(), pixels);
+                auroraReady = true;
+            }
+        } catch (IOException | RuntimeException | LinkageError e) {
+            LOG.error("Could not copy the game's aurora, so three giants keep it", e);
+        }
     }
 
     /** @return whether it has mipmaps now */

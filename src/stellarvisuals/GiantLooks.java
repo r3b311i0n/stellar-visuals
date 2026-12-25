@@ -27,6 +27,8 @@ public final class GiantLooks {
 
     static final String FOLDER = "graphics/svfx/planets/svfx_giant_";
     static final String HAZE = FOLDER + "haze.png";
+    /** The game's picture of a blurry aurora, and our copy of it, which CloudSheets fills while the game starts. See PolarRenderer. */
+    static final String OLD_AURORA = "graphics/planets/clouds_aurorae.png", AURORA = FOLDER + "aurora.png";
     /** Loose banks of thick cloud, for hand-made gas giants. Several, or they would all look alike. */
     static final List<String> CLOUDS = List.of(FOLDER + "clouds1.png", FOLDER + "clouds2.png", FOLDER + "clouds3.png");
 

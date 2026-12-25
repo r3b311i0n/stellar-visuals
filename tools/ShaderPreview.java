@@ -1443,12 +1443,14 @@ public class ShaderPreview {
 
     /**
      * Magnetic fields: field:world:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
-     *   world = barad, rock (no air, never has storms), air (like Earth), us (Magnetic from Unknown Skies), star (a part of the ring around a star)
+     *   world = barad, balar (has an aurora in the game), mazalot (a colony), rock (no air, never has storms), air (like Earth), small (air, radius 60),
+     *           us (Magnetic from Unknown Skies), star (a part of the ring around a star)
      *   look  = vanilla (the game's own class draws it), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), storm or storm40-60-1 (direction, arc, strength), palette1 (other colours of
      *             the storm, 0 to 5), x1.5 (brighter than ours normally is), from20 (direction of the star), h0.3 (height of the light), seed0.3, nebula, black, alone
      *             (without the planet), pitch50 (its north pole leans towards us), turn200 (how far the planet has turned), ice (magnetic poles
-     *             of an ice giant, far from the axis), hidden (the game's strip as FieldRenderer hides it)
+     *             of an ice giant, far from the axis), hidden (the game's strip as FieldRenderer hides it), aurora or aurora1.5 (at the poles, only
+     *             with ours, and how strong), ambient (light from everywhere, as in nebulas)
      * Runs the classes in the jar, so build first.
      */
     static class Fields {
@@ -1467,12 +1469,18 @@ public class ShaderPreview {
                 "55-60-140 65-85-155 175-105-165 90-130-180 105-150-190 120-175-205 135-200-220",
                 "25-250-100-150"};
 
-        static World world(String name) {
+        static World world(String name) throws Exception {
             Color violet = new Color(50, 25, 100, 70);
             Path planets = core.resolve("graphics/planets"), own = mod.resolve("graphics/svfx/planets");
             return switch (name) {
                 case "barad" -> new World(own.resolve("svfx_giant_amber.jpg"), own.resolve("svfx_giant_clouds2.png"), new Color(220, 174, 96, 200),
                         new Color(140, 100, 45, 140), 0.18f, 62, -10, -15, 300, 350, 600, new Color(50, 20, 100, 40), 0);
+                case "balar" -> new World(own.resolve("svfx_giant_balar.jpg"), own.resolve("svfx_giant_haze.png"), Giants.average(own.resolve("svfx_giant_balar.jpg"), 1.12f, 255),
+                        Giants.average(own.resolve("svfx_giant_balar.jpg"), 0.62f, 140), 0.2f, 62, 65, -25, 340, 390, 590, new Color(50, 20, 100, 50), 3);
+                case "mazalot" -> new World(planets.resolve("terran_eccentric.jpg"), planets.resolve("clouds_banded01.png"), new Color(190, 180, 170, 240),
+                        new Color(140, 150, 165, 140), 0.1f, 40, 30, 10, 165, 215, 415, new Color(50, 20, 100, 50), 3);
+                case "small" -> new World(planets.resolve("marslike.jpg"), planets.resolve("clouds_banded01.png"), new Color(220, 160, 100, 220),
+                        new Color(165, 140, 115, 140), 0.1f, 20, 20, 20, 60, 60, 310, violet, 0);
                 case "rock" -> new World(planets.resolve("barren00.jpg"), null, null, null, 0, 0, -27, 2, 60, 60, 310, violet, 0);
                 case "air" -> new World(planets.resolve("terran.jpg"), planets.resolve("clouds_banded01.png"), new Color(235, 240, 250, 225),
                         new Color(60, 160, 215, 160), 0.25f, 40, 20, 30, 110, 110, 360, violet, 1);
@@ -1483,17 +1491,44 @@ public class ShaderPreview {
             };
         }
 
-        static int program = 0;
+        static int program = 0, city = 0;
+        static stellarvisuals.PolarLight polar;
+
+        /** Lights that a world has at night: the game's picture, or city lights of ours. */
+        static void night(String name, boolean ours, boolean aurora, java.util.function.BiConsumer<Integer, Color> draw) throws Exception {
+            if (name.equals("balar") && !aurora) {
+                Path picture = core.resolve("graphics/planets/clouds_aurorae.png");
+                Giants.smooth(picture);
+                draw.accept(Giants.textures.get(picture), new Color(0, 255, 205, 64));
+            } else if (name.equals("mazalot") && !ours) {
+                Path picture = core.resolve("graphics/planets/sindria_glow.png");
+                Giants.smooth(picture);
+                draw.accept(Giants.textures.get(picture), new Color(240, 175, 200, 255));
+            } else if (name.equals("mazalot")) {
+                Map<String, String> w = Cities.world(name);
+                var look = stellarvisuals.CityLooks.of(name, w.get("type"), java.util.Set.of(w.get("conditions").split(" "))::contains);
+                if (city == 0) {
+                    Path surface = core.resolve(w.get("surface"));
+                    Giants.smooth(surface);
+                    var plan = new stellarvisuals.CityPlan(stellarvisuals.CityLooks.seed(name), look, stellarvisuals.CityLights.Surface.read(Giants.textures.get(surface)));
+                    city = GL11.glGenTextures();
+                    new stellarvisuals.CityLights(plan, look, new stellarvisuals.CityLights.State(Float.parseFloat(w.get("size")), 1, 0), 165, 2048).upload(city);
+                }
+                draw.accept(city, stellarvisuals.CityLooks.light(look, new Color(255, 223, 183)));
+            }
+        }
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             World w = world(name);
+            float aurora = 0;
             float zoom = 1f, from = 150, height = 0.6f, seed = 0.37f, bright = 1f;
             int palette = w.palette;
             float[] storm = null;
             float pitch = w.pitch, turned = 90;
-            boolean ice = false;
+            boolean ice = name.equals("balar");
             for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.startsWith("aurora")) aurora = option.length() == 6 ? 1 : Float.parseFloat(option.substring(6));
+                else if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 else if (option.equals("storm")) storm = new float[] {name.equals("star") ? 0 : 35, name.equals("star") ? 30 : 60, 1};
                 else if (option.startsWith("storm")) {
                     String[] s = option.substring(5).split("-");
@@ -1506,7 +1541,7 @@ public class ShaderPreview {
                 else if (option.equals("ice")) ice = true;
                 else if (option.startsWith("seed")) seed = Float.parseFloat(option.substring(4));
                 else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
-                else if (!List.of("nebula", "black", "alone", "hidden").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+                else if (!List.of("nebula", "black", "alone", "hidden", "ambient").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
             float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
             Rocks.view(zoom);
@@ -1522,7 +1557,7 @@ public class ShaderPreview {
                 GL11.glTranslatef(-0.5f * (w.inner + w.outer), 0, 0);
             }
             if (w.surface != null && !options.contains("alone")) {
-                globe(w, pitch, turned, from, height, half);
+                globe(name, w, pitch, turned, from, height, half, !look.equals("vanilla"), aurora > 0);
             }
             List<Color> colors = java.util.Arrays.stream(PALETTES[palette].split(" ")).map(Giants::color).toList();
             var flare = storm == null ? null : new stellarvisuals.FieldRing.Storm(storm[0], storm[1], storm[2], colors);
@@ -1536,8 +1571,25 @@ public class ShaderPreview {
                         Files.readString(shaders.resolve("svfx_common.frag")) + "\n" + Files.readString(shaders.resolve("svfx_field.frag")), "svfx_field");
             }
             var ring = new stellarvisuals.FieldRing(program);
-            float[] pole = name.equals("star") ? null : stellarvisuals.FieldRing.pole(w.tilt, pitch, turned, seed, ice);
+            float[] pole = name.equals("star") ? null : stellarvisuals.FieldRing.axes(w.tilt, pitch, turned, seed, ice);
             String before = Storms.state();
+            if (aurora > 0 && pole != null) {
+                if (polar == null) {
+                    Path shaders = mod.resolve("data/shaders");
+                    polar = new stellarvisuals.PolarLight(program(Files.readString(shaders.resolve("svfx_polar.vert")), Files.readString(shaders.resolve("svfx_polar.frag")), "svfx_polar"));
+                }
+                double at = Math.toRadians(from), up = 0.75 * (1.5 * height - 0.5), length = Math.sqrt(1 + up * up);
+                float[] sun = options.contains("ambient") ? null : new float[] {(float) (Math.cos(at) / length), (float) (Math.sin(at) / length), (float) (up / length)};
+                var shades = name.equals("balar") ? stellarvisuals.PolarLight.Colors.of(new Color(0, 255, 205)) : stellarvisuals.PolarLight.Colors.of(colors);
+                polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, aurora);
+                if (Integer.getInteger("measure", 0) > 0) {
+                    GL11.glFinish();
+                    long begin = System.nanoTime();
+                    for (int i = 0; i < 300; i++) polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, 0.0001f);
+                    GL11.glFinish();
+                    System.out.printf("aurora of %s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 300e6);
+                }
+            }
             ring.draw(0, 0, w.inner, w.outer, w.base, flare, pole, seed, time, 1f / zoom, bright);
             if (Integer.getInteger("measure", 0) > 0) {
                 GL11.glFinish();
@@ -1550,7 +1602,7 @@ public class ShaderPreview {
         }
 
         /** The planet as the game draws it, see Giants.draw. */
-        static void globe(World w, float pitch, float turned, float from, float height, float half) throws Exception {
+        static void globe(String name, World w, float pitch, float turned, float from, float height, float half, boolean ours, boolean aurora) throws Exception {
             float r = w.radius, deep = 2 * r + 10, far = 3000;
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glLoadIdentity();
@@ -1570,6 +1622,18 @@ public class ShaderPreview {
             Giants.smooth(w.surface);
             Giants.material(Color.WHITE, 1f);
             Giants.sphere(r, w.tilt, pitch, turned);
+            night(name, ours, aurora, (picture, glow) -> { // as in Cities.draw
+                float[] c = glow.getRGBColorComponents(null);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, picture);
+                GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(-x, -y, -0.75f * z, 1));
+                GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, Giants.floats(0, 0, 0, glow.getAlpha() / 255f));
+                GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, Giants.floats(c[0], c[1], c[2], glow.getAlpha() / 255f));
+                Giants.sphere(r + 0.5f, w.tilt, pitch, turned);
+                Giants.sphere(r + 0.5f, w.tilt, pitch, turned);
+                GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            });
             if (w.clouds != null) {
                 Giants.smooth(w.clouds);
                 Giants.material(w.cloud, w.cloud.getAlpha() / 255f);

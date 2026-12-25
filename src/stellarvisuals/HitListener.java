@@ -181,6 +181,9 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     private void show(ShipAPI ship, Shot shot, ApplyDamageResultAPI result) {
         boolean onlyShield = result.getDamageToShields() > 0f, hull = result.getDamageToHull() > 0f;
+        if (!onlyShield && !isMetal(ship)) {
+            return;
+        }
         if (shot.beam != null) {
             beams.touch(shot.beam, ship, onlyShield, hull, shot.damage);
             return;
@@ -201,6 +204,11 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         Color colour = shot.colour;
         fx.hit(spot(ship, shot.point.x, shot.point.y, shot.flight), shot.kind, hull, shot.damage, shot.brightness,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+    }
+
+    /** Dwellers have no hull that could glow or burn. The game leaves out its own debris and explosions for such ships. */
+    private static boolean isMetal(ShipAPI ship) {
+        return ship.isSpawnDebris() && !ship.isNoDamagedExplosions();
     }
 
     /** @param beam null for a shot */

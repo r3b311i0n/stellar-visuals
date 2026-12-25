@@ -321,9 +321,15 @@ RECIPES = {
                        calm=0.12, sharp=0.35, dust=0.8, wide=2.0, keep=0.60, wisps=0.10),
 }
 # The game's blue and amber clouds have less contrast than the violet ones
-CALMER = {"nebula_blue": 0.75, "nebula_amber": 0.7}
-# Which throw of the dice each cloud uses. Chosen by eye: no figure or mark that would be recognised again.
-AGAIN = {"nebula": (0, 0, 5, 3, 4, 3, 1, 2, 1, 5, 1, 0, 2, 0, 2, 3), "hyperspace": (0, 1, 3, 1, 1, 4, 2, 4, 1, 2, 2, 4, 3, 1, 3, 0)}
+CALMER = {"nebula_blue": 0.9, "nebula_amber": 0.9}
+# Which throw of the dice each cloud uses. Chosen by eye, on the map at zoom 0.4 and in battle at 0.5: no figure or mark that would
+# be recognised again. The colours need their own, because the same folds look different where a cloud is thinner.
+AGAIN = {
+    "nebula": (0, 0, 5, 3, 4, 3, 1, 2, 1, 5, 1, 0, 7, 0, 2, 3),
+    "nebula_blue": (0, 0, 8, 3, 4, 3, 1, 2, 1, 5, 3, 0, 4, 0, 0, 3),
+    "nebula_amber": (0, 0, 8, 3, 4, 3, 1, 2, 1, 5, 3, 0, 4, 0, 0, 3),
+    "hyperspace": (0, 1, 3, 1, 1, 4, 2, 4, 1, 2, 2, 4, 3, 1, 3, 0),
+}
 
 
 def even(f, inside, n, keep):
@@ -333,12 +339,22 @@ def even(f, inside, n, keep):
     return (f - middle) / np.sqrt(((f - middle) ** 2 * inside).sum() / inside.sum())
 
 
-def specks(rgb0):
-    """Splits off the bright grains in the game's clouds. They are single pixels, which the game stretches into a soft glimmer."""
+def specks(rgb0, wide=0):
+    """Splits off the bright grains in the game's clouds. They are single pixels, which the game stretches into a soft glimmer.
+
+    wide: how far the colours of the cloud get blurred later. The soft light around the brightest grains is split off too then,
+    or it would be lost.
+    """
     white = np.ones(rgb0.shape[:2], np.float32)
     calm = np.stack([blur(rgb0[..., c], 2.5) / blur(white, 2.5) for c in range(3)], -1)
     base = np.minimum(rgb0, calm + 0.01)
-    return rgb0 - base, base
+    grains = rgb0 - base
+    if wide:
+        far = np.stack([blur(rgb0[..., c], wide) / blur(white, wide) for c in range(3)], -1)
+        near = np.clip(blur((grains @ LUMA > 0.06).astype(np.float32), 3) * 25, 0, 1)[..., None]
+        halo = np.maximum(base - far, 0) * near
+        grains, base = (1 - 0.15 * near) * grains + 0.65 * halo, base - halo  # 0.65: only single pixels need the factor in cloud()
+    return grains, base
 
 
 def cloud(job):
@@ -346,7 +362,7 @@ def cloud(job):
     n = SHEETS[name][1]
     kind = "hyperspace" if name == "hyperspace" else "nebula"  # the three colours share their folds
     r = RECIPES[kind]
-    fields = Fields(n, (2000 if kind == "hyperspace" else 1000) + i + 100 * AGAIN[kind][i])
+    fields = Fields(n, (2000 if kind == "hyperspace" else 1000) + i + 100 * AGAIN[name][i])
     gy, gx = np.mgrid[0:n, 0:n].astype(np.float32)
     x, y = stir(fields, gx, gy, r["eddies"])
 
@@ -354,12 +370,14 @@ def cloud(job):
         return gx + share * (x - gx), gy + share * (y - gy)
 
     # ---- the game's cloud, read through the stirring
-    glimmer, rgb0 = specks(rgb0) if name in ("hyperspace", "nebula_amber") else (np.zeros_like(rgb0), rgb0)
+    spread = 2.0 if kind == "nebula" else 6.0  # the colours of hyperspace hold small lens rings that must go
+    glimmer = np.zeros_like(rgb0)
+    if name in ("hyperspace", "nebula_amber"):
+        glimmer, rgb0 = specks(rgb0, spread if kind == "hyperspace" else 0)
     # not stirred, that would draw scratches. Enlarging flattens single pixels, the factor gives them their brightness back
     glimmer = look_up(glimmer, gx, gy, False) / (1 - 64 / n) ** 1.5
     cracked = kind == "nebula" and i in CRACKED
     body0 = fill_cracks(alpha0) if cracked else alpha0
-    spread = 2.0 if kind == "nebula" else 6.0  # the colours of hyperspace hold small lens rings that must go
     weight = blur(alpha0 ** 1.5, spread) + 1e-4
     tint = np.stack([blur(rgb0[..., c] * alpha0 ** 1.5, spread) / weight for c in range(3)], -1)
     tint = np.clip(look_up(tint, x, y, False), 0, 1)
@@ -387,13 +405,15 @@ def cloud(job):
     light = light - r["dust"] * lane
 
     # ---- opacity follows softly, edges fray into wisps
-    edge = np.clip(4 * body * (1 - body), 0, 1)
+    # Blue and amber clouds are thin everywhere. Taken as they are, all of them would count as edge and be covered in threads
+    whole = np.clip(body * 0.85 / np.percentile(body0, 97), 0, 1) if name in CALMER else body
+    edge = np.clip(4 * whole * (1 - whole), 0, 1)
     p, q = look_up(fields.make(n / 9, 2), *along(1.1))
     torn = look_up(fields.make(n / 24)[0], *along(1.1))
     wisp = np.exp(-((p + 0.35 * torn) / 0.6) ** 2) + 0.5 * np.tanh(0.8 * torn + 0.5 * q) - 0.5
     more = edge * (0.10 * light + 0.35 * (total - 0.8) + r["wisps"] * wisp)
     a = np.where(more > 0, body + more, body * np.exp(np.minimum(more, 0) / (body + 0.02)))  # gas gets thin, but never ends in a hard line
-    light = light + 1.75 * r["wisps"] * wisp * edge * (1 - body)
+    light = light + 1.75 * r["wisps"] * wisp * edge * (1 - whole)
     if cracked:
         gap0 = np.clip(body0 - alpha0, 0, 1)
         wx, wy = fields.make(n / 5, 2, 1)

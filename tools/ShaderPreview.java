@@ -116,7 +116,7 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
@@ -124,6 +124,7 @@ public class ShaderPreview {
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
+                    case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
                     case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
                 }
@@ -1298,6 +1299,8 @@ public class ShaderPreview {
      * beamhit:surface:weapon:seconds:look[:option...] is the same for beams, which burn since that many seconds. Another option for
      * them is sweep: the beam moves along the hull.
      * muzzle:weapon:seconds:look[:option...] is a gun that fires to the right.
+     * hitload:seconds:look[:option...] is a battle of 32 ships that all fire. With flood, each has four times as many guns, to fill
+     * the pools. Prints how many quads are drawn.
      * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
      */
     static class Weapons {
@@ -1368,7 +1371,7 @@ public class ShaderPreview {
         }
 
         static void muzzle(String weapon, float time, String look, List<String> options) throws Exception {
-            String json = json("data/weapons/" + weapon + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+            String json = json("data/weapons/" + weapon + ".wpn");
             float zoom = 2f;
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -1384,35 +1387,145 @@ public class ShaderPreview {
                     Rocks.picture(sprite, 0f, 0f, picture.getWidth(), picture.getHeight(), -90f, Color.WHITE, 1f, false);
                 }
             }
-            String flash = json.contains("\"muzzleFlashSpec\"") ? json.substring(json.indexOf("\"muzzleFlashSpec\"")) : "";
-            float length = -signed(flash, "length") > 0f ? -signed(flash, "length") : signed(flash, "length");
-            float least = signed(flash, "particleSizeMin"), range = signed(flash, "particleSizeRange");
-            Color colour = Blasts.colour(flash, "particleColor", Color.WHITE);
-            var opaque = java.util.regex.Pattern.compile("\"particleColor\":\\s*\\[\\d+,\\d+,\\d+,(\\d+)").matcher(flash);
-            float alpha = opaque.find() ? Integer.parseInt(opaque.group(1)) / 255f : 1f;
+            Muzzle gun = Muzzle.of(weapon);
             Random random = new Random(weapon.hashCode());
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
             fx.zoom(1f / zoom);
-            float damage = Float.parseFloat(cell(id, "damage/shot")), pause = Float.parseFloat("0" + cell(id, "burst delay"));
-            if (pause == 0f || Float.parseFloat("0" + cell(id, "burst size")) <= 2f) {
-                pause = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
-            }
-            fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, 0f), length + least + 0.5f * range, damage, Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"),
-                    pause < 0.15f && damage <= 100f, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+            gun.fire(fx, x, y, 0f);
             move(fx, time);
             if (!look.equals("vanilla")) {
                 smoke(fx);
             }
-            // Round dots that move as far as they started from the muzzle, see ship.oOOO.o0OO
-            for (int i = 0; !look.equals("only") && i < signed(flash, "particleCount") && time < signed(flash, "particleDuration"); i++) {
-                double direction = Math.toRadians(signed(flash, "spread") * (random.nextFloat() - 0.5f));
-                float distance = signed(flash, "length") * random.nextFloat() * (1f + time), size = least + range * random.nextFloat();
-                Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), x + distance * (float) Math.cos(direction), y + distance * (float) Math.sin(direction),
-                        size, size, 0f, colour, alpha * (1f - time / signed(flash, "particleDuration")), true);
+            if (!look.equals("only")) {
+                gun.dots(x, y, 0f, time, random);
             }
             if (!look.equals("vanilla")) {
                 light(fx);
             }
+        }
+
+        /** What the game shows at a muzzle, and what ours gets to know. */
+        record Muzzle(String flash, Color colour, float reach, float damage, boolean ballistic, float pause) {
+            static Muzzle of(String weapon) throws Exception {
+                String json = json("data/weapons/" + weapon + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+                String flash = json.contains("\"muzzleFlashSpec\"") ? json.substring(json.indexOf("\"muzzleFlashSpec\"")) : "";
+                float pause = Float.parseFloat("0" + cell(id, "burst delay"));
+                if (pause == 0f || Float.parseFloat("0" + cell(id, "burst size")) <= 2f) {
+                    pause = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
+                }
+                return new Muzzle(flash, Blasts.colour(flash, "particleColor", Color.WHITE),
+                        Math.abs(signed(flash, "length")) + signed(flash, "particleSizeMin") + 0.5f * signed(flash, "particleSizeRange"),
+                        Float.parseFloat(cell(id, "damage/shot")), Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"), pause);
+            }
+
+            void fire(stellarvisuals.WeaponFx fx, float x, float y, float direction) {
+                fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, direction), reach, damage, ballistic, pause < 0.15f && damage <= 100f,
+                        colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+            }
+
+            /** Round dots that move as far as they started from the muzzle, see ship.oOOO.o0OO. */
+            void dots(float x, float y, float towards, float time, Random random) throws Exception {
+                var opaque = java.util.regex.Pattern.compile("\"particleColor\":\\s*\\[\\d+,\\d+,\\d+,(\\d+)").matcher(flash);
+                float alpha = opaque.find() ? Integer.parseInt(opaque.group(1)) / 255f : 1f;
+                for (int i = 0; i < signed(flash, "particleCount") && time < signed(flash, "particleDuration"); i++) {
+                    double direction = towards + Math.toRadians(signed(flash, "spread") * (random.nextFloat() - 0.5f));
+                    float distance = signed(flash, "length") * random.nextFloat() * (1f + time);
+                    float size = signed(flash, "particleSizeMin") + signed(flash, "particleSizeRange") * random.nextFloat();
+                    Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), x + distance * (float) Math.cos(direction), y + distance * (float) Math.sin(direction),
+                            size, size, 0f, colour, alpha * (1f - time / signed(flash, "particleDuration")), true);
+                }
+            }
+        }
+
+        interface Drawing {
+            void draw() throws Exception;
+        }
+
+        static void battle(float time, String look, List<String> options) throws Exception {
+            float zoom = 0.33f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            Booms.backdrop(zoom, options.contains("bright"));
+            Random random = new Random(3);
+            var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
+            fx.zoom(1f / zoom);
+            String[] names = {"arbalest", "heavymauler", "heavyblaster", "vulcan", "hellbore", "lightac", "gauss", "pulselaser"};
+            Muzzle[] muzzles = new Muzzle[names.length];
+            Gun[] guns = new Gun[names.length];
+            for (int i = 0; i < names.length; i++) {
+                muzzles[i] = Muzzle.of(names[i]);
+                guns[i] = gun(names[i]);
+            }
+            int ships = 32, each = options.contains("flood") ? 12 : 3; // four rows of eight, the upper two face down
+            float[] wait = new float[ships * each];
+            for (int i = 0; i < wait.length; i++) {
+                wait[i] = random.nextFloat() * Math.max(0.1f, muzzles[i % names.length].pause);
+            }
+            List<Drawing> vanilla = new ArrayList<>();
+            for (float t = 0f; t < time; t += 1 / 60f) {
+                fx.advance(1 / 60f);
+                float ago = time - t;
+                for (int i = 0; i < wait.length; i++) {
+                    if ((wait[i] -= 1 / 60f) > 0f) {
+                        continue;
+                    }
+                    Muzzle muzzle = muzzles[i % names.length];
+                    Gun gun = guns[i % names.length];
+                    wait[i] += Math.max(1 / 60f, muzzle.pause);
+                    int from = i / each, to = (from + 16) % 32, up = from < 16 ? 1 : -1;
+                    float x = shipX(from) + 40f * (i % 3 - 1), y = shipY(from) + up * 60f, direction = up * (float) Math.PI / 2f;
+                    muzzle.fire(fx, x, y, direction);
+                    long seed = random.nextLong();
+                    float side = 80f * random.nextFloat() - 40f, hitX = shipX(to) + side, front = -direction;
+                    float r = gun.colour.getRed() / 255f, g = gun.colour.getGreen() / 255f, b = gun.colour.getBlue() / 255f;
+                    float hitY = shipY(to) - up * (to % 3 == 0 ? SHIELD_Y + (float) Math.sqrt(SHIELD * SHIELD - side * side) : 85f);
+                    if (to % 3 == 0) {
+                        fx.shield(to, SHIELD, (float) Math.atan2(hitY - shipY(to) + up * SHIELD_Y, side), gun.damage, 1f, 125 / 255f, 125 / 255f, 1f);
+                    } else {
+                        fx.hit(new stellarvisuals.WeaponFx.Spot(hitX, hitY, 0f, 0f, front), gun.kind(), to % 3 == 1, gun.damage, 1f, r, g, b);
+                    }
+                    if (ago < 2f) {
+                        vanilla.add(() -> {
+                            muzzle.dots(x, y, direction, ago, new Random(seed));
+                            float size = glowSize(1.25f * gun.glow, gun, 0f, gun.damage);
+                            if (3f * size > 100f * (ago - 0.5f)) {
+                                glow(gun, hitX, hitY, size, ago);
+                            }
+                        });
+                    }
+                }
+            }
+            for (int i = 0; i < ships; i++) {
+                GL11.glPushMatrix();
+                GL11.glTranslatef(shipX(i), shipY(i), 0f);
+                GL11.glRotatef(i < 16 ? 0f : 180f, 0f, 0f, 1f);
+                ship();
+                if (i % 3 == 0) {
+                    shieldBubble(new Color(125, 125, 255), 0f, (float) Math.PI, 0f, 0f, 1f);
+                }
+                GL11.glPopMatrix();
+                for (int n = 0; i % 3 == 0 && n < fx.shields.capacity; n++) {
+                    if (Integer.valueOf(i).equals(fx.shields.owner(n))) {
+                        fx.shields.place(n, shipX(i), shipY(i) + (i < 16 ? SHIELD_Y : -SHIELD_Y), SHIELD, 0f, (float) Math.PI);
+                    }
+                }
+            }
+            int smoke = look.equals("vanilla") ? 0 : smoke(fx);
+            for (Drawing drawing : look.equals("only") ? List.<Drawing>of() : vanilla) {
+                drawing.draw();
+            }
+            if (!look.equals("vanilla")) {
+                System.out.printf("%.2f s: %d smoke, %d light. Most in use: %s%n", time, smoke, light(fx), fx);
+            }
+        }
+
+        static float shipX(int i) {
+            return (i % 8 - 3.5f) * 390f + (i / 8 % 2 == 0 ? 0f : 60f);
+        }
+
+        static float shipY(int i) {
+            return new float[]{-1050f, -500f, 500f, 1050f}[i / 8];
         }
 
         /** Like Blasts.number, but the flash of the plasma cannon is -34 units long. */
@@ -1575,16 +1688,17 @@ public class ShaderPreview {
             }
         }
 
-        static void smoke(stellarvisuals.WeaponFx fx) throws Exception {
+        static int smoke(stellarvisuals.WeaponFx fx) throws Exception {
             int smoke = Booms.sheet("smoke");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
             batch.drawSmoke(fx.smoke, smoke);
             batch.end();
+            return batch.drawn();
         }
 
         /** In the same order as WeaponEffects. */
-        static void light(stellarvisuals.WeaponFx fx) throws Exception {
+        static int light(stellarvisuals.WeaponFx fx) throws Exception {
             int light = Booms.sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
@@ -1592,6 +1706,7 @@ public class ShaderPreview {
             batch.drawLight(fx.flashes, light);
             batch.drawLight(fx.sparks, light);
             batch.end();
+            return batch.drawn();
         }
 
         /** The two particles every shot leaves where it hits. */

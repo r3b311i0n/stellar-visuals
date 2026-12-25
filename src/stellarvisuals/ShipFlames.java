@@ -24,6 +24,7 @@ import com.fs.starfarer.api.combat.ShipSystemAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.combat.listeners.ShipRenderListener;
 import com.fs.starfarer.api.util.ColorShifterAPI;
+import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -42,15 +43,21 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private static final CombatEngineLayers BEFORE = CombatEngineLayers.BELOW_SHIPS_LAYER;
     private static final CombatEngineLayers AFTER = CombatEngineLayers.BELOW_INDICATORS_LAYER;
 
-    /** Engine styles we can draw. Omega, Threat, Dweller and modded ones look different on purpose. */
+    /** The normal engine styles of the game. All others come from mods, except these that look different on purpose. */
     private static final Set<String> STYLES = Set.of("LOW_TECH", "MIDLINE", "HIGH_TECH", "COBRA_BOMBER", "ONSLAUGHT_MKI");
+    private static final Set<String> ALIEN_STYLES = Set.of("OMEGA", "THREAT", "DWELLER", "ATTACK_SWARM");
+
+    /** How far all engines fan out unless a script changes it, in degrees. */
+    private static final float SPREAD = 90f;
 
     /** Scripts make the glow this small to hide an engine. */
     private static final float NO_GLOW = 0.05f;
+    /** Mods make it larger than this if it is the light that counts, not the flame. The game's largest is 3.5. */
+    private static final float LAMP = 5f;
 
     private final CombatEngineAPI engine;
     private final float strength;
-    private final boolean largeShips, fighters;
+    private final boolean largeShips, fighters, modded;
     private final Random random = new Random();
     private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
@@ -67,37 +74,61 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private static final class Engines {
         final ShipEngineAPI[] engines;
         final EngineSlotAPI[] slots;
-        final float[] seeds;
+        final float[] seeds, angles;
         final FlameShape.Kind kind;
         final FighterThrust thrust = new FighterThrust();
         /** null if the ship keeps the game's flames. */
-        final FlameState state;
+        FlameState state;
 
-        Engines(ShipAPI ship, boolean canDraw, Random random) {
+        Engines(ShipAPI ship, Random random) {
             kind = ship.isFighter() ? FlameShape.Kind.FIGHTER : FlameShape.Kind.SHIP;
             engines = ship.getEngineController().getShipEngines().toArray(new ShipEngineAPI[0]);
             slots = new EngineSlotAPI[engines.length];
             seeds = new float[engines.length];
+            angles = new float[engines.length];
             for (int i = 0; i < engines.length; i++) {
                 slots[i] = engines[i].getEngineSlot();
                 seeds[i] = random.nextFloat();
+                angles[i] = slots[i].getAngle();
             }
-            state = canDraw && canDraw(ship, engines) ? new FlameState(engines.length, random.nextFloat() * 100f) : null;
+        }
+
+        /**
+         * Whether a script swivels these engines. The game never does. Such scripts also set how long each flame is, and nothing
+         * tells us that.
+         */
+        boolean areScripted() {
+            for (int i = 0; i < slots.length; i++) {
+                if (slots[i].getAngle() != angles[i] || hasOwnSpread(slots[i])) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean hasOwnSpread(EngineSlotAPI each) {
+            try {
+                return each instanceof EngineSlot slot && slot.getMaxSpread() != SPREAD;
+            } catch (LinkageError e) {
+                return false; // the game's own class has changed. Hardly any script does this
+            }
         }
     }
 
-    ShipFlames(CombatEngineAPI engine, boolean largeShips, boolean fighters, float strength) {
+    /** @param modded for ships and fighters of other mods. The two before are only for the game's own */
+    ShipFlames(CombatEngineAPI engine, boolean largeShips, boolean fighters, boolean modded, float strength) {
         this.engine = engine;
         this.largeShips = largeShips;
         this.fighters = fighters;
+        this.modded = modded;
         this.strength = strength;
     }
 
     /** The game can only hide all flames of a ship together, so we have to know every one of its engines. */
-    private static boolean canDraw(ShipAPI ship, ShipEngineAPI[] engines) {
+    private boolean canDraw(ShipAPI ship, Engines all) {
         ShipHullSpecAPI hull = ship.getHullSpec();
         // Flames below the hull are drawn before the game calls us
-        if (engines.length == 0 || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
+        if (all.engines.length == 0 || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
             return false;
         }
         for (String tag : BlastWatch.ALIEN) {
@@ -105,12 +136,58 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 return false;
             }
         }
-        for (ShipEngineAPI engine : engines) {
-            if (engine.getStyleId() == null || !STYLES.contains(engine.getStyleId())) {
+        boolean ownStyles = false;
+        for (ShipEngineAPI engine : all.engines) {
+            String style = engine.getStyleId();
+            if (style == null || ALIEN_STYLES.contains(style)) {
                 return false;
             }
+            ownStyles |= !STYLES.contains(style);
         }
-        return true;
+        boolean wanted = ownStyles || isFromMod(hull) ? modded : ship.isFighter() ? fighters : largeShips;
+        if (!wanted) {
+            return false;
+        }
+        try {
+            return !ownStyles || !hasOwnLook(all.slots) && !isLamp(all.slots);
+        } catch (LinkageError e) {
+            return false; // the game's own class has changed, so we can't tell
+        }
+    }
+
+    /** Damaged versions and skins may only know the ship they were made from. */
+    private static boolean isFromMod(ShipHullSpecAPI hull) {
+        return hull.getSourceMod() != null
+                || hull.getDParentHull() != null && hull.getDParentHull().getSourceMod() != null
+                || hull.getBaseHull() != null && hull.getBaseHull().getSourceMod() != null;
+    }
+
+    /**
+     * Whether an engine style changes more than the colour of the flame, such as its picture. The API doesn't show that.
+     *
+     * @throws LinkageError if the game's own class has changed
+     */
+    static boolean hasOwnLook(EngineSlotAPI[] slots) {
+        for (EngineSlotAPI each : slots) {
+            if (each instanceof EngineSlot slot && (isSet(slot.getGlowTexture()) || isSet(slot.getOutlineTexture())
+                    || slot.isOmegaMode() || !slot.isWithSpread())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLamp(EngineSlotAPI[] slots) {
+        for (EngineSlotAPI slot : slots) {
+            if (slot.getGlowSizeMult() > LAMP) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSet(String picture) {
+        return picture != null && !picture.isEmpty();
     }
 
     @Override
@@ -139,6 +216,10 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                     ShipAPI ship = entry.getKey();
                     if (ship.isHulk() || ship.wasRemoved()) {
                         it.remove();
+                    } else if (entry.getValue().state != null && entry.getValue().areScripted()) {
+                        entry.getValue().state = null;
+                        replaced--;
+                        left++;
                     } else if (entry.getValue().state != null) {
                         advance(ship, entry.getValue(), amount * ship.getMutableStats().getTimeMult().getModifiedValue());
                     }
@@ -156,9 +237,10 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private Engines engines(ShipAPI ship) {
         Engines engines = ships.get(ship);
         if (engines == null) {
-            engines = new Engines(ship, ship.isFighter() ? fighters : largeShips, random);
+            engines = new Engines(ship, random);
             ships.put(ship, engines);
-            if (engines.state != null) {
+            if (canDraw(ship, engines)) {
+                engines.state = new FlameState(engines.engines.length, random.nextFloat() * 100f);
                 replaced++;
             } else {
                 left++;

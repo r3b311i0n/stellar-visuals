@@ -908,7 +908,8 @@ public class ShaderPreview {
      *   hull = file name in data/hulls or data/weapons/proj     look = vanilla, ours
      *   options = bright (in front of a nebula), black, wide (the ship is small in the tile), close (only its engines), volley (five of them),
      *             a number (pixels per unit), a number with s (seconds, to see the flames move), a with a number (how visible the ship is:
-     *             a0.25 is a cloaked phase ship)
+     *             a0.25 is a cloaked phase ship), rgb and glow with up to four numbers (colours of a modded engine: rgb25-100-255-180,
+     *             glow60-125-255-200), size with a number (of the glow, 1 is normal)
      * engines:fighters and engines:missiles are sheets with several of them in two states, the game's on the left and ours on the right
      * of each pair.
      * The vanilla look follows G.Object(float) in the game exactly. Ours comes from the classes in the jar, so build first.
@@ -967,7 +968,12 @@ public class ShaderPreview {
             float zoom = small ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (body.height() + 130f));
             start = 3f;
             alpha = 1f;
+            Color flameColour = null, glowColour = null;
+            float glowSize = 1f;
             for (String option : options) {
+                if (option.startsWith("rgb")) flameColour = rgba(option.substring(3));
+                if (option.startsWith("size")) glowSize = Float.parseFloat(option.substring(4));
+                if (option.startsWith("glow")) glowColour = rgba(option.substring(4));
                 if (option.matches("a[0-9.]+")) alpha = Float.parseFloat(option.substring(1));
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 if (option.matches("[0-9.]+s")) start = Float.parseFloat(option.replace("s", ""));
@@ -981,6 +987,12 @@ public class ShaderPreview {
             if (options.contains("close")) {
                 up = body.height() / 2 + TILE / zoom * 0.25f;
             }
+            List<Slot> slots = new ArrayList<>();
+            for (Slot s : body.slots()) {
+                Color colour = flameColour != null ? flameColour : s.colour();
+                slots.add(new Slot(s.x(), s.y(), s.angle(), s.length(), s.width(), s.hidden(), colour,
+                        glowColour != null ? glowColour : flameColour != null ? flameColour : s.glow(), s.glowSize() * glowSize));
+            }
             // Heads up. The game draws missiles before their flames, but ours have to come first
             boolean flamesFirst = body.kind() == stellarvisuals.FlameShape.Kind.MISSILE && look.equals("ours");
             float x = body.centreX() - body.width() / 2, y = up + body.centreY() - body.height() / 2;
@@ -988,7 +1000,7 @@ public class ShaderPreview {
             for (boolean flames : new boolean[]{flamesFirst, !flamesFirst}) {
                 for (float[] at : places) {
                     if (flames) {
-                        flames(body.slots(), x + at[0], y + at[1], 90, state, look, body.kind());
+                        flames(slots, x + at[0], y + at[1], 90, state, look, body.kind());
                     } else {
                         Rocks.picture(body.sprite(), at[0], up + at[1], body.width(), body.height(), 0, Color.WHITE, alpha, false);
                     }
@@ -1057,7 +1069,12 @@ public class ShaderPreview {
             if (state.to() == null) return c;
             float s = state.share();
             return new Color((int) (c.getRed() + (state.to().getRed() - c.getRed()) * s), (int) (c.getGreen() + (state.to().getGreen() - c.getGreen()) * s),
-                    (int) (c.getBlue() + (state.to().getBlue() - c.getBlue()) * s));
+                    (int) (c.getBlue() + (state.to().getBlue() - c.getBlue()) * s), (int) (c.getAlpha() + (255 - c.getAlpha()) * s));
+        }
+
+        static Color rgba(String list) {
+            String[] c = list.split("-");
+            return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), c.length > 3 ? Integer.parseInt(c[3]) : 255);
         }
 
         static void vanilla(Slot slot, stellarvisuals.FlameShape.Kind kind, float x, float y, float angle, float level, Case state,
@@ -1077,7 +1094,7 @@ public class ShaderPreview {
             float width = plain * (1f + state.moreWidth());
             float fanned = (1f - length / full) * spread, bend = -state.turning() * 0.15f;
             float begin = Math.min(plain / 2f, length / 4f);
-            float strength = Math.min(1f, level / 0.4f), visible = alpha * strength;
+            float strength = Math.min(1f, level / 0.4f), visible = alpha * strength * colour.getAlpha() / 255f;
 
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
             GL11.glPushMatrix();
@@ -1118,7 +1135,7 @@ public class ShaderPreview {
             }
             float ring = slot.glowSize() * (2f * size + Math.min(size, 15f) * flames.boost() * (1f + flash));
             Path blob = core.resolve("graphics/fx/hit_glow.png");
-            Rocks.picture(blob, 0, 0, ring, ring, 0, glow, light, true);
+            Rocks.picture(blob, 0, 0, ring, ring, 0, glow, light * glow.getAlpha() / 255f, true);
             Rocks.picture(blob, 0, 0, slot.glowSize() * 0.75f * size, slot.glowSize() * 0.75f * size, 0, Color.WHITE, light, true);
             GL11.glPopMatrix();
         }

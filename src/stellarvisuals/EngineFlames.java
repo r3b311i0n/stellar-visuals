@@ -22,9 +22,10 @@ public class EngineFlames extends BaseEveryFrameCombatPlugin {
         Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_engineStrength");
         float strength = setting == null ? 1f : setting.floatValue();
         try {
-            boolean largeShips = isOn("svfx_enginesShips"), fighters = isOn("svfx_enginesFighters");
-            if (largeShips || fighters) {
-                ShipFlames ships = new ShipFlames(engine, largeShips, fighters, strength);
+            boolean largeShips = isOn("svfx_enginesShips"), fighters = isOn("svfx_enginesFighters"),
+                    modded = isOn("svfx_enginesModded");
+            if (largeShips || fighters || modded) {
+                ShipFlames ships = new ShipFlames(engine, largeShips, fighters, modded, strength);
                 engine.addLayeredRenderingPlugin(ships);
                 engine.getListenerManager().addListener(ships);
             }

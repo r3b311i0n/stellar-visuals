@@ -19,6 +19,8 @@ public final class FlameBatch {
 
     /** How much more the flame fades than the ship. Its gas is far denser than it takes to be white, so it would stay white too long. */
     private static final float DENSE = 3.5f;
+    /** The same for transparent colours, which many mods have. Measured, so that they are as bright as in the game. */
+    private static final float DENSE_COLOUR = 1f;
 
     private float strength;
 
@@ -62,8 +64,8 @@ public final class FlameBatch {
         if (alpha <= 0f || shape.length <= 0f) {
             return;
         }
-        float visible = alpha * shape.strength * flame.getAlpha() / 255f;
-        visible /= 1f + DENSE * (1f - visible);
+        float own = flame.getAlpha() / 255f;
+        float visible = faded(alpha * shape.strength, DENSE) * faded(own, DENSE_COLOUR);
         float bend = (float) Math.tan(Math.toRadians(-BEND * Math.max(-FASTEST_TURN, Math.min(FASTEST_TURN, turning))));
         float radius = shape.glowRadius * (0.16f + 0.84f * alpha); // when a ship fades, the game also makes it smaller
         float left = -Math.max(radius, 0.8f * shape.width);
@@ -81,6 +83,10 @@ public final class FlameBatch {
         corner(shape, x, y, cos, sin, right, -side);
         corner(shape, x, y, cos, sin, right, side);
         corner(shape, x, y, cos, sin, left, side);
+    }
+
+    private static float faded(float visible, float dense) {
+        return visible / (1f + dense * (1f - visible));
     }
 
     private static void corner(FlameShape shape, float x, float y, float cos, float sin, float along, float across) {

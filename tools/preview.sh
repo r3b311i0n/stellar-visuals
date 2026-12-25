@@ -6,7 +6,7 @@
 # Torpedoes and mines: tools/preview.sh out.png blast:reaper_torp:strip:ours
 # Engine flames: tools/preview.sh out.png engines:eagle:strip:vanilla engines:eagle:strip:ours engines:wolf:full:ours:close:3
 # Trails of fleets: tools/preview.sh out.png trails:straight:vanilla trails:straight:ours trails:fleet:ours:nebula:2
-# Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright hit:shield:hellbore:0.1:ours:front
+# Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright hit:shield:hellbore:0.1:ours:front hit:armour:heavyblaster:strip:ours:moves
 # Beams: tools/preview.sh out.png beamhit:armour:taclaser:1:vanilla beamhit:armour:taclaser:1:ours:sweep beamhit:shield:hil:1:ours
 # Guns: tools/preview.sh out.png muzzle:hellbore:strip:vanilla muzzle:hellbore:strip:ours
 # A battle of 32 ships: tools/preview.sh out.png hitload:3:vanilla hitload:3:ours hitload:3:ours:flood

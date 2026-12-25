@@ -80,7 +80,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     /** The game is drawing its ships, and ours can be used. */
     private boolean open = false;
     private int replaced = 0, left = 0, late = 0;
-    private boolean broken = false, logged = false;
+    private boolean broken = false;
 
     /** The engines of one ship. */
     private static final class Engines {
@@ -282,10 +282,6 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
             }
-        }
-        if (!logged && engine.isCombatOver()) {
-            logged = true;
-            LOG.info(this);
         }
     }
 

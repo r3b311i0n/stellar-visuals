@@ -7,12 +7,9 @@ import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import org.apache.log4j.Logger;
 
 /** Moves and draws all explosions of a battle. */
 final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
-
-    private static final Logger LOG = Global.getLogger(ExplosionRenderer.class);
 
     /** Above ships, but below missiles and shots, so the fight can still be read. */
     private static final CombatEngineLayers SMOKE = CombatEngineLayers.BELOW_INDICATORS_LAYER;
@@ -27,7 +24,6 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final int smokeTexture = texture("smoke");
     private final int fireTexture = texture("fire");
     private final int lightTexture = texture("light");
-    private boolean logged = false;
 
     ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts) {
         this.engine = engine;
@@ -35,6 +31,8 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         this.blasts = blasts;
         this.deathWatch = deathWatch;
         this.blastWatch = new BlastWatch(engine, blasts);
+        BattleLog.add(engine, () -> deathWatch + ", most particles at once: " + ships);
+        BattleLog.add(engine, () -> blastWatch + ", most particles at once: " + blasts);
     }
 
     private static int texture(String name) {
@@ -57,11 +55,6 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         ships.advance(amount);
         blasts.advance(amount);
         deathWatch.advance(amount);
-        if (!logged && engine.isCombatOver()) {
-            logged = true;
-            LOG.info(deathWatch + ", most particles at once: " + ships);
-            LOG.info(blastWatch + ", most particles at once: " + blasts);
-        }
     }
 
     @Override

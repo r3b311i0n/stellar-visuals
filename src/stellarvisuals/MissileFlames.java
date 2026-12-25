@@ -51,7 +51,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
     private final int noise = FlameShader.noise();
     private int program = 0;
     private int replaced = 0, left = 0, most = 0, late = 0;
-    private boolean broken = false, logged = false;
+    private boolean broken = false;
 
     /** The engines of one missile. */
     private static final class Engines {
@@ -149,10 +149,6 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
             }
-        }
-        if (!logged && engine.isCombatOver()) {
-            logged = true;
-            LOG.info(this);
         }
     }
 

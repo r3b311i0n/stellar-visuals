@@ -28,9 +28,12 @@ public class EngineFlames extends BaseEveryFrameCombatPlugin {
                 ShipFlames ships = new ShipFlames(engine, largeShips, fighters, modded, strength);
                 engine.addLayeredRenderingPlugin(ships);
                 engine.getListenerManager().addListener(ships);
+                BattleLog.add(engine, ships::toString);
             }
             if (isOn("svfx_enginesMissiles")) {
-                engine.addLayeredRenderingPlugin(new MissileFlames(engine, strength));
+                MissileFlames missiles = new MissileFlames(engine, strength);
+                engine.addLayeredRenderingPlugin(missiles);
+                BattleLog.add(engine, missiles::toString);
             }
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Engines keep the game's own flames in this battle", e);

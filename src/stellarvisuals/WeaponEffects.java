@@ -7,12 +7,9 @@ import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import org.apache.log4j.Logger;
 
 /** Moves and draws the hits and muzzle flashes of a battle. */
 final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
-
-    private static final Logger LOG = Global.getLogger(WeaponEffects.class);
 
     private static final CombatEngineLayers SMOKE = CombatEngineLayers.ABOVE_SHIPS_LAYER;
     /** Beside the game's own hit glow, which it draws just before. */
@@ -25,13 +22,13 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     private final FxBatch batch = new FxBatch();
     private final int smokeTexture = texture("smoke");
     private final int lightTexture = texture("light");
-    private boolean logged = false;
 
     WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits, MuzzleWatch muzzles) {
         this.engine = engine;
         this.fx = fx;
         this.hits = hits;
         this.muzzles = muzzles;
+        BattleLog.add(engine, () -> hits + ", " + muzzles + ", most particles at once: " + fx);
     }
 
     private static int texture(String name) {
@@ -54,10 +51,6 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
         fx.zoom(engine.getViewport().getViewMult());
         fx.advance(amount);
         hits.advance(amount);
-        if (!logged && engine.isCombatOver()) {
-            logged = true;
-            LOG.info(hits + ", " + muzzles + ", most particles at once: " + fx);
-        }
     }
 
     @Override

@@ -259,12 +259,16 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         return spot(ship, new Vector2f(x, y), (float) Math.atan2(away.y, away.x));
     }
 
-    /** Any place on a ship, with the speed at which it moves there. A turning ship swings its bow around. */
+    /**
+     * Any place on a ship, with the speed at which it moves there. A turning ship swings its bow around. The game moves modules
+     * along with their ship, but says that they stand still.
+     */
     static WeaponFx.Spot spot(ShipAPI ship, Vector2f point, float direction) {
-        Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
-        float turning = (float) Math.toRadians(ship.getAngularVelocity());
-        return new WeaponFx.Spot(point.x, point.y, velocity.x - turning * (point.y - centre.y),
-                velocity.y + turning * (point.x - centre.x), direction, ship, centre.x, centre.y, (float) Math.toRadians(ship.getFacing()));
+        ShipAPI moving = ship.isStationModule() && ship.getParentStation() != null ? ship.getParentStation() : ship;
+        Vector2f centre = ship.getLocation(), axis = moving.getLocation(), velocity = moving.getVelocity();
+        float turning = (float) Math.toRadians(moving.getAngularVelocity());
+        return new WeaponFx.Spot(point.x, point.y, velocity.x - turning * (point.y - axis.y),
+                velocity.y + turning * (point.x - axis.x), direction, ship, centre.x, centre.y, (float) Math.toRadians(ship.getFacing()));
     }
 
     /**
@@ -411,10 +415,17 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             } else if (ship.isPiece()) { // since it broke, its centre is somewhere else
                 spots.release(i, ship.getVelocity().x, ship.getVelocity().y);
             } else {
-                spots.place(i, ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()),
-                        Math.min(1f, ship.getCombinedAlphaMult()));
+                spots.place(i, ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()), alpha(ship));
             }
         }
+    }
+
+    /**
+     * How visible a ship is, from 0 to 1. The game's own getCombinedAlphaMult() is that of its last drawing. For ships that jump
+     * this is the copy at the other end, for those outside the view an old one.
+     */
+    static float alpha(ShipAPI ship) {
+        return Math.min(1f, ship.getAlphaMult() * ship.getExtraAlphaMult() * ship.getExtraAlphaMult2());
     }
 
     /** Moves the glow on shields to where they are now, and looks where beams end. Call it after the beams were drawn. */

@@ -5,6 +5,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
+import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.JumpPointAPI;
@@ -67,6 +68,9 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     @Override
     public void advance(float amount) {
         time += amount;
+        if (Global.getCurrentState() == GameState.CAMPAIGN) {
+            BattleLog.writeRest(); // of a simulation, which ends without telling anybody
+        }
     }
 
     @Override

@@ -12,7 +12,7 @@ import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 
-/** Draws lightning in the storms of hyperspace. The storms and their flashes stay the game's, StormWatch only reads them. */
+/** Draws lightning in the storms of hyperspace, see StormBolts for the rules. The storms and their flashes stay the game's, StormWatch only reads them. */
 public class StormRenderer implements LunaCampaignRenderingPlugin {
 
     private static final Logger LOG = Global.getLogger(StormRenderer.class);

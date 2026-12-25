@@ -1087,6 +1087,7 @@ public class ShaderPreview {
             cj = at * 5;
             // Looks for a flash that has a bolt and several strokes
             for (long seed = 0, found = -1; found < wish; seed++) {
+                if (seed > 1000L * (wish + 1)) throw new IllegalArgumentException("No bolt at at" + at + ", probably no cloud there");
                 run(seed, 0.05f, scene, false);
                 if (bolts.isEmpty()) continue;
                 int strokes = run(seed, 0.9f, scene, false);

@@ -66,6 +66,7 @@ final class StormWatch implements StormBolts.Ground {
             }
         }
         bolts.finish();
+        ships.forgetWithoutLine(bolts);
     }
 
     private void fleet(CampaignFleetAPI fleet, float alpha) {

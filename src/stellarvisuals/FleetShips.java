@@ -2,10 +2,10 @@ package stellarvisuals;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.WeakHashMap;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
@@ -22,7 +22,7 @@ final class FleetShips {
 
     private static final Logger LOG = Global.getLogger(FleetShips.class);
 
-    private final Map<CampaignFleetAPI, FleetMemberViewAPI> struck = new WeakHashMap<>();
+    private final Map<CampaignFleetAPI, FleetMemberViewAPI> struck = new HashMap<>();
     private final Vector2f place = new Vector2f();
     private float radius;
     private boolean unknown = false;
@@ -68,6 +68,11 @@ final class FleetShips {
             LOG.warn("Lightning strikes the middle of a fleet, because the game's class for ships on the map has changed", e);
         }
         return false;
+    }
+
+    /** Call in every frame, or fleets that are gone would stay in memory. */
+    void forgetWithoutLine(StormBolts bolts) {
+        struck.keySet().removeIf(fleet -> bolts.startOf(fleet) == null);
     }
 
     void clear() {

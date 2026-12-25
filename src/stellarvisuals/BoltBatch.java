@@ -78,7 +78,7 @@ public final class BoltBatch {
     /** Above the fleets: light on the ships that are struck. */
     public void drawStruck(StormBolts bolts) {
         for (int i = 0; i < StormBolts.CAPACITY; i++) {
-            if (bolts.lit(i) && bolts.strike[i]) {
+            if (bolts.lit(i) && bolts.strike[i] && bolts.held(i)) {
                 float light = bolts.light[i] * bolts.strength[i] * bolts.visible[i] * alphaMult;
                 GL11.glBlendFunc(GL11.GL_DST_COLOR, GL11.GL_ONE);
                 spot(bolts.toX[i], bolts.toY[i], SHIP, 0.9f * light, 0.85f * light, light);
@@ -93,7 +93,7 @@ public final class BoltBatch {
         // Weaker close up. There it fills so much of the screen that its flicker could harm people who are sensitive to that
         float light = glow * Math.min(1f, 0.4f + 0.6f * unitsPerPixel) * bolts.light[i] * bolts.strength[i] * bolts.visible[i] * alphaMult;
         float dx = bolts.toX[i] - bolts.fromX[i], dy = bolts.toY[i] - bolts.fromY[i];
-        int last = shape.first[1] - 1, spots = Math.max(3, Math.round((float) Math.hypot(dx, dy) / 28f));
+        int last = shape.first[1] - 1, spots = Math.max(3, Math.round(bolts.length[i] / 28f)); // not the length now, or the light would jump
         for (int n = 0; n <= spots; n++) {
             // the average of a few points: the light follows the line only roughly
             int at = Math.round(last * n / (float) spots), from = Math.max(0, at - 4), to = Math.min(last, at + 4);
@@ -113,6 +113,8 @@ public final class BoltBatch {
         float alpha = bolts.strength[i] * bolts.visible[i] * alphaMult, scale = (float) Math.hypot(bolts.toX[i] - bolts.fromX[i], bolts.toY[i] - bolts.fromY[i]);
         // Steps of at least three pixels, or the edges of the line would fold over at its bends
         int every = Math.max(1, (int) Math.ceil(3f * unitsPerPixel / BoltShape.STEP));
+        // The halo is wide and needs larger steps, but not so large that it cuts corners
+        int haloEvery = Math.max(every, Math.round(2.4f * Math.max(HALO_HALF, HALO_LEAST * unitsPerPixel) / BoltShape.STEP));
         for (int line = 0; line < shape.lines; line++) {
             float light = line == 0 ? bolts.light[i] : bolts.branches[i];
             int points = shape.first[line + 1] - shape.first[line];
@@ -120,7 +122,7 @@ public final class BoltBatch {
                 continue;
             }
             float bright = alpha * shape.strength[line] * light;
-            collect(bolts, i, line, 4 * every, sinks);
+            collect(bolts, i, line, haloEvery, sinks);
             strip(Math.max(HALO_HALF * shape.width[line], HALO_LEAST * unitsPerPixel), HALO_AT, HALO_LIGHT, HALO[0], HALO[1], HALO[2], haloStrength * bright);
             collect(bolts, i, line, every, sinks);
             float half = CORE_HALF * shape.width[line], least = CORE_LEAST * unitsPerPixel;
@@ -143,6 +145,9 @@ public final class BoltBatch {
             float seen = sinks ? surface(x, y) : 1f;
             if (bolts.strike[i] && sinks) {
                 seen = mix(seen, 1f, Math.max(0f, Math.min(1f, (shape.x[k] - 0.45f) / 0.35f))); // it comes out of the cloud towards the ship
+            }
+            if (line == 0 && bolts.strike[i] && !bolts.held(i)) {
+                seen *= Math.min(1f, 0.15f + 6f * (last - k) / (last - first)); // the ship no longer covers its end
             }
             shine[size++] = shape.fade[k] * seen;
             if (k == last) {

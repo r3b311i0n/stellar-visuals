@@ -26,6 +26,8 @@ public final class StormBolts {
     private static final float RISE = 17.5f, FALL = 3.5f;
     /** Seconds until a line that lost its cloud or fleet is gone, and until the branches fade after the first stroke. */
     private static final float LET_GO = 0.1f, BRANCHES = 0.09f;
+    /** Units of cloud there have to be beyond the ends of a bolt. */
+    private static final float RIM = 40f;
 
     /** Strength of a strike that only pushes the fleet. One that does damage has 1. */
     public float push = 0.6f;
@@ -40,7 +42,7 @@ public final class StormBolts {
     private static final class Fleet {
         private Object stroke;
         private float timeout, since = PAUSE;
-        /** Whether damage was done that no line has shown yet. */
+        /** Whether the last stroke did damage and no line has shown it yet. */
         private boolean hurt;
         private int frame;
     }
@@ -54,7 +56,8 @@ public final class StormBolts {
     final BoltShape[] shape = new BoltShape[CAPACITY];
     final boolean[] strike = new boolean[CAPACITY];
     final float[] fromX = new float[CAPACITY], fromY = new float[CAPACITY], toX = new float[CAPACITY], toY = new float[CAPACITY];
-    private final float[] length = new float[CAPACITY];
+    /** From end to end, when it began. */
+    final float[] length = new float[CAPACITY];
     /** From 0 to 1: the main line, and the side branches, which hardly light up again after the first stroke. */
     final float[] light = new float[CAPACITY], branches = new float[CAPACITY];
     final float[] strength = new float[CAPACITY];
@@ -128,7 +131,10 @@ public final class StormBolts {
             float far = Math.max(120f, wish * (1f - 0.04f * attempt)), before = far > 200f ? 80f : far * (0.35f + 0.3f * random.nextFloat());
             float cos = (float) Math.cos(direction), sin = (float) Math.sin(direction);
             float ax = x - before * cos, ay = y - before * sin, bx = ax + far * cos, by = ay + far * sin;
-            if (ground.cloud(ax, ay) && ground.cloud(bx, by) && (far <= 200f || ground.storm(bx, by))) {
+            // A cloud doesn't fill its whole tile, so there has to be one a little beyond the ends too
+            boolean inside = ground.cloud(ax, ay) && ground.cloud(bx, by)
+                    && ground.cloud(ax - RIM * cos, ay - RIM * sin) && ground.cloud(bx + RIM * cos, by + RIM * sin);
+            if (inside && (far <= 200f || ground.storm(bx, by))) {
                 int slot = take(cell, random.nextLong(), false, ax, ay, bx, by);
                 light[slot] = brightness;
                 stroke[slot] = burst;
@@ -150,7 +156,7 @@ public final class StormBolts {
         if (known == null) {
             fleets.put(fleet, known = new Fleet()); // what it already has may be old, or from a saved game
         } else if (newest != null && newest != known.stroke) {
-            known.hurt |= timeout > known.timeout;
+            known.hurt = timeout > known.timeout; // never keep it for a later stroke, that is usually only a push
             known.stroke = newest;
             known.timeout = timeout;
             known.frame = now;
@@ -164,7 +170,11 @@ public final class StormBolts {
 
     /** Where a line to a ship begins: in the middle of the struck cloud, but neither too near to the ship nor too far away. */
     public static float[] startNear(float cloudX, float cloudY, float shipX, float shipY) {
-        float dx = cloudX - shipX, dy = cloudY - shipY, far = Math.max(1f, (float) Math.hypot(dx, dy));
+        float dx = cloudX - shipX, dy = cloudY - shipY;
+        if (Math.abs(dx) + Math.abs(dy) < 0.01f) {
+            dx = 1f; // right under the middle, so any direction will do
+        }
+        float far = (float) Math.hypot(dx, dy);
         float wish = Math.max(120f, Math.min(230f, far)) / far;
         return new float[] {shipX + wish * dx, shipY + wish * dy};
     }
@@ -176,7 +186,8 @@ public final class StormBolts {
     }
 
     /**
-     * The next stroke of the same flash lights up the same line again. So does one that does damage, or there would be damage without a line.
+     * The next stroke of the same flash lights up the same line again. So does one that does damage. If the fleet has just lost its line,
+     * even damage has none until the pause is over, but that is rare.
      *
      * @param flash the same for all strokes of a flash
      */
@@ -273,6 +284,11 @@ public final class StormBolts {
 
     boolean lit(int i) {
         return owner[i] != null && light[i] > 0f && visible[i] > 0f;
+    }
+
+    /** Whether it still belongs to a cloud or fleet. If not, it only fades. */
+    boolean held(int i) {
+        return owner[i] != GONE;
     }
 
     public boolean isEmpty() {

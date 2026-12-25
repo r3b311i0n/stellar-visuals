@@ -58,6 +58,16 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - `svfx_clouds` in `settings.json` keeps the game's blue and amber pictures loaded for missions of other mods that name them directly.
 - Compare with the game after every change, in all three colours, because blue and amber are thinner than violet and the same folds look different there: `clouds:amber:ours:1:ships`, `clouds:nebula:ours:battle:0.5:ships`, `clouds:hyper:ours:storm` (with `vanilla` for the game's version, all listed in `ShaderPreview.java`). `CLOUDS=folder` shows drafts.
 
+## Lightning in hyperspace storms
+`StormRenderer` draws it, `StormWatch` reads the game's storms once per frame, `StormBolts` holds the rules, `BoltShape` one bolt, `BoltBatch` the drawing. The last three are shared with the preview tool and must not import game classes.
+- Only read. Storm cells, their flicker, fleets and memory are saved and decide about strikes: never call `newBurst`, `setWait`, `setNumBursts`, `stop` or `advance` on a flicker, or `addScript`.
+- **Never show where an unseen fleet is.** A moving fleet makes its storm cell flash without a break. So a flash only gets a bolt if we saw its waiting time run out (`StormBolts.cell`), and lines to fleets need the sensor and contact faders in every frame.
+- A flash is recognised by `flicker.getAngle()`, a stroke by a new `HyperStormBoost` on the fleet, damage by a rising `$stormStrikeTimeout`. Old `HyperStormBoost` scripts are in saves, so the first look at a fleet only takes notes.
+- At most one new line per fleet and second. A fleet that has just lost its line may take damage without one, but a push must never look like damage.
+- The cloud on `TERRAIN_7` hides nine tenths of what is below it, so the line is drawn on 6B and again on 7A. The light in the cloud multiplies what is there (`GL_DST_COLOR, GL_ONE`) and is weaker close up: strong flashes have to stay below a quarter of any 341x256 pixels (WCAG 2.3.1), measure that after making anything brighter.
+- Ships on the map are drawn at 0.07 (capital) to 0.11 (frigate) of their size. `FleetShips` uses a game class outside the API for their place, check it after a game update.
+- Preview: `storm:cloud:strip:ours`, `storm:strike:0.06:ours:2`, `storm:push:...`, with `vanilla` for the game's flash alone.
+
 ## Combat effects
 - Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.
 - Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.

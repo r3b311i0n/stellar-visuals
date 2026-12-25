@@ -15,16 +15,14 @@ import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * Finds the shots that guns fired in this frame, and has WeaponFx show a flash at the muzzle. Only for guns with a flash of
- * their own, whose length and colour ours takes over. Missiles have the smoke of their launcher and an engine flame.
+ * Finds the shots that guns fired in this frame, and has WeaponFx show a flash at the muzzle. Only for guns whose data describes
+ * a flash, from which ours takes the length and the colour. The API doesn't tell whether the game shows that flash itself: a few
+ * modded guns have one and leave it unused, or draw it with a script. Missiles have the smoke of their launcher and an engine flame.
  */
 final class MuzzleWatch {
 
     private static final Logger LOG = Global.getLogger(MuzzleWatch.class);
 
-    /** Guns that fire weak shots faster than this many seconds apart get almost nothing. */
-    private static final float RAPID = 0.15f;
-    private static final float WEAK = 100f;
     /** Scripts sometimes create shots in the name of a weapon that is somewhere else. */
     private static final float NEAR = 200f;
 
@@ -80,11 +78,10 @@ final class MuzzleWatch {
         count++;
         float pause = spec.getBurstSize() > 2 && spec.getBurstDelay() > 0f ? spec.getBurstDelay()
                 : spec.getRefireDelay() + spec.getChargeTime();
-        float damage = projectile.getDamage().getBaseDamage();
         Color colour = flash.getParticleColor();
         fx.muzzle(HitListener.spot(ship, muzzle, (float) Math.toRadians(projectile.getFacing())),
                 Math.abs(flash.getLength()) + flash.getParticleSizeMin() + 0.5f * flash.getParticleSizeRange(), // plasma cannons: -34
-                damage, weapon.getType() == WeaponAPI.WeaponType.BALLISTIC, pause < RAPID && damage <= WEAK,
+                projectile.getDamage().getBaseDamage(), pause, weapon.getType() == WeaponAPI.WeaponType.BALLISTIC,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 

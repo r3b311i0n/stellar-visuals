@@ -12,6 +12,13 @@ public final class WeaponFx {
     /** Units on the screen, below which an effect does with fewer particles. */
     private static final float SMALL = 20f;
 
+    /** Guns that fire weak shots faster than this many seconds apart get almost nothing. */
+    private static final float RAPID = 0.15f;
+    private static final float WEAK = 100f;
+    /** Slower guns with a long flash let gas out to the sides. */
+    private static final float SLOW = 0.5f;
+    private static final float LONG = 45f;
+
     public final FxPool smoke = new FxPool(150), flashes = new FxPool(200), sparks = new FxPool(1200);
     /** Hot metal, and the dark spots under it. */
     public final HullSpots glow = new HullSpots(300), soot = new HullSpots(100);
@@ -150,10 +157,11 @@ public final class WeaponFx {
      * @param spot      the muzzle, with the direction of the shot
      * @param flash     how far the game's own flash reaches
      * @param damage    of one shot. Some guns of medium size have the longest flash of all
+     * @param pause     seconds until the next one. If a gun fires many weak shots per second, each has to be small
      * @param ballistic burns propellant, so there is smoke
-     * @param rapid     the gun fires many weak shots per second, so each has to be small
      */
-    public void muzzle(Spot spot, float flash, float damage, boolean ballistic, boolean rapid, float red, float green, float blue) {
+    public void muzzle(Spot spot, float flash, float damage, float pause, boolean ballistic, float red, float green, float blue) {
+        boolean rapid = pause < RAPID && damage <= WEAK;
         float length = Math.min(flash, 26f + 1.9f * (float) Math.sqrt(damage));
         float detail = Math.min(1f, length / (SMALL * unitsPerPixel));
         if (random.nextFloat() > detail) {
@@ -168,9 +176,9 @@ public final class WeaponFx {
             return;
         }
         if (ballistic) {
-            if (length > 45f) { // the brake of a heavy gun lets gas out to both sides, where the game's flash doesn't cover it
-                cone(spot, 1.0f, length * between(0.9f, 1.2f), 0.8f * seconds, 0.8f, red, green, blue);
-                cone(spot, -1.0f, length * between(0.9f, 1.2f), 0.8f * seconds, 0.8f, red, green, blue);
+            if (length > LONG && pause > SLOW) { // where the game's flash doesn't cover it. No two shots look the same
+                cone(spot, between(1.3f, 1.9f), length * between(0.4f, 0.9f), 0.8f * seconds, between(0.3f, 0.6f), red, green, blue);
+                cone(spot, -between(1.3f, 1.9f), length * between(0.4f, 0.9f), 0.8f * seconds, between(0.3f, 0.6f), red, green, blue);
             }
             streaks(spot, 0.4f, length * 1.6f, 0.5f, detail * length / 22f, 0.9f);
             smokeTrail(spot, length, detail * Math.min(3f, length / 28f));

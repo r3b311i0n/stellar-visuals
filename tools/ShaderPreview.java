@@ -1420,7 +1420,7 @@ public class ShaderPreview {
             }
 
             void fire(stellarvisuals.WeaponFx fx, float x, float y, float direction) {
-                fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, direction, "gun", 0f, 0f, 0f), reach, damage, ballistic, pause < 0.15f && damage <= 100f,
+                fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, direction, "gun", 0f, 0f, 0f), reach, damage, pause, ballistic,
                         colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
             }
 

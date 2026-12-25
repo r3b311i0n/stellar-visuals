@@ -6,7 +6,7 @@ A Starsector mod that improves visual effects: weapons, engines, stars, explosio
 - Cosmetic only. Never change damage, range, speed, AI, economy or any other gameplay value.
 - Nothing of ours goes into save files, so the mod can be removed mid-campaign. In campaign code use transient scripts/listeners (`addTransientScript`) and `LunaCampaignRenderer.addTransientRenderer`, never persistent ones.
 - If a saved value has to change for drawing, set it right before the layer that draws it and put it back right after, as `RingLight` does. Never leave it changed between frames.
-- Never change an individual planet or star through `PlanetAPI.getSpec()`: the save stores every value that differs from the type default, including texture paths. Override the type in `planets.json` or draw on top instead. To give individual stars different looks, choose from a hash of the entity ID at draw time (see `StarLooks.seed`), not during map generation.
+- Never change an individual planet or star through `PlanetAPI.getSpec()`: the save stores every value that differs from the type default, including texture paths. Override the type in `planets.json`, draw on top, or give only its drawing object a changed copy (see Gas and ice giants). To give individual stars different looks, choose from a hash of the entity ID at draw time (see `StarLooks.seed`), not during map generation.
 - Leave other mods' stars and planets alone: both types they add and vanilla types they restyle. `StarLooks` decides which stars we draw on. Exception: we may override anything from mods that only add or edit celestial bodies (Unknown Skies, Kaleidoscope), just never through `getSpec()`.
 - Never replace or resize the game's asteroid pictures (`graphics/asteroids/*`, keys `terrain/asteroid_N` and `terrain/ring_asteroid_N`): in combat, hitbox, hit points and mass come from their pixel size. `CombatAsteroids` swaps the picture on asteroids that already exist. Never add, move or remove campaign asteroids either: they decide how many appear in a battle.
 - Hidden caches pose as asteroids. Whatever changes the look of campaign asteroids has to change them too, and must never draw one the player hasn't detected (`CampaignAsteroidRenderer.hideDisguises`).
@@ -28,9 +28,9 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look.
 
-`tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
+`tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids, `tools/make_giants.py` the giants (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
 ## Test
 1. Enable Stellar Visuals in the launcher (needs LazyLib, MagicLib, GraphicsLib, LunaLib, Unknown Skies).
@@ -48,6 +48,16 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Every band keeps the brightness, opacity and layout across that players know (`LIGHT`, `OPACITY`, the script checks it). The same band is often drawn 2 to 4 times on top of itself.
 - About 40% of all uses are the spiral discs around black holes. Slanted or long clouds look like rope or wool there, so look at `rings:disc:ours:whole:0.33` (the game's farthest zoom) with TILE=2000 after every change.
 - Nothing may stand out along the ring, the picture repeats every 1024 units. The script stops if a clump does.
+
+## Gas and ice giants
+`planets.json` gives the five types new pictures (codex, missions, and everything if the rest fails). `GiantLooks` chooses a look per giant from its ID, `GiantPainter` puts it on, `GiantFlow` lets the clouds drift. `GiantFlow` is shared with the preview tool and must not import game classes.
+- `CampaignPlanet.getGraphics()` is never saved, `getSpec()` is. So: call `planet.getSpec()` first, `clone()` it, change the clone, `getGraphics().setSpec(clone)`. Never change `getGraphics().getSpec()` itself, it can be the object of the whole type. The clone shares `lightPosition` with the type, give it a new vector.
+- The game replaces the copy when a planet changes (`applySpecChanges`), so `GiantPainter` compares it every frame, and in all systems every 60 frames: Abyss systems only appear during a game.
+- In `planets.json` only change `texture` and `glowTexture` of these types. The generator saves values it works out from the others, and other mods' buildings save the cloud picture. Our clouds are only on the copies. `sortString` in `mod_info.json` loads us after Unknown Skies, or its types keep its pictures.
+- Generated giants have `:planet_` in their ID. Their tint must not decide the picture, other mods change it during a game. All others were made by hand and keep the colour they had before us, with thick clouds (`svfx_giant_clouds.png`) if they had two colours. The list `BEFORE` holds the old colours.
+- `make_giants.py` reads the average colours from `GiantLooks.java` and stops if a picture differs. Picture and `_wind.png` belong together, or storms get torn apart.
+- `GiantFlow` draws into the picture the game holds, so it moves on every planet that uses it, and has to be put back (`end`). About 0.2 ms per picture, 30 times a second, only for giants in view. 11 MB for each moving picture.
+- `CampaignPlanet`, `Planet` and `PlanetSpec` are outside the API. Check them after a game update.
 
 ## Clouds of nebulas and hyperspace
 `tools/make_clouds.py` makes the five sheets in `graphics/svfx/clouds/` (about a minute, one sheet by name 5 to 25 s). They replace the `terrain` keys `nebula`, `nebula_blue`, `nebula_amber`, `deep_hyperspace` and `deep_hyperspace_glow`. The small `_map` pictures stay the game's.
@@ -107,7 +117,7 @@ Files under `data/` merge with the vanilla file at the same path. Include only t
 - Sprites go in `graphics/svfx/` and are registered under `graphics` in `data/config/settings.json`. Combat plugins are registered under `plugins` in the same file.
 
 ## Libraries
-Everyone plays with GraphicsLib and MagicLib. Count what they draw as part of the normal game, in comparisons too.
+"Vanilla" or "the game" means the game with all required mods, Unknown Skies included. Show what they draw in every comparison and count it as today's look.
 
 Of the other installed mods, only these are relevant:
 - **MagicLib** (source in its `src/`): `MagicTrailPlugin`, `MagicRender`, `MagicLensFlare`. Projectile trails need only `data/config/modFiles/magicTrail_data.csv`.

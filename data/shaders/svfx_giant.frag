@@ -31,7 +31,7 @@ void main() {
 
     vec3 mixed = mix(texture2D(still, two).rgb, texture2D(still, one).rgb, share);
     vec3 soft = mix(texture2D(still, two, 4.0).rgb, texture2D(still, one, 4.0).rgb, share);
-    // Two pictures on top of each other lose contrast in the fine details. This gives it back.
+    // Two different pictures on top of each other lose contrast in the fine details. These are similar, so only half of it has to come back.
     float lost = sqrt(share * share + (1.0 - share) * (1.0 - share));
-    gl_FragColor = vec4(soft + (mixed - soft) * 1.12 / lost, 1.0);
+    gl_FragColor = vec4(soft + (mixed - soft) * 1.12 / mix(1.0, lost, 0.5), 1.0);
 }

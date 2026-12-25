@@ -5,7 +5,7 @@ Usage: python tools/make_giants.py [--draft] [--size=4096] [--out=folder] [name 
 --wind makes only the wind maps, --check only checks the finished pictures.
 
 svfx_giant_<name>.jpg is the surface, svfx_giant_<name>_wind.png the wind at that moment, which svfx_giant.frag uses to
-let the clouds drift. Both have to come from the same settings, or storms get torn apart.
+let the clouds drift. Both have to come from the same settings, or storms get torn apart: after a change to a giant make both.
 
 Nothing is painted on top. Every point of the picture is followed BACKWARDS through a changing wind on the sphere
 (jets, eddies that ride with them, storms) and takes the colour of the place where its air started. That gives
@@ -579,9 +579,15 @@ def known_averages():
     return {m[0]: tuple(map(int, m[1:])) for m in re.findall(r'[A-Z]+\("([a-z]+)", (\d+), (\d+), (\d+)\)', code)}
 
 
-def faults(name, rgb):
+def faults(name, rgb, out):
     """What is wrong with a finished picture. The detail was chosen by eye beside the giants of the game and of Unknown Skies."""
     found = []
+    if rgb.shape[:2] != (H, W):
+        found.append(f"{rgb.shape[1]}x{rgb.shape[0]} instead of {W}x{H}, a draft?")
+    if not GIANTS[name].get("veil"):
+        wind = out / f"svfx_giant_{name}_wind.png"
+        if not wind.exists() or Image.open(wind).size != (WIND_W, WIND_W // 2):  # the game would not start without it
+            found.append("the wind map is missing or has the wrong size")
     if not 0.8 < seam(rgb) < 1.25:
         found.append(f"the seam shows ({seam(rgb):.2f})")
     if GIANTS[name].get("veil"):
@@ -630,7 +636,7 @@ def main():
         waves = octaves(rgb)
         print(f"{path.name}  {path.stat().st_size // 1024} KiB  after {time.time() - begin:.0f} s  average {np.round(average(rgb)).astype(int)}  seam {seam(rgb):.2f}  "
               f"detail {np.hypot.reduce(waves[1:5]):.2f} {np.hypot.reduce(waves[5:9]):.2f}", flush=True)
-        for fault in faults(name, rgb) if width == W and supersample == SUPERSAMPLE else []:
+        for fault in faults(name, rgb, out) if "--check" in args or (width == W and supersample == SUPERSAMPLE) else []:
             bad += 1
             print("  WRONG:", fault, flush=True)
     if bad:

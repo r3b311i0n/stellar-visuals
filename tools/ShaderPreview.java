@@ -1077,9 +1077,9 @@ public class ShaderPreview {
             float far = 3000 * r / units;
             float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
             if (battle) {
-                x = type.light[0] * 1000;
-                y = type.light[1] * 1000;
-                z = type.light[2] * 1000;
+                x = type.light[0] * r; // the constant is in planet radii
+                y = type.light[1] * r;
+                z = type.light[2] * r;
             }
             GL11.glEnable(GL11.GL_LIGHT0);
             GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(x, y, z, 1));
@@ -1114,7 +1114,12 @@ public class ShaderPreview {
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_LIGHT0);
             GL11.glDisable(GL11.GL_CULL_FACE);
-            if (!bare) edge(type, r, units, x, y, z, star, strength);
+            if (battle) { // there the band is equally bright all around
+                x = y = 0;
+                z = 1;
+            }
+            if (!bare) edge(type.edge, type, r, units, x, y, z, star, strength, 1.5);
+            if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type, r, units, -x, -y, z, star, 0.2f * strength, 2);
             if (moving != null) moving.end(); // the next tile may want the still picture
             moving = null;
             GL11.glColor4f(1, 1, 1, 1);
@@ -1153,11 +1158,11 @@ public class ShaderPreview {
         static stellarvisuals.GiantFlow moving;
 
         /** The bright band around the planet, 64 parts, brightest exactly on the edge */
-        static void edge(Type type, float r, float units, float x, float y, float z, Color star, float strength) throws Exception {
+        static void edge(Color color, Type type, float r, float units, float x, float y, float z, Color star, float strength, double power) throws Exception {
             float wide = Math.max(units * type.thickness, 62) * r / units, inner = r - 0.4f * wide, outer = r + 0.6f * wide;
             float plane = (float) Math.sqrt(x * x + y * y), q = plane / (float) Math.sqrt(plane * plane + z * z);
-            float alpha = type.edge.getAlpha() / 255f, bright = 1;
-            float[] c = type.edge.getRGBColorComponents(null), s = star.getRGBColorComponents(null);
+            float alpha = color.getAlpha() / 255f, bright = 1;
+            float[] c = color.getRGBColorComponents(null), s = star.getRGBColorComponents(null);
             if (!star.equals(Color.WHITE)) {
                 float mix = 0.8f * Math.min(1, (3 - s[0] - s[1] - s[2]) / 3f);
                 for (int i = 0; i < 3; i++) c[i] += (s[i] - c[i]) * mix;
@@ -1169,7 +1174,7 @@ public class ShaderPreview {
             for (int i = 0; i <= 64; i++) {
                 double angle = i * Math.PI / 32;
                 double away = Math.abs(Math.IEEEremainder(angle - Math.atan2(y, x), 2 * Math.PI)) / Math.PI;
-                GL11.glColor4f(c[0] * bright, c[1] * bright, c[2] * bright, strength * alpha * (float) (1 - q + q * Math.pow(1 - away, 1.5)));
+                GL11.glColor4f(c[0] * bright, c[1] * bright, c[2] * bright, strength * alpha * (float) (1 - q + q * Math.pow(1 - away, power)));
                 GL11.glTexCoord2f(0.5f, 0.01f);
                 GL11.glVertex2d(Math.cos(angle) * inner, Math.sin(angle) * inner);
                 GL11.glTexCoord2f(0.5f, 0.99f);

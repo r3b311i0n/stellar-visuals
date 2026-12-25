@@ -3,6 +3,7 @@ package stellarvisuals;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -37,6 +38,8 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers BEFORE_PLANETS = CampaignEngineLayers.TERRAIN_2;
     /** The clouds drift so slowly that more pictures a second would not look smoother. */
     private static final float REDRAW = 1f / 30f;
+    /** Frames after which all systems are looked at again. Some only appear during a game, for example in the Abyss. */
+    private static final int REPAINT = 60;
     /** Giants smaller than this on screen, in pixels across, stand still. */
     private static final float SMALLEST = 60f;
 
@@ -50,20 +53,18 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private final Map<String, PlanetSpec> painted = new HashMap<>();
     private Set<String> storms;
     private float seconds = 0f;
-    private boolean broken = false;
+    private int frames = 0;
+    private boolean varied = true, broken = false;
 
     /** Paints all systems at once, because after a jump the game draws the new system before it calls us. */
     void start() {
         try {
             endFlows();
             storms = GiantLooks.findStorms();
-            if (!isOn("svfx_giantsVaried")) {
-                return;
-            }
+            varied = isOn("svfx_giantsVaried");
+            paintAll();
             Map<GiantLooks.Look, Integer> counts = new EnumMap<>(GiantLooks.Look.class);
-            for (StarSystemAPI system : Global.getSector().getStarSystems()) {
-                paint(system, counts);
-            }
+            painted.values().forEach(copy -> counts.merge(GiantLooks.Look.of(copy.getTexture()), 1, Integer::sum));
             LOG.info("Giants: " + counts);
         } catch (RuntimeException | LinkageError e) {
             fail(e);
@@ -93,13 +94,19 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         }
         try {
             // The settings are read every frame so changes in the settings menu show immediately
-            if (isOn("svfx_giantsVaried")) {
-                paint(location, null);
-            } else if (!painted.isEmpty()) {
-                unpaint();
+            if (varied != isOn("svfx_giantsVaried")) {
+                varied = !varied;
+                painted.clear(); // so that every giant gets a new copy
+                frames = 0;
             }
-            if (seconds >= REDRAW) {
-                flow(location, viewport, Math.min(seconds, 0.2f));
+            if (frames++ % REPAINT == 0) {
+                paintAll();
+            } else {
+                paint(location);
+            }
+            boolean due = seconds >= REDRAW;
+            flow(location, viewport, due ? Math.min(seconds, 0.2f) : 0f);
+            if (due) {
                 seconds = 0f;
             }
         } catch (RuntimeException | LinkageError e) {
@@ -124,8 +131,21 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
 
     // ---------------------------------------------------------------- looks
 
-    /** @param counts how many giants got which look, or null */
-    private void paint(LocationAPI location, Map<GiantLooks.Look, Integer> counts) {
+    /** Also the systems the player isn't in: their giants show in hyperspace, in lists and in the first frame after a jump. */
+    private void paintAll() {
+        Set<String> giants = new HashSet<>();
+        for (StarSystemAPI system : Global.getSector().getStarSystems()) {
+            paint(system);
+            for (PlanetAPI planet : system.getPlanets()) {
+                if (planet.isGasGiant()) {
+                    giants.add(planet.getId());
+                }
+            }
+        }
+        painted.keySet().retainAll(giants); // forget systems that are gone
+    }
+
+    private void paint(LocationAPI location) {
         Map<String, GiantLooks.Style> styles = null;
         for (PlanetAPI planet : location.getPlanets()) {
             if (!planet.isGasGiant() || !(planet instanceof CampaignPlanet giant)) {
@@ -136,14 +156,9 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
                 continue;
             }
             if (styles == null) {
-                styles = GiantLooks.choose(location, storms);
+                styles = GiantLooks.choose(location, storms, varied);
             }
-            GiantLooks.Style style = styles.get(planet.getId());
-            PlanetSpec copy = dress(giant, style);
-            painted.put(planet.getId(), copy);
-            if (counts != null) {
-                counts.merge(style.look(), 1, Integer::sum);
-            }
+            painted.put(planet.getId(), dress(giant, styles.get(planet.getId())));
         }
     }
 
@@ -155,7 +170,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         copy.setTexture(style.look().picture);
         copy.setPlanetColor(style.tint());
         copy.setAtmosphereColor(style.edge());
-        copy.setCloudTexture(style.thick() ? GiantLooks.CLOUDS : GiantLooks.HAZE);
+        copy.setCloudTexture(style.cloudPicture());
         copy.setCloudColor(style.clouds());
         copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
         if (style.flipped()) {
@@ -182,6 +197,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
 
     // ---------------------------------------------------------------- drifting clouds
 
+    /** @param seconds how far the clouds move on. Also called with 0, so that a picture already is the moving one when it is first seen */
     private void flow(LocationAPI location, ViewportAPI viewport, float seconds) {
         Set<GiantLooks.Look> here = EnumSet.noneOf(GiantLooks.Look.class), seen = EnumSet.noneOf(GiantLooks.Look.class);
         if (!cantFlow && !location.isHyperspace() && ShaderLib.areShadersAllowed() && isOn("svfx_giantsMoving")) {
@@ -211,10 +227,13 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         }
         for (GiantLooks.Look look : seen) {
             GiantFlow flow = FLOWS.get(look);
-            if (flow == null && (flow = begin(look)) == null) {
+            boolean begins = flow == null;
+            if (begins && (flow = begin(look)) == null) {
                 return;
             }
-            flow.draw(seconds);
+            if (begins || seconds > 0f) {
+                flow.draw(seconds);
+            }
         }
     }
 

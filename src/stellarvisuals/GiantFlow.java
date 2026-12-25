@@ -17,7 +17,7 @@ public final class GiantFlow {
     /** Seconds until the picture starts again. Longer pulls it more out of shape. */
     private static final float CYCLE = 24f;
 
-    private static final int SAVED = GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_VIEWPORT_BIT;
+    static final int SAVED = GL11.GL_ENABLE_BIT | GL11.GL_TEXTURE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_VIEWPORT_BIT;
 
     private static int frame = 0;
 
@@ -46,9 +46,6 @@ public final class GiantFlow {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, picture);
             width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
             height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
-            if (frame == 0) {
-                frame = GL30.glGenFramebuffers();
-            }
             attach(picture);
             int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
             if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
@@ -77,13 +74,7 @@ public final class GiantFlow {
         try {
             attach(picture);
             GL11.glViewport(0, 0, width, height);
-            GL11.glDisable(GL11.GL_BLEND);
-            GL11.glDisable(GL11.GL_ALPHA_TEST);
-            GL11.glDisable(GL11.GL_CULL_FACE);
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-            GL11.glDisable(GL11.GL_SCISSOR_TEST);
-            GL11.glDisable(GL11.GL_STENCIL_TEST);
-            GL11.glColorMask(true, true, true, true);
+            drawPlainly();
 
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, wind);
@@ -131,12 +122,28 @@ public final class GiantFlow {
         }
     }
 
-    private static void attach(int texture) {
+    /** Every pixel replaces the one before. */
+    static void drawPlainly() {
+        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glDisable(GL11.GL_ALPHA_TEST);
+        GL11.glDisable(GL11.GL_CULL_FACE);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDisable(GL11.GL_SCISSOR_TEST);
+        GL11.glDisable(GL11.GL_STENCIL_TEST);
+        GL11.glColorMask(true, true, true, true);
+    }
+
+    /** From now on, everything is drawn into the texture. */
+    static void attach(int texture) {
+        if (frame == 0) {
+            frame = GL30.glGenFramebuffers();
+        }
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, frame);
         GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
     }
 
-    private static void detach(int before) {
+    /** @param before what was drawn into until then */
+    static void detach(int before) {
         GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, 0, 0);
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, before);
     }

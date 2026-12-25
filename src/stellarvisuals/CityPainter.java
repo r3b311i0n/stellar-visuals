@@ -30,7 +30,9 @@ import com.fs.starfarer.loading.specs.PlanetSpec;
 import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
+import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GLContext;
 import org.lwjgl.util.vector.Vector2f;
 import org.lwjgl.util.vector.Vector3f;
 
@@ -63,9 +65,16 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     private static final float TRACED = 7f;
     /** At least this many nanoseconds between two paintings of the same world. */
     private static final long PAUSE = 500_000_000L;
+    /** Seconds between two pictures of a moving aurora. */
+    private static final float REDRAW = 1f / 30f;
+    /** Auroras of planets smaller than this on screen, in pixels across, stand still. */
+    private static final float SMALLEST = 60f;
 
     // Static, because the pictures outlive the game that is loaded
     private static final boolean[] FILLED = new boolean[SLOTS];
+    private static final AuroraFlow[] AURORAS = new AuroraFlow[SLOTS];
+    private static int program = -1;
+    private static boolean cantMove = false;
     private static ExecutorService painter;
 
     /** A world whose lights we draw, or whose lights we keep out because nobody lives there any more. */
@@ -115,12 +124,16 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         boolean hazy() {
             return kind == CityLooks.Glow.HAZE && look.sky() != CityLooks.Sky.CLEARED;
         }
+
+        boolean hasAurora() {
+            return kind == CityLooks.Glow.HAZE && look.sky() == CityLooks.Sky.AURORA;
+        }
     }
 
     private record Memory(CityLights.State state, long when) {}
 
-    /** One that is being painted. */
-    private record Picture(City city, CityLights.State state, int width, FutureTask<ByteBuffer> pixels) {}
+    /** One that is being painted. @param moving whether its aurora is left out, because AuroraFlow draws it */
+    private record Picture(City city, CityLights.State state, int width, boolean moving, FutureTask<ByteBuffer> pixels) {}
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEFORE_PLANETS);
     private final Map<String, City> cities = new HashMap<>();
@@ -131,6 +144,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     private Picture inWork;
     private ByteBuffer paint;
     private long now;
+    private float seconds = 0f;
     private int frames = 0;
     private boolean begun = false, broken = false;
 
@@ -140,7 +154,9 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     }
 
     @Override
-    public void advance(float amount) {}
+    public void advance(float amount) {
+        seconds += amount; // more than once per frame in fast-forward, never while paused
+    }
 
     @Override
     public EnumSet<CampaignEngineLayers> getActiveLayers() {
@@ -193,6 +209,9 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
                 finish();
                 dress();
                 paintNext(false);
+                if (place == location) {
+                    moveAuroras(viewport);
+                }
             }
         } catch (RuntimeException | LinkageError e) {
             fail(e);
@@ -423,6 +442,57 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         }
     }
 
+    // ---------------------------------------------------------------- moving auroras
+
+    private void moveAuroras(ViewportAPI viewport) {
+        if (seconds < REDRAW) {
+            return;
+        }
+        float passed = Math.min(seconds, 0.2f);
+        seconds = 0f;
+        for (PlanetAPI planet : place.getPlanets()) {
+            City city = cities.get(planet.getId());
+            if (city != null && city.slot >= 0 && AURORAS[city.slot] != null && viewport.isNearViewport(planet.getLocation(), planet.getRadius())
+                    && viewport.convertWorldWidthToScreenWidth(2f * planet.getRadius()) >= SMALLEST) {
+                AURORAS[city.slot].draw(passed);
+            }
+        }
+    }
+
+    private static boolean canMove() {
+        if (cantMove || !ShaderLib.areShadersAllowed()) {
+            return false;
+        }
+        if (program < 0) {
+            program = GLContext.getCapabilities().OpenGL30 ? ShaderFiles.load("svfx_giant.vert", null, "svfx_aurora.frag") : 0;
+        }
+        return program != 0;
+    }
+
+    /** @return false if this computer can't do it, then a still aurora has to be painted instead */
+    private static boolean move(City city, int width, ByteBuffer pixels) {
+        try {
+            if (AURORAS[city.slot] != null) {
+                AURORAS[city.slot].setLights(width, pixels);
+            } else {
+                AURORAS[city.slot] = new AuroraFlow(program, texture(picture(city.slot)), width, pixels, city.glowColor, city.look, (float) Math.random() * Aurora.LOOP);
+            }
+            return true;
+        } catch (IllegalStateException e) {
+            LOG.warn("Auroras stand still", e);
+            cantMove = true;
+            stop(city.slot);
+            return false;
+        }
+    }
+
+    private static void stop(int slot) {
+        if (AURORAS[slot] != null) {
+            AURORAS[slot].end();
+            AURORAS[slot] = null;
+        }
+    }
+
     // ---------------------------------------------------------------- painting
 
     private static String picture(int slot) {
@@ -435,6 +505,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     }
 
     private static void empty(int slot) {
+        stop(slot);
         if (FILLED[slot]) {
             ByteBuffer black = BufferUtils.createByteBuffer(16);
             for (int i = 0; i < 4; i++) {
@@ -497,8 +568,9 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         CityLights.State state = city.state;
         Color star = city.star;
         int width = city.radius < 90f || cities.size() > 6 ? 1024 : 2048;
-        FutureTask<ByteBuffer> work = new FutureTask<>(() -> paint(city, ground, state, star, width, paint));
-        inWork = new Picture(city, state, width, work);
+        boolean moving = city.hasAurora() && canMove();
+        FutureTask<ByteBuffer> work = new FutureTask<>(() -> paint(city, ground, state, star, width, moving, paint));
+        inWork = new Picture(city, state, width, moving, work);
         if (wait) {
             work.run();
             return true;
@@ -515,14 +587,16 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     }
 
     /** Runs beside the game, so nothing of the game or the graphics card may be used here. */
-    private static ByteBuffer paint(City city, CityLights.Surface ground, CityLights.State state, Color star, int width, ByteBuffer paint) {
+    private static ByteBuffer paint(City city, CityLights.Surface ground, CityLights.State state, Color star, int width, boolean moving, ByteBuffer paint) {
         if (ground != null) {
             city.plan = new CityPlan(CityLooks.seed(city.id), city.look, ground);
         }
         CityLights lights = new CityLights(city.plan, city.look, state, city.radius, width);
         if (city.traced()) {
             lights.trace(city.old, TRACED, city.glowColor, star);
-        } else if (city.kind == CityLooks.Glow.HAZE && city.look.sky() == CityLooks.Sky.AURORA) {
+        } else if (moving) {
+            Aurora.table(); // worked out here, so that the game doesn't have to wait for it
+        } else if (city.hasAurora()) {
             lights.aurora(city.glowColor, CityLights.AURORA);
         } else if (city.old != null) {
             lights.under(city.old, city.glowColor, star);
@@ -545,8 +619,14 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         }
         City city = done.city;
         if (cities.get(city.id) == city && city.slot >= 0) { // otherwise the player has left meanwhile
-            CityLights.upload(texture(picture(city.slot)), done.width, pixels);
             FILLED[city.slot] = true;
+            if (!done.moving) {
+                stop(city.slot);
+                CityLights.upload(texture(picture(city.slot)), done.width, pixels);
+            } else if (!move(city, done.width, pixels)) {
+                city.painted = null;
+                return;
+            }
             city.painted = done.state;
             city.paintedAt = System.nanoTime();
         }

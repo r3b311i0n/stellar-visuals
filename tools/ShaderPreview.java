@@ -1254,12 +1254,13 @@ public class ShaderPreview {
      *             game swings from 1 to 0 and back), from20 (direction of the star), turn90, above90 (how far the clouds have turned), bare (no
      *             clouds, no air), size6 (another size of the colony), alive0.5, damage0.4, flat (only the picture of the lights), seed3 (other places),
      *             strong1.5, roads2 (try other values), white (white star), aurora (paint the glow of the world below the lights),
-     *             curtains1 (draw an aurora of our own instead)
+     *             curtains1 (draw an aurora of our own instead), t12 (the moving aurora of Nachiketa and Raesvelg after 12 seconds, without it the still one)
      * MEASURE=1 in front prints how long planning and painting take. Runs the classes in the jar, so build first.
      */
     static class Cities {
         static List<String> names;
         static final Map<String, Map<String, String>> worlds = new HashMap<>();
+        static int curtain = 0;
 
         static Map<String, String> world(String id) throws Exception {
             if (worlds.isEmpty()) {
@@ -1279,7 +1280,7 @@ public class ShaderPreview {
         static void draw(String id, String style, List<String> options) throws Exception {
             Map<String, String> w = world(id);
             float units = Float.parseFloat(w.get("radius")), r = units, height = 0.4f, from = 35, turn = 90, above = 200, size = Float.parseFloat(w.get("size")), alive = 1, damage = 0;
-            float curtains = 0;
+            float curtains = 0, moved = -1;
             boolean bare = false, flat = false, aurora = false;
             long seed = stellarvisuals.CityLooks.seed(id);
             Color star = Giants.color(w.get("star"));
@@ -1300,6 +1301,7 @@ public class ShaderPreview {
                 else if (option.equals("bare")) bare = true;
                 else if (option.equals("flat")) flat = true;
                 else if (option.equals("aurora")) aurora = true;
+                else if (option.matches("t[0-9.]+")) moved = Float.parseFloat(option.substring(1));
                 else if (option.startsWith("curtains")) curtains = Float.parseFloat(option.substring(8));
                 else if (option.equals("white")) star = Color.WHITE;
                 else throw new IllegalArgumentException("Unknown option " + option);
@@ -1329,9 +1331,24 @@ public class ShaderPreview {
                     Giants.smooth(core.resolve(w.get("glow")));
                     picture.trace(stellarvisuals.CityLights.Surface.read(Giants.textures.get(core.resolve(w.get("glow")))), Float.parseFloat(w.get("size")), glow, star);
                 }
-                if (curtains > 0 || look.sky() == stellarvisuals.CityLooks.Sky.AURORA) picture.aurora(glow, curtains > 0 ? curtains : stellarvisuals.CityLights.AURORA);
+                boolean moving = moved >= 0 && look.sky() == stellarvisuals.CityLooks.Sky.AURORA;
+                if (!moving && (curtains > 0 || look.sky() == stellarvisuals.CityLooks.Sky.AURORA)) picture.aurora(glow, curtains > 0 ? curtains : stellarvisuals.CityLights.AURORA);
                 lights = GL11.glGenTextures();
                 picture.upload(lights);
+                if (moving) {
+                    if (curtain == 0) curtain = program(Files.readString(mod.resolve("data/shaders/svfx_giant.vert")), Files.readString(mod.resolve("data/shaders/svfx_aurora.frag")), "svfx_aurora");
+                    int width = units < 90 ? 1024 : 2048;
+                    var flow = new stellarvisuals.AuroraFlow(curtain, lights, width, picture.pixels(org.lwjgl.BufferUtils.createByteBuffer(stellarvisuals.CityLights.bytes(width))), glow, look, moved);
+                    flow.draw(0);
+                    if (Integer.getInteger("measure", 0) > 0) {
+                        GL11.glFinish();
+                        long begin = System.nanoTime();
+                        for (int i = 0; i < 300; i++) flow.draw(0);
+                        GL11.glFinish();
+                        System.out.printf("aurora of %s: %.3f ms for one picture%n", id, (System.nanoTime() - begin) / 300e6);
+                    }
+                    flow.end();
+                }
                 GL11.glFinish();
                 long end = System.nanoTime();
                 if (Integer.getInteger("measure", 0) > 0 && plan != null) {

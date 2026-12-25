@@ -264,7 +264,7 @@ public final class CityLights {
         blue[i] += light * color.getBlue();
     }
 
-    private static Color blend(Color a, Color b, float share) {
+    static Color blend(Color a, Color b, float share) {
         return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * share), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * share),
                 Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * share));
     }
@@ -327,39 +327,46 @@ public final class CityLights {
         }
     }
 
-    /** Curtains of light in rings around both magnetic poles: a sharp lower edge, rays that fade upwards, and gaps. */
+    /**
+     * Curtains of light in rings around both magnetic poles: a sharp lower edge, rays that fade upwards, and gaps. A still one, for computers
+     * without shaders. The same formula as in svfx_aurora.frag.
+     */
     public void aurora(Color color, float strong) {
-        Color low = blend(color, Color.WHITE, 0.25f), high = blend(color, new Color(120, 60, 255), 0.35f);
+        Color low = Aurora.low(color), high = Aurora.high(color);
+        short[] table = Aurora.table();
         for (int v = 0; v < height; v++) {
             double latitude = ((v + 0.5) / height - 0.5) * Math.PI;
-            if (Math.abs(latitude) < 0.6) {
+            if (Math.abs(latitude) < 0.55) {
                 continue;
             }
             int side = latitude > 0 ? 1 : -1;
             for (int u = 0; u < width; u++) {
-                double around = (u + 0.5) / width * 2 * Math.PI, lean = 0.16; // the magnetic poles lie beside the others
+                double around = (u + 0.5) / width * 2 * Math.PI;
                 double px = Math.cos(latitude) * Math.cos(around), py = Math.cos(latitude) * Math.sin(around), pz = Math.sin(latitude) * side;
-                double qx = px * Math.cos(lean) - pz * Math.sin(lean), qz = px * Math.sin(lean) + pz * Math.cos(lean);
-                float off = (float) Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, qz)))), x = (float) (qx / Math.hypot(qx, py)), y = (float) (py / Math.hypot(qx, py));
-                if (off > 45f) {
-                    continue;
-                }
-                for (int k = 0; k < 3; k++) {
-                    int layer = 50 + k * 7 + side;
-                    float edge = 21f + 6.5f * k + 9f * (CityPlan.noise(x * 1.6f + 9, y * 1.6f + 9, layer) - 0.5f) + 3.5f * (CityPlan.noise(x * 6f + 40, y * 6f + 40, layer) - 0.5f)
-                            + 1.2f * (CityPlan.noise(x * 17f + 90, y * 17f + 90, layer) - 0.5f);
-                    float up = edge - off, patch = CityPlan.noise(x * 2.3f + 20, y * 2.3f + 20, layer + 3) * 1.7f - 0.45f;
+                double qx = px * Math.cos(Aurora.LEAN) - pz * Math.sin(Aurora.LEAN), qz = px * Math.sin(Aurora.LEAN) + pz * Math.cos(Aurora.LEAN);
+                float off = (float) Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, qz))));
+                float way = (float) (Math.atan2(py, qx) / (2 * Math.PI) + 1) * Aurora.AROUND - 0.5f;
+                for (int k = 0; k < Aurora.BANDS / 2; k++) {
+                    int band = k * 2 + (side > 0 ? 1 : 0);
+                    float up = Aurora.NEAREST + Aurora.SPAN * value(table, band, way, 0) - off, patch = value(table, band, way, 1);
                     if (up < -9f || up > 18f || patch <= 0f) {
                         continue;
                     }
-                    float ray = 0.55f * CityPlan.noise(x * 13f + 200, y * 13f + 200, layer) + 0.3f * CityPlan.noise(x * 41f + 200, y * 41f + 200, layer)
-                            + 0.15f * CityPlan.noise(x * 95f + 200, y * 95f + 200, layer), tall = 1.2f + 6f * ray * ray;
+                    float ray = 0.55f * value(table, band, way, 2) + 0.45f * value(table, band, way, 3), tall = 1.2f + 6f * ray * ray;
                     float hem = (float) Math.exp(-(up - 0.3f) * (up - 0.3f) / 0.35f), veil = up < 0 ? (float) Math.exp(-up * up * 4f) : (float) Math.exp(-up / tall);
-                    float light = strong * Math.min(1f, patch) * (0.55f * hem * ray + 0.62f * veil * (0.2f + ray) + 0.07f * (float) Math.exp(-Math.abs(up) / 4f));
+                    float light = strong * patch * (0.55f * hem * ray + 0.62f * veil * (0.2f + ray) + 0.07f * (float) Math.exp(-Math.abs(up) / 4f));
                     add(v * width + u, light, blend(low, high, Math.min(1f, Math.max(0f, up / 7f))));
                 }
             }
         }
+    }
+
+    /** From the first moment of a curtain. @param way direction from the pole, in columns of the table */
+    private static float value(short[] table, int band, float way, int what) {
+        int left = (int) Math.floor(way), line = band * (Aurora.MOMENTS + 1) * Aurora.AROUND;
+        float share = way - left;
+        float a = (table[(line + left % Aurora.AROUND) * 4 + what] & 0xffff) / 65535f, b = (table[(line + (left + 1) % Aurora.AROUND) * 4 + what] & 0xffff) / 65535f;
+        return a + (b - a) * share;
     }
 
     private static float mixed(Surface s, int left, int right, int top, int below, float u, float v, int channel) {
@@ -405,6 +412,14 @@ public final class CityLights {
 
     /** @param width of the picture, twice its height, or 2 for a black one that needs no memory */
     static void upload(int texture, int width, ByteBuffer pixels) {
+        upload(texture, width, pixels, true);
+    }
+
+    /**
+     * @param pixels null to only reserve the memory
+     * @param small  whether smaller versions are needed too
+     */
+    static void upload(int texture, int width, ByteBuffer pixels, boolean small) {
         GL11.glPushAttrib(GL11.GL_TEXTURE_BIT);
         GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
         try {
@@ -413,8 +428,8 @@ public final class CityLights {
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
             GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, GL11.GL_TRUE);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_GENERATE_MIPMAP, small ? GL11.GL_TRUE : GL11.GL_FALSE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, small ? GL11.GL_LINEAR_MIPMAP_LINEAR : GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, Math.max(2, width / 2), 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
         } finally {

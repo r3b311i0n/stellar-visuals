@@ -61,7 +61,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - `CampaignPlanet`, `Planet` and `PlanetSpec` are outside the API. Check them after a game update.
 
 ## City lights
-`CityPainter` lights up the colonies of one system: the current one, or the closest one within 3000 units while in hyperspace, so that all is ready on arrival. `CityPlan` decides where towns and roads are, `CityLooks` kind and colours, `CityLights` paints. The last three are shared with the preview tool and must not import game classes.
+`CityPainter` lights up the colonies of one system: the current one, or the closest one within 3000 units while in hyperspace, so that all is ready on arrival. `CityPlan` decides where towns and roads are, `CityLooks` kind and colours, `CityLights` paints.
 - The game's own layer for night lights carries them (`glowTexture` with reversed light: additive, drawn twice, times the star's light). Copies of the values as with the giants: `getSpec()` first, compare every frame, because a planetary shield resets them many times a month. Gas and ice giants get no lights, so the two painters never meet.
 - `graphics/svfx/cities/` holds 16 black pictures of 2x2 px as slots, one per colony. We paint them while the game runs (10.7 MB for planets of radius 90 and more, 2.7 MB below or if a system has more than 6 colonies) and shrink them again when the player leaves. Planets get the game's values back before a slot is emptied or used again.
 - Planning (up to 0.2 s) and painting run on a thread of our own, which must not touch the game or OpenGL. Reading the surface and handing over the picture happen while drawing. Only the first frame after loading waits.
@@ -71,11 +71,13 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - The order of towns must never depend on the size of the colony, or cities move when it grows. The same goes for the seed: planet ID, nothing else.
 - Water is only looked for on worlds with `habitable` or `water_surface`, or blue ice would count as sea. Without land, cities float.
 - What the user chose: the 21 worlds with lights keep their colour (`KNOWN`), Sindria also the places of its cities (traced from the game's picture). Nachiketa and Raesvelg have a new aurora, Mairaath, Eldfell and Qaras lost their faint haze, any other haze stays below the lights. Lava and unknown light pictures are left alone.
+- **Moving auroras** (Nachiketa, Raesvelg): `Aurora` works out how the curtains move, once, as a table. `AuroraFlow` draws lights and aurora into the slot with `svfx_aurora.frag`, 30 times a second and only in view (0.1 ms, 5 MB more each). Without shaders `CityLights.aurora` paints a still one with the same formula, so change both together. The cities themselves never move or flicker. A slot's `AuroraFlow` has to end before the slot is emptied (`empty` does both).
+- `CityPlan`, `CityLooks`, `CityLights`, `Aurora` and `AuroraFlow` are shared with the preview tool and must not import game classes.
 - Light of the star: ask the planet (`getLightColor`), not its light source. They differ around double stars and distant companions, and it is null in other systems right after loading.
 - Known limit: an Orbital Fusion Lamp also brings out the towns below it by day. The game lights surface and glow with the same second light.
 - The game puts night lights at the wrong place in battles. A `lightPosition` 1000 times as long in the copy cures that.
 - The colony screen lights planets from the front, so lights hardly show there. In systems whose light comes from a nebula they never show on the map. Both as without us.
-- Preview: `city:jangala:ours:turn180:h0.2`, with `vanilla` for today's lights, `size3` to `size8`, `alive0.5`, `damage0.5`. The worlds are in `tools/worlds.tsv`.
+- Preview: `city:jangala:ours:turn180:h0.2`, with `vanilla` for today's lights, `size3` to `size8`, `alive0.5`, `damage0.5`, `t12` for a moving aurora after 12 seconds. The worlds are in `tools/worlds.tsv`.
 
 ## Clouds of nebulas and hyperspace
 `tools/make_clouds.py` makes the five sheets in `graphics/svfx/clouds/` (about a minute, one sheet by name 5 to 25 s). They replace the `terrain` keys `nebula`, `nebula_blue`, `nebula_amber`, `deep_hyperspace` and `deep_hyperspace_glow`. The small `_map` pictures stay the game's.

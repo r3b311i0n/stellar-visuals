@@ -175,14 +175,13 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
                 leave();
                 left.clear();
                 here = null;
+                emptyAll();
                 return;
             }
             boolean first = !begun;
             if (first) {
                 begun = true;
-                for (int slot = 0; slot < SLOTS; slot++) {
-                    empty(slot); // of a game that was loaded before
-                }
+                emptyAll();
             }
             if (location != here || frames++ % LOOK == 0) {
                 here = location;
@@ -502,6 +501,13 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
     private static int texture(String picture) {
         SpriteAPI sprite = Global.getSettings().getSprite(picture);
         return sprite == null ? 0 : sprite.getTextureId();
+    }
+
+    /** Also those of a game that was loaded before. Costs nothing if they are empty already. */
+    private static void emptyAll() {
+        for (int slot = 0; slot < SLOTS; slot++) {
+            empty(slot);
+        }
     }
 
     private static void empty(int slot) {

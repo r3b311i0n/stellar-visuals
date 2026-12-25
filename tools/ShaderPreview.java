@@ -1405,18 +1405,23 @@ public class ShaderPreview {
             }
         }
 
-        /** What the game shows at a muzzle, and what ours gets to know. */
-        record Muzzle(String flash, Color colour, float reach, float damage, boolean ballistic, float pause) {
+        /**
+         * What the game shows at a muzzle, and what ours gets to know.
+         *
+         * @param pause   between two shots of a burst
+         * @param average the same, but with the time it takes to load the next burst
+         */
+        record Muzzle(String flash, Color colour, float reach, float damage, boolean ballistic, float pause, float average) {
             static Muzzle of(String weapon) throws Exception {
                 String json = json("data/weapons/" + weapon + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
                 String flash = json.contains("\"muzzleFlashSpec\"") ? json.substring(json.indexOf("\"muzzleFlashSpec\"")) : "";
-                float pause = Float.parseFloat("0" + cell(id, "burst delay"));
-                if (pause == 0f || Float.parseFloat("0" + cell(id, "burst size")) <= 2f) {
-                    pause = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
-                }
+                float delay = Float.parseFloat("0" + cell(id, "burst delay")), burst = Math.max(1f, Float.parseFloat("0" + cell(id, "burst size")));
+                float load = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
+                float pause = delay == 0f || burst <= 2f ? load : delay;
                 return new Muzzle(flash, Blasts.colour(flash, "particleColor", Color.WHITE),
                         Math.abs(signed(flash, "length")) + signed(flash, "particleSizeMin") + 0.5f * signed(flash, "particleSizeRange"),
-                        Float.parseFloat(cell(id, "damage/shot")), Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"), pause);
+                        Float.parseFloat(cell(id, "damage/shot")), Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"), pause,
+                        (load + (burst - 1f) * delay) / burst);
             }
 
             void fire(stellarvisuals.WeaponFx fx, float x, float y, float direction) {
@@ -1461,7 +1466,7 @@ public class ShaderPreview {
             int ships = 32, each = options.contains("flood") ? 12 : 3; // four rows of eight, the upper two face down
             float[] wait = new float[ships * each];
             for (int i = 0; i < wait.length; i++) {
-                wait[i] = random.nextFloat() * Math.max(0.1f, muzzles[i % names.length].pause);
+                wait[i] = random.nextFloat() * Math.max(0.1f, muzzles[i % names.length].average);
             }
             List<Drawing> vanilla = new ArrayList<>();
             for (float t = 0f; t < time; t += 1 / 60f) {
@@ -1473,7 +1478,7 @@ public class ShaderPreview {
                     }
                     Muzzle muzzle = muzzles[i % names.length];
                     Gun gun = guns[i % names.length];
-                    wait[i] += Math.max(1 / 60f, muzzle.pause);
+                    wait[i] += Math.max(1 / 60f, muzzle.average);
                     int from = i / each, to = (from + 16) % 32, up = from < 16 ? 1 : -1;
                     float x = shipX(from) + 40f * (i % 3 - 1), y = shipY(from) + up * 60f, direction = up * (float) Math.PI / 2f;
                     muzzle.fire(fx, x, y, direction);
@@ -1594,7 +1599,7 @@ public class ShaderPreview {
 
         /** Like BeamWeaponRay.render, with the glow at its end. Comes from the right, a little from above. */
         static void beam(String json, float x, float y, float width, Color fringe, Color core) throws Exception {
-            String kind = switch (Booms.find(json, "\"textureType\":\\s*\"?(\\w+)")) { case "LASER" -> "beam_laser"; case "SMOOTH" -> "beam"; default -> "beam_rough2"; };
+            String kind = Booms.find(json, "\"textureType\":\\s*\"?(\\w+)");
             GL11.glPushMatrix();
             GL11.glTranslatef(x, y, 0f);
             GL11.glRotatef(8f, 0f, 0f, 1f);
@@ -1614,8 +1619,15 @@ public class ShaderPreview {
             GL11.glPopMatrix();
         }
 
+        /** The pictures the game has for each textureType. */
         static Path core(String kind, boolean inner) {
-            return core.resolve("graphics/fx/" + (kind.equals("beam") ? (inner ? "beamcore" : "beamfringe") : kind + (inner ? "_core" : "_fringe")) + ".png");
+            String part = inner ? "core" : "fringe";
+            return core.resolve("graphics/fx/" + switch (kind) {
+                case "SMOOTH" -> "beam" + part + "b";
+                case "MEDIUM" -> "beam" + part + "c";
+                case "ROUGH" -> "beam" + part;
+                default -> "beam_" + kind.toLowerCase(java.util.Locale.ROOT) + "_" + part;
+            } + ".png");
         }
 
         static void shield(String weapon, float time, String look, List<String> options) throws Exception {

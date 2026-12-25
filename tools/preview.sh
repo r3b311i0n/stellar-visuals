@@ -15,6 +15,7 @@
 # Storms: tools/preview.sh out.png storm:cloud:strip:vanilla storm:cloud:strip:ours storm:strike:strip:ours storm:push:0.06:ours:2 storm:cloud:0.06:ours:0.5:seed4
 # Giants: tools/preview.sh out.png giant:gas_giant giant:US_gas_giantB giant:cream giant:cream:r700:h1:turn40 giant:cream:battle:tint180-160-150
 # City lights: tools/preview.sh out.png city:jangala:vanilla:turn180:h0.2 city:jangala:ours:turn180:h0.2 city:yama:ours:size4 (worlds are in worlds.tsv)
+# Magnetic fields: tools/preview.sh out.png field:air:strip:vanilla field:air:strip:ours field:barad:5:ours:0.45:storm field:star:5:ours:0.33:storm (tools/check_fields.py measures them)
 # TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes explosions, flames and hits weaker, GLOW=1 leaves the game's hit glow at its full size. Clusters, explosions, blasts, flames, trails, hits and storms use the classes from the last build.
 mod=$(cd "$(dirname "$0")/.." && pwd -W)
 core=$(cd "$mod/../../starsector-core" && pwd -W)

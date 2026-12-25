@@ -1003,8 +1003,8 @@ public class ShaderPreview {
      *   options = r350 (radius in pixels; 700, 350 and 117 are the campaign map at zoom 0.5, 1 and 3, 640 is the colony screen), R350 (radius in
      *             units, for the edge band), h1 (height of the light: the game swings from 1 to 0 and back), from20 (direction of the star in degrees),
      *             battle (the type's own light), white (white star), tint180-160-150, turn90, pitch100, tilt-10, haze0 (strength of our haze),
-     *             edge0.5 (strength of the edge band), cloud220-174-96-200 and rim140-100-45-140 (colours of clouds and edge), thick
-     *             (our thick clouds instead of the haze), bare (no clouds, no
+     *             edge0.5 (strength of the edge band), cloud220-174-96-200 and rim140-100-45-140 (colours of clouds and edge), skyclouds1
+     *             (another cloud picture instead of the haze), bare (no clouds, no
      *             edge), live10 (our clouds have drifted for 10 seconds; MEASURE=300 in front also measures how long that takes)
      * GIANTS=folder shows drafts.
      */
@@ -1056,7 +1056,7 @@ public class ShaderPreview {
                 else if (option.startsWith("edge")) strength = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("cloud")) type = new Type(type.surface, type.clouds, color(option.substring(5)), type.edge, type.thickness, tilt, pitch, type.light, type.glows);
                 else if (option.startsWith("rim")) type = new Type(type.surface, type.clouds, type.cloud, color(option.substring(3)), type.thickness, tilt, pitch, type.light, type.glows);
-                else if (option.equals("thick")) clouds = clouds.resolveSibling("svfx_giant_clouds.png");
+                else if (option.startsWith("sky")) clouds = clouds.resolveSibling("svfx_giant_" + option.substring(3) + ".png");
                 else if (option.equals("battle")) battle = true;
                 else if (option.equals("white")) star = Color.WHITE;
                 else if (option.equals("bare")) bare = true;

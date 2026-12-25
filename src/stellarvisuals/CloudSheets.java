@@ -44,7 +44,8 @@ public class CloudSheets {
             loaded.add(type.getTexture());
             loaded.add(type.getCloudTexture());
         }
-        List<String> pictures = new ArrayList<>(List.of(GiantLooks.HAZE, GiantLooks.CLOUDS));
+        List<String> pictures = new ArrayList<>(GiantLooks.CLOUDS);
+        pictures.add(GiantLooks.HAZE);
         for (GiantLooks.Look look : GiantLooks.Look.values()) {
             pictures.add(look.picture);
         }

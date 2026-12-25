@@ -228,17 +228,32 @@ GIANTS = {
     # Not a surface: a thin veil the game turns a little faster than the planet. White, only its opacity counts
     "haze": dict(seed=111, jets=JUPITER, bands=[(-90, 0), (90, 0)], days=5, eddies=5.0, storms=[], veil=True,
                  ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
-    # Also only opacity: torn bands of cloud for the few giants whose clouds have a colour of their own, for example Chaxiraxi
-    "clouds": dict(seed=121, jets=RUST[0], days=9, eddies=6.5, barrier=0.5, lines=1.0, streaks=1.6, patches=2.2, soft=2.0, festoons=0.3, storms=[], veil=(0.13, 0.92),
-                   bands=[(-90, 0.50), (-72, 0.40), (-58, 0.66), (-47, 0.34), (-34, 0.52), (-24, 0.84), (-12, 0.72), (-3, 0.40), (6, 0.30), (14, 0.62), (22, 0.76), (30, 0.42),
-                          (42, 0.34), (53, 0.64), (66, 0.46), (90, 0.52)],
-                   ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
+    # The old gas giant's change of colour from band to band. Under the strong tints of Melikah or Chaxiraxi it becomes their purple and blue
+    "amber": dict(seed=161, jets=JUPITER, days=11, eddies=4.4, festoons=0.2, lines=0.8, streaks=1.0, patches=1.2,
+                  bands=[(-90, 0.52), (-70, 0.56), (-60, 0.48), (-54, 0.34), (-47, 0.50), (-40, 0.76), (-33, 0.70), (-27, 0.52), (-20, 0.34), (-15, 0.25), (-10, 0.44), (-6, 0.72),
+                         (2, 0.86), (9, 0.80), (14, 0.50), (17, 0.32), (21, 0.66), (25, 0.78), (30, 0.52), (36, 0.28), (43, 0.20), (48, 0.40), (54, 0.56), (62, 0.48), (75, 0.44), (90, 0.34)],
+                  tones=[(-90, (0.94, 0.98, 2.1)), (-66, (0.97, 0.99, 1.75)), (-55, (0.98, 0.98, 1.15)), (-44, (1.0, 0.99, 0.85)), (-30, (1.0, 1.0, 1.0)), (-17, (1.04, 0.90, 0.7)), (-7, (1.0, 1.0, 0.75)),
+                         (3, (1.0, 0.99, 0.88)), (14, (1.02, 0.95, 0.75)), (23, (1.0, 1.0, 1.35)), (31, (1.0, 0.98, 1.2)), (41, (1.02, 0.90, 1.1)), (55, (0.98, 1.0, 1.5)), (70, (0.96, 0.96, 1.7)), (90, (0.92, 0.90, 1.6))],
+                  storms=ovals(162, -33, 6, 2.0) + ovals(163, 28, 5, 1.8, 45, "pale") + ovals(164, -17, 4, 2.2, 30, "barge", -1) + ovals(165, 47, 9, 1.1, 30) + ovals(166, -50, 10, 1.1, 30) + polar(167, 100),
+                  ramp=[(0.0, (142, 76, 24)), (0.25, (186, 121, 42)), (0.5, (214, 157, 59)), (0.75, (235, 180, 76)), (1.0, (252, 211, 120))],
+                  blush=(1.05, 0.93, 0.95), haze=(196, 148, 92), hood=0.2),
+    # Also only opacity and relief: loose banks of cloud for the few giants whose clouds have a colour of their own, for example Chaxiraxi.
+    # Closed bands look like a zebra there, and one picture for all makes them look alike
+    "clouds1": dict(seed=131, jets=RUST[0], fast=0.5, days=5, eddies=4.2, barrier=0.2, lines=0.4, streaks=1.0, patches=0.6, soft=6, storms=[], veil=(0.14, 0.82), banks=(0.44, 0.14, 2.2),
+                    bands=[(-90, 0.44), (-40, 0.50), (-18, 0.42), (5, 0.52), (30, 0.44), (90, 0.44)],
+                    ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
+    "clouds2": dict(seed=142, jets=JUPITER, fast=0.45, days=6, eddies=4.6, barrier=0.2, lines=0.3, streaks=0.8, patches=0.6, soft=4, storms=[], veil=(0.14, 0.82), banks=(0.44, 0.13, 2.8),
+                    bands=[(-90, 0.44), (-50, 0.42), (-31, 0.60), (-16, 0.38), (-4, 0.44), (9, 0.56), (24, 0.40), (45, 0.50), (90, 0.44)],
+                    ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
+    "clouds3": dict(seed=153, jets=GREY[0], fast=0.35, days=6, eddies=5.4, barrier=0.0, lines=0.3, streaks=0.7, patches=0.6, soft=8, storms=[], veil=(0.14, 0.82), banks=(0.50, 0.14, 1.6),
+                    bands=[(-90, 0.44), (-25, 0.54), (10, 0.45), (40, 0.52), (90, 0.44)],
+                    ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
 }
 
 # How much detail each finished picture has: coarse (2 to 31 waves around the planet) and fine (32 to 511), in percent of the brightness
 DETAIL = {"cream": (6.69, 4.02), "gold": (1.3, 0.91), "rust": (10.53, 8.71), "brown": (8.11, 6.57),
           "grey": (5.15, 4.49), "storm": (7.51, 4.42), "blue": (3.34, 2.36), "azure": (3.07, 2.31),
-          "pale": (0.63, 0.49), "balar": (3.56, 3.29), "fluorescent": (7.47, 4.77)}
+          "pale": (0.63, 0.49), "balar": (3.56, 3.29), "fluorescent": (7.47, 4.77), "amber": (3.39, 2.40)}
 
 
 # ---------------------------------------------------------------- wind
@@ -391,8 +406,15 @@ def colour(cfg, wind, now):
     v += cfg.get("patches", 1.0) * (0.085 * patches + (0.065 + 0.055 * pole) * mottle) + cfg.get("streaks", 1.0) * (0.085 - 0.06 * pole) * streaks
     red = 0.6 * fractal(p * np.float32(1.7), s + 3, 3) + 0.25 * mottle
 
-    if isinstance(cfg.get("veil"), tuple):
-        return np.repeat(0.90 * smoothstep(*cfg["veil"], v)[..., None], 3, -1)
+    if "banks" in cfg:  # loose banks of cloud with large holes, not rings around the planet
+        large, middle, flat = cfg["banks"]
+        rough = 0.35 + smoothstep(-0.5, 0.7, fractal(p * np.array([1.5, 1.5, 4.0], np.float32), s + 9, 2))  # smooth banks beside torn ones
+        v += large * fractal(p * np.array([1.0, 1.0, flat], np.float32), s + 5, 2, 0.55)
+        v += middle * rough * fractal(p * np.array([3.4, 3.4, 3.4 * flat], np.float32), s + 6, 4, 0.55)
+        v += 0.11 * (rough - 1) * streaks
+        v -= 0.21 * smoothstep(48, 80, np.abs(deg))  # thin at the poles, but not bare
+        relief = 0.76 + 0.24 * smoothstep(-0.9, 0.9, rough * (0.9 * streaks + 0.7 * mottle) + 1.8 * (v - 0.6))  # high tops are brighter
+        return np.stack([0.90 * smoothstep(*cfg["veil"], v), relief, relief], -1)
     if cfg.get("veil"):
         thin = 0.6 * fractal(p * np.array([1.6, 1.6, 9.0], np.float32), s + 5, 5, 0.6) + 0.5 * patches
         return np.repeat(np.clip(0.065 + 0.075 * thin, 0, 0.35)[..., None], 3, -1)
@@ -420,6 +442,9 @@ def colour(cfg, wind, now):
 
     v = np.clip(v, 0, 1)
     rgb = np.stack([np.interp(v, stops, table[:, c]) for c in range(3)], -1).astype(np.float32)
+    if "tones" in cfg:
+        at, tones = zip(*cfg["tones"])
+        rgb *= np.stack([np.interp(deg, at, np.array(tones)[:, c]) for c in range(3)], -1).astype(np.float32)
     lean = np.array(cfg["blush"], np.float32)
     rgb *= 1 + (lean - 1) * np.clip(red, -1.5, 3)[..., None]
     haze = np.array(cfg["haze"], np.float32)
@@ -630,7 +655,8 @@ def main():
         if "--check" not in args:
             eight = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
             if GIANTS[name].get("veil"):
-                Image.fromarray(np.concatenate([np.full_like(eight, 255), eight[..., :1]], -1), "RGBA").save(path)
+                light = eight[..., 1:2] if "banks" in GIANTS[name] else np.full_like(eight[..., :1], 255)
+                Image.fromarray(np.concatenate([light, light, light, eight[..., :1]], -1), "RGBA").save(path)
             else:
                 Image.fromarray(eight, "RGB").save(path, quality=94, subsampling=0)
         waves = octaves(rgb)

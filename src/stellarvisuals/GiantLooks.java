@@ -27,8 +27,8 @@ public final class GiantLooks {
 
     static final String FOLDER = "graphics/svfx/planets/svfx_giant_";
     static final String HAZE = FOLDER + "haze.png";
-    /** Thick bands of cloud, for giants that have always had two colours. */
-    static final String CLOUDS = FOLDER + "clouds.png";
+    /** Loose banks of thick cloud, for giants that have always had two colours. Several, or they would all look alike. */
+    static final List<String> CLOUDS = List.of(FOLDER + "clouds1.png", FOLDER + "clouds2.png", FOLDER + "clouds3.png");
 
     /** The pictures of tools/make_giants.py with their average colour. The script reads this list and stops if a colour is off. */
     public enum Look {
@@ -42,6 +42,8 @@ public final class GiantLooks {
         AZURE("azure", 78, 154, 195),
         PALE("pale", 174, 221, 229),
         BALAR("balar", 92, 154, 197),
+        /** Changes its colour from band to band like the game's old picture. For hand-made giants with two colours. */
+        AMBER("amber", 213, 152, 66),
         FLUORESCENT("fluorescent", 37, 26, 143);
 
         final Color average;
@@ -71,7 +73,7 @@ public final class GiantLooks {
      *
      * @param tint    the picture is multiplied by it
      * @param edge    the bright band around the planet
-     * @param cloudPicture HAZE, CLOUDS or a picture of another mod
+     * @param cloudPicture HAZE, one of CLOUDS or a picture of another mod
      * @param clouds  colour of the clouds
      * @param flipped upside down, so that two planets with the same picture differ
      */
@@ -104,6 +106,16 @@ public final class GiantLooks {
 
     /** StarSystemGenerator builds IDs like this. Every other giant was placed by hand, by the game or a mod. */
     private static final String GENERATED = ":planet_";
+    private record Banks(int picture, boolean flipped) {
+    }
+
+    /** The game's own giants with two colours. Chosen by hand, so that those with similar colours don't get the same clouds. Others get theirs by chance. */
+    private static final Map<String, Banks> BANKS = Map.of(
+            "duzahk1", new Banks(1, false), "chaxiraxi", new Banks(1, false), // tilted differently
+            "melikah", new Banks(2, false), "yggdrasil", new Banks(2, false),
+            "elada", new Banks(0, false), "typhon", new Banks(0, false),
+            "penelope4", new Banks(0, true), "kumari_aru", new Banks(1, true),
+            "chupi_orco", new Banks(2, true), "satanazes", new Banks(2, true));
     private static final String BALAR = "balar";
     private static final String FLUORESCENT = "US_fluorescent";
 
@@ -231,6 +243,9 @@ public final class GiantLooks {
         // for example when they bombard it
         boolean generated = isGenerated(id), ownClouds = !Objects.equals(spec.getCloudColor(), type.getCloudColor());
         boolean thick = generated ? ownClouds : hasTwoColours(spec, type);
+        if (thick && look == Look.GOLD && !generated && spec.getPlanetType().equals("gas_giant")) { // the only type whose old colours fit
+            look = Look.AMBER; // gold hardly changes its colour, under a strong tint it becomes a single one
+        }
         Color tint;
         if (look == Look.BALAR) {
             tint = Color.WHITE; // the picture was made for it
@@ -242,7 +257,7 @@ public final class GiantLooks {
         Color seen = multiply(look.average, tint);
 
         // The generator mixes an edge for every planet from the type's colour and the tint, so there it says nothing
-        boolean ownEdge = generated ? ownClouds : !Objects.equals(spec.getAtmosphereColor(), type.getAtmosphereColor());
+        boolean ownEdge = generated ? ownClouds : thick || !Objects.equals(spec.getAtmosphereColor(), type.getAtmosphereColor());
         Color edge = ownEdge ? spec.getAtmosphereColor() : scale(seen, 0.62f, spec.getAtmosphereColor().getAlpha());
         Color clouds = ownClouds ? withAlpha(spec.getCloudColor(), 255) : scale(seen, 1.12f, 255);
         if (thick) {
@@ -251,7 +266,14 @@ public final class GiantLooks {
         if (ownPicture) {
             clouds = spec.getCloudColor();
         }
-        return new Style(look, tint, edge, ownPicture ? spec.getCloudTexture() : thick ? CLOUDS : HAZE, clouds, generated && look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f);
+        boolean flipped = generated ? look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f : look == Look.AMBER && banks(id).flipped;
+        String cloudPicture = ownPicture ? spec.getCloudTexture() : thick ? CLOUDS.get(banks(id).picture) : HAZE;
+        return new Style(look, tint, edge, cloudPicture, clouds, flipped);
+    }
+
+    private static Banks banks(String id) {
+        Banks known = BANKS.get(id);
+        return known != null ? known : new Banks((int) (StarLooks.seed(id + "clouds") * CLOUDS.size()), StarLooks.seed(id + "flipped") < 0.5f);
     }
 
     private static boolean isGenerated(String id) {

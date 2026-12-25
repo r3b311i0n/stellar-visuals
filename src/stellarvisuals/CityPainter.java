@@ -17,7 +17,6 @@ import com.fs.starfarer.api.campaign.CampaignClockAPI;
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
-import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
@@ -87,9 +86,11 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         int slot = -1;
         long paintedAt = 0L;
         PlanetSpec copy;
+        /** Whether the planet needs another copy than the one it has. */
+        boolean stale = false;
         Color star;
 
-        City(PlanetAPI planet, PlanetSpec own, CityLooks.Glow kind, CityLights.State state) {
+        City(PlanetAPI planet, PlanetSpec own, CityLooks.Glow kind, CityLights.State state, Color star) {
             id = planet.getId();
             surface = own.getTexture();
             glow = own.getGlowTexture();
@@ -98,7 +99,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
             look = CityLooks.of(id, own.getPlanetType(), planet::hasCondition);
             this.kind = kind;
             this.state = state;
-            star = starlight(planet);
+            this.star = star;
         }
 
         /** @return false if the planet has changed so much that everything has to begin again */
@@ -264,7 +265,8 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         return kind == CityLooks.Glow.CITY || kind == CityLooks.Glow.HAZE && CityLooks.skyOf(planet.getId()) == CityLooks.Sky.AURORA;
     }
 
-    /** The mark itself has no end. It goes away with the last of the entries it needs, one for each attacker. */
+    /** The mark itself has no end. It goes away with the last of the entries it needs, one for each attacker.
+     *  @return whole days, or the picture would be painted again all the time */
     private static float daysOfRepair(MemoryAPI memory) {
         float days = 0f;
         if (memory.getBoolean(MemFlags.RECENTLY_BOMBARDED)) {
@@ -272,7 +274,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
                 days = Math.max(days, memory.getExpire(attacker));
             }
         }
-        return days;
+        return (float) Math.ceil(days);
     }
 
     /** Looks at every world of the system. @param arrival whether this is the first time */
@@ -308,7 +310,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
             city = null;
         }
         if (city == null) {
-            city = new City(planet, own, kind, state);
+            city = new City(planet, own, kind, state, starlight(planet));
         }
         city.state = state;
         city.settled = goal.alive() == 0f ? new CityLights.State(state.size(), 0f, state.damage()) : goal;
@@ -319,7 +321,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         }
         if (out != city.dark) {
             city.dark = out;
-            city.copy = null;
+            city.stale = true; // the planet still has the old copy, so it isn't forgotten yet
             city.painted = null;
             free(city);
         }
@@ -348,16 +350,24 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
                 continue;
             }
             Color star = starlight(planet);
-            if (city.copy == null || world.getGraphics().getSpec() != city.copy || !star.equals(city.star)) {
+            if (city.copy == null || city.stale || world.getGraphics().getSpec() != city.copy || !star.equals(city.star)) {
                 city.copy = city.dark ? dress(world, null, null) : dress(world, picture(city.slot), CityLooks.light(city.look, star));
                 city.star = star;
+                city.stale = false;
             }
         }
     }
 
-    private static Color starlight(PlanetAPI planet) {
-        SectorEntityToken star = planet.getLightSource();
-        return star == null || star.getLightColor() == null ? Color.WHITE : star.getLightColor();
+    /**
+     * What the game draws the planet with. Its light source has another colour if it is the point between two stars or a distant companion.
+     * Outside the current system, planets only know their light some frames after loading.
+     */
+    private Color starlight(PlanetAPI planet) {
+        Color light = planet.getLightColor();
+        if (light == null && place instanceof StarSystemAPI system) {
+            light = system.getLightColor();
+        }
+        return light == null ? Color.WHITE : light;
     }
 
     /**

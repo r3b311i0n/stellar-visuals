@@ -230,7 +230,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     }
 
     /** Dwellers have no hull that could glow or burn. The game leaves out its own debris and explosions for such ships. */
-    private static boolean isMetal(ShipAPI ship) {
+    static boolean isMetal(ShipAPI ship) {
         return ship.isSpawnDebris() && !ship.isNoDamagedExplosions();
     }
 
@@ -404,7 +404,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
     }
 
-    private static void follow(HullSpots spots) {
+    static void follow(HullSpots spots) {
         for (int n = 0; n < spots.pool.alive(); n++) {
             int i = spots.pool.oldest(n);
             if (!(spots.ship(i) instanceof ShipAPI ship)) {

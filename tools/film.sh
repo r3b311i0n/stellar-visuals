@@ -1,0 +1,29 @@
+#!/bin/sh
+# Films effects that have to be judged in motion. Usage: tools/film.sh output.mp4 scene [scene...], up to four side by side
+# Example: TILE=480 tools/film.sh out.mp4 hurt:eagle:film6:vanilla:moves hurt:eagle:film6:ours:moves
+# "film6" stands for six seconds with 30 pictures each. Needs ffmpeg on the PATH.
+out=$1
+shift
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+n=0
+inputs=
+for scene in "$@"; do
+	COLS=10 sh "$here/preview.sh" "$(cygpath -m "$work")/$n.png" "$scene" > "$work/$n.log" 2>&1 &
+	inputs="$inputs $n"
+	n=$((n + 1))
+done
+wait
+files=
+filter=
+row=
+for i in $inputs; do
+	[ -f "$work/$i.png" ] || { cat "$work/$i.log"; exit 1; }
+	count=$(echo "$@" | cut -d' ' -f$((i + 1)) | sed 's/.*:film\([0-9]*\).*/\1/')
+	files="$files -i $work/$i.png"
+	filter="$filter[$i:v]untile=10x$((count * 3)),setpts=N/30/TB[v$i];"
+	row="$row[v$i]"
+done
+[ $n -gt 1 ] && filter="$filter${row}hstack=inputs=$n[v]" || filter="${filter}[v0]null[v]"
+ffmpeg -y -loglevel error $files -filter_complex "$filter" -map "[v]" -r 30 -c:v libx264 -crf 16 -pix_fmt yuv420p "$out" && echo "Wrote $out"

@@ -27,8 +27,8 @@ import org.lwjgl.opengl.PixelFormat;
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
- * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...],
- * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails and Weapons at the end.
+ * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
+ * or hurt:hull:seconds:look[:option...], see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails, Weapons and Hurts at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -80,6 +80,8 @@ public class ShaderPreview {
                 Fields.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("storm:") && arg.contains(":strip:")) {
                 Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9.]*")) {
+                tiles.addAll(Hurts.tiles(arg));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
                 tiles.addAll(Weapons.tiles(arg));
             } else {
@@ -121,7 +123,7 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "hurt").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -135,6 +137,7 @@ public class ShaderPreview {
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
+                    case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
                     case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -269,7 +272,10 @@ public class ShaderPreview {
     }
 
     static int texture(Path file) throws Exception {
-        BufferedImage img = ImageIO.read(file.toFile());
+        return texture(ImageIO.read(file.toFile()));
+    }
+
+    static int texture(BufferedImage img) {
         int w = img.getWidth(), h = img.getHeight();
         int[] argb = img.getRGB(0, 0, w, h, null, 0, w);
         ByteBuffer data = BufferUtils.createByteBuffer(w * h * 4);
@@ -292,12 +298,13 @@ public class ShaderPreview {
     static void read(BufferedImage sheet, int left, int top) {
         ByteBuffer px = BufferUtils.createByteBuffer(TILE * TILE * 4);
         GL11.glReadPixels(0, 0, TILE, TILE, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+        int[] row = new int[TILE];
         for (int y = 0; y < TILE; y++) {
             for (int x = 0; x < TILE; x++) {
                 int i = (y * TILE + x) * 4;
-                sheet.setRGB(left + x, top + TILE - 1 - y,
-                        (px.get(i) & 255) << 16 | (px.get(i + 1) & 255) << 8 | (px.get(i + 2) & 255));
+                row[x] = (px.get(i) & 255) << 16 | (px.get(i + 1) & 255) << 8 | (px.get(i + 2) & 255);
             }
+            sheet.setRGB(left, top + TILE - 1 - y, TILE, 1, row, 0, TILE);
         }
     }
 
@@ -2503,9 +2510,12 @@ public class ShaderPreview {
 
         static List<Slot> slots(String hull) throws Exception {
             String json = Files.readString(core.resolve("data/hulls/" + hull + ".ship")).replaceAll("#[^\\n]*", "");
+            List<Slot> slots = new ArrayList<>();
+            if (!json.contains("\"engineSlots\"")) {
+                return slots; // a module of a station
+            }
             String list = json.substring(json.indexOf("\"engineSlots\""));
             list = list.substring(0, list.indexOf("\n    ]"));
-            List<Slot> slots = new ArrayList<>();
             for (String part : list.split("\\{")) {
                 if (!part.contains("\"length\"")) continue;
                 String style = Booms.find(part, "\"style\":\\s*\"(\\w+)\"");
@@ -2949,11 +2959,29 @@ public class ShaderPreview {
                     }
                 }
             }
+            boolean hurt = options.contains("hurt");
+            var damage = new stellarvisuals.HurtFx(new Random(4), Booms.STRENGTH);
+            Hurts.Ship[] damaged = new Hurts.Ship[ships];
+            if (hurt) {
+                for (int i = 1; i < ships; i += 3) {
+                    damaged[i] = new Hurts.Ship("eagle", hurtHull(i), i, false);
+                }
+                for (float t = 0f; t < time; t += 1 / 60f) {
+                    damage.advance(1 / 60f);
+                    for (int i = 1; i < ships; i += 3) {
+                        damaged[i].advance(damage, shipX(i), shipY(i), i < 16 ? 90f : 270f);
+                    }
+                }
+            }
             for (int i = 0; i < ships; i++) {
                 GL11.glPushMatrix();
                 GL11.glTranslatef(shipX(i), shipY(i), 0f);
                 GL11.glRotatef(i < 16 ? 0f : 180f, 0f, 0f, 1f);
-                ship();
+                if (hurt && i % 3 == 1) {
+                    damaged[i].picture();
+                } else {
+                    ship();
+                }
                 if (i % 3 == 0) {
                     shieldBubble(new Color(125, 125, 255), 0f, (float) Math.PI, 0f, 0f, 1f);
                 }
@@ -2965,12 +2993,20 @@ public class ShaderPreview {
                 }
             }
             int smoke = look.equals("vanilla") ? 0 : smoke(fx);
+            if (hurt && !look.equals("vanilla")) {
+                Hurts.effects(damage);
+            }
             for (Drawing drawing : look.equals("only") ? List.<Drawing>of() : vanilla) {
                 drawing.draw();
             }
             if (!look.equals("vanilla")) {
                 System.out.printf("%.2f s: %d smoke, %d light. Most in use: %s%n", time, smoke, light(fx), fx);
             }
+        }
+
+        /** A third of the ships is damaged, in three steps. */
+        static float hurtHull(int i) {
+            return new float[]{0.45f, 0.20f, 0.10f}[i / 3 % 3];
         }
 
         static float shipX(int i) {
@@ -3286,6 +3322,368 @@ public class ShaderPreview {
                 if (cells.length > at && cells[1].equals(id)) return cells[at];
             }
             throw new IllegalArgumentException("No weapon " + id);
+        }
+    }
+
+    /**
+     * A ship that has lost armour, ten seconds after the last hit: hurt:hull:seconds:look[:option...], or "strip" for four moments,
+     * or "film6" for six seconds with 30 pictures each, see tools/film.sh.
+     * Looks: vanilla (the game's damage marks with their flicker, and its engine flames), ours, or plain (ours without the smoke).
+     * Options: hull0.2 (share of its hull that is left), moves (at its usual speed, or speed80), turns, module, bright, black, white, weapon (one that
+     * is disabled, with GraphicsLib's smoke), only (without the ship), seed3 (other holes), and a number for the zoom. MEASURE=600 in front prints the time per frame.
+     */
+    static class Hurts {
+        static final float DT = 1 / 60f;
+
+        static List<String> tiles(String arg) {
+            String[] t = arg.split(":");
+            List<String> result = new ArrayList<>();
+            if (t[2].equals("strip")) {
+                for (String time : List.of("1", "3", "6", "9")) {
+                    result.add(arg.replace(":strip:", ":" + time + ":"));
+                }
+            } else {
+                float seconds = Float.parseFloat(t[2].substring(4));
+                for (int i = 0; i < seconds * 30; i++) {
+                    result.add(arg.replace(":" + t[2] + ":", ":" + (3f + i / 30f) + ":"));
+                }
+            }
+            return result;
+        }
+
+        /** One ship with holes in its armour. */
+        static class Ship {
+            final Engines.Body body;
+            final String name;
+            final float hull, cell;
+            final int leftOf, below;
+            final float[][] armour;
+            final float[] outline;
+            final stellarvisuals.HurtPlaces places;
+            static final Map<String, Integer> pictures = new HashMap<>();
+            static final Map<String, List<Mark>> allMarks = new HashMap<>();
+            final String key;
+            /** How bright each damage mark flashes at the moment, up to 255, and the seconds until it may flash again. */
+            float[] flash = new float[0], wait = new float[0];
+            /** Of the marks, 255 right after a hit. */
+            float heat = 55f, wave = 0f;
+            final Random flicker;
+
+            /** A damage mark of the game: its glow cut to the hull, its place from the ship's centre, and how much of the armour is gone. */
+            record Mark(int glow, float x, float y, float half, float gone) {}
+
+            Ship(String name, float hull, int seed, boolean module) throws Exception {
+                this.name = name;
+                this.hull = hull;
+                key = name + hull + "/" + seed;
+                flicker = new Random(seed * 13L + 5L);
+                body = Engines.body(name);
+                String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+                String[] numbers = Booms.find(json, "\"bounds\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
+                int corners = numbers.length / 2;
+                outline = new float[corners * 4];
+                for (int i = 0; i < corners; i++) {
+                    int next = (i + 1) % corners;
+                    outline[4 * i] = Float.parseFloat(numbers[2 * i]);
+                    outline[4 * i + 1] = Float.parseFloat(numbers[2 * i + 1]);
+                    outline[4 * i + 2] = Float.parseFloat(numbers[2 * next]);
+                    outline[4 * i + 3] = Float.parseFloat(numbers[2 * next + 1]);
+                }
+                cell = Math.max(15f, Math.min(30f, body.height() / 10f));
+                leftOf = 4 + (int) Math.ceil(body.width() / 2 / cell);
+                below = 4 + (int) Math.ceil(body.height() / 2 / cell);
+                armour = new float[2 * leftOf][2 * below];
+                Random random = new Random(seed * 77L + name.hashCode());
+                for (float[] column : armour) {
+                    for (int i = 0; i < column.length; i++) {
+                        column[i] = 0.75f + 0.25f * random.nextFloat();
+                    }
+                }
+                // Hits come in groups: a hole each, with weaker armour around it
+                int holes = (int) ((1f - hull) * (4f + body.height() / 40f));
+                for (int n = 0; n < holes; n++) {
+                    int side = random.nextInt(corners) * 4;
+                    float share = random.nextFloat(), depth = 0.45f + 0.5f * random.nextFloat();
+                    float x = depth * (outline[side] + share * (outline[side + 2] - outline[side]));
+                    float y = depth * (outline[side + 1] + share * (outline[side + 3] - outline[side + 1]));
+                    float radius = cell * (1f + 1.2f * random.nextFloat());
+                    for (int c = 0; c < armour.length; c++) {
+                        for (int r = 0; r < armour[c].length; r++) {
+                            float distance = (float) Math.hypot((r - below + 0.5f) * cell - x, (leftOf - c - 0.5f) * cell - y) / radius;
+                            armour[c][r] = Math.min(armour[c][r], distance < 0.9f ? 0.02f : 0.02f + 0.8f * (distance - 0.9f));
+                        }
+                    }
+                }
+                places = new stellarvisuals.HurtPlaces(key, stellarvisuals.HurtFx.Size.valueOf(size()), module, outline, armour.length, armour[0].length,
+                        leftOf, below, cell, seed);
+            }
+
+            String size() throws Exception {
+                String size = Booms.hull(name).size();
+                return size.equals("CAPITAL_SHIP") ? "CAPITAL" : size;
+            }
+
+            /** @param facing in degrees */
+            void advance(stellarvisuals.HurtFx fx, float x, float y, float facing) throws Exception {
+                marks();
+                places.advance(DT, false, x, y, (float) Math.toRadians(facing), hull, armour, 1f, null, fx);
+            }
+
+            /** Like renderers.damage.D and G: the marks cool down, and each flashes by itself now and then, more often with less hull. */
+            void marks() throws Exception {
+                if (!pictures.containsKey(key)) {
+                    prepare();
+                }
+                List<Mark> marks = allMarks.get(key);
+                if (flash.length != marks.size()) {
+                    flash = new float[marks.size()];
+                    wait = new float[marks.size()];
+                }
+                heat = Math.max(0f, heat - 20f * DT);
+                wave += DT * (2f - hull);
+                for (int i = 0; i < flash.length; i++) {
+                    float calm = hull * marks.get(i).gone();
+                    flash[i] = Math.max(0f, flash[i] - 1000f * DT);
+                    if ((wait[i] -= DT) <= 0f) {
+                        wait[i] = 0.175f + 0.325f * calm;
+                        if (flicker.nextFloat() < 0.03f) {
+                            flash[i] = 100f + 155f * flicker.nextFloat() * (1f - calm);
+                        }
+                    }
+                }
+            }
+
+            /** With its bow up and its centre at 0, and the game's damage marks: dark ones where a cell has less than 90% of its armour. */
+            void picture() throws Exception {
+                if (!pictures.containsKey(key)) {
+                    prepare();
+                }
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, pictures.get(key));
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glColor4f(1f, 1f, 1f, 1f);
+                float x = -body.centreX(), y = -body.centreY();
+                Rocks.corners(x, y, x + body.width(), y + body.height(), 0, 0, 1, 1);
+                List<Mark> marks = allMarks.get(key);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                for (int i = 0; i < flash.length; i++) {
+                    Mark m = marks.get(i);
+                    float light = Math.min(1f, (heat + flash[i]) / 255f) * (0.9f + 0.1f * (float) Math.sin(wave + i));
+                    if (light > 0f) {
+                        GL11.glBindTexture(GL11.GL_TEXTURE_2D, m.glow());
+                        GL11.glColor4f(1f, 0.65f * light, 0.25f * light, light);
+                        Rocks.corners(m.x() - m.half(), m.y() - m.half(), m.x() + m.half(), m.y() + m.half(), 0, 0, 1, 1);
+                    }
+                }
+            }
+
+            private void prepare() throws Exception {
+                BufferedImage plain = ImageIO.read(body.sprite().toFile());
+                int w = plain.getWidth(), h = plain.getHeight();
+                BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                img.createGraphics().drawImage(plain, 0, 0, null);
+                BufferedImage sheet = ImageIO.read(core.resolve("graphics/damage/damage_decal_sheet_base.png").toFile());
+                BufferedImage glows = ImageIO.read(core.resolve("graphics/damage/damage_decal_sheet_glow.png").toFile());
+                var g = img.createGraphics();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                Random random = new Random(key.hashCode());
+                List<Mark> marks = new ArrayList<>();
+                for (int c = 2; c < armour.length - 2; c++) {
+                    for (int r = 2; r < armour[c].length - 2; r++) {
+                        float left = (leftOf - c - 0.5f) * cell, forward = (r - below + 0.5f) * cell;
+                        float size = Math.max(40f, 1.5f * cell) * (1f + 0.5f * random.nextFloat());
+                        int column = random.nextInt(2), row = random.nextInt(3), s = (int) (size / 2);
+                        double turn = Math.PI * 2 * random.nextFloat();
+                        if (armour[c][r] >= 0.9f) {
+                            continue;
+                        }
+                        int atX = Math.round(body.centreX() - left), atY = Math.round(h - body.centreY() - forward);
+                        // The glow, only where the ship is
+                        BufferedImage glow = new BufferedImage(2 * s, 2 * s, BufferedImage.TYPE_INT_ARGB);
+                        var gg = glow.createGraphics();
+                        gg.drawImage(plain, s - atX, s - atY, null);
+                        boolean onHull = false;
+                        for (int i = 0; i < 4 * s * s && !onHull; i++) {
+                            onHull = glow.getRGB(i % (2 * s), i / (2 * s)) >>> 24 > 128;
+                        }
+                        BufferedImage turned = new BufferedImage(2 * s, 2 * s, BufferedImage.TYPE_INT_ARGB);
+                        var tg = turned.createGraphics();
+                        tg.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                        tg.rotate(turn, s, s);
+                        tg.drawImage(glows, 0, 0, 2 * s, 2 * s, column * 48, 112 + row * 48, column * 48 + 48, 160 + row * 48, null);
+                        tg.dispose();
+                        gg.setComposite(java.awt.AlphaComposite.SrcIn);
+                        gg.drawImage(turned, 0, 0, null);
+                        gg.dispose();
+                        if (onHull) {
+                            marks.add(new Mark(texture(glow), atX - body.centreX(), h - body.centreY() - atY, s, 1f - armour[c][r]));
+                        }
+                        var old = g.getTransform();
+                        g.translate(atX, atY);
+                        g.rotate(turn);
+                        g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_ATOP, 1f - armour[c][r]));
+                        g.drawImage(sheet, -s, -s, s, s, column * 48, 112 + row * 48, column * 48 + 48, 160 + row * 48, null);
+                        g.setTransform(old);
+                    }
+                }
+                g.dispose();
+                int id = texture(img);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+                GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+                pictures.put(key, id);
+                allMarks.put(key, marks);
+            }
+        }
+
+        /** A ship under way. Films ask for one moment after the other, so it goes on from the last one. */
+        static class Course {
+            final Ship ship;
+            final stellarvisuals.HurtFx fx;
+            final Random random = new Random(9);
+            final List<float[]> puffs = new ArrayList<>();
+            float x = 0f, y = 0f, facing = 90f;
+            int steps = 0;
+
+            Course(Ship ship, stellarvisuals.HurtFx fx) {
+                this.ship = ship;
+                this.fx = fx;
+            }
+        }
+
+        static final Map<String, Course> courses = new HashMap<>();
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            float hull = 0.2f, zoom = 0f, speed = 0f, turning = 0f;
+            int seed = 1;
+            for (String option : options) {
+                if (option.matches("hull[0-9.]+")) hull = Float.parseFloat(option.substring(4));
+                if (option.matches("speed[0-9.]+")) speed = Float.parseFloat(option.substring(5));
+                if (option.matches("seed[0-9]+")) seed = Integer.parseInt(option.substring(4));
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            if (Integer.getInteger("measure", 0) > 0) {
+                measure(name, zoom, Integer.getInteger("measure"));
+            }
+            String key = name + look + options;
+            Course course = courses.get(key);
+            if (course == null || course.steps * DT > time) {
+                course = new Course(new Ship(name, hull, seed, options.contains("module")),
+                        new stellarvisuals.HurtFx(new Random(seed), Booms.STRENGTH));
+                courses.put(key, course);
+            }
+            Ship ship = course.ship;
+            var fx = course.fx;
+            String size = ship.size();
+            if (options.contains("moves")) {
+                speed = switch (size) { case "FRIGATE" -> 100f; case "DESTROYER" -> 75f; case "CRUISER" -> 50f; default -> 30f; };
+            }
+            if (options.contains("turns")) {
+                turning = switch (size) { case "FRIGATE" -> 60f; case "DESTROYER" -> 35f; case "CRUISER" -> 20f; default -> 8f; };
+            }
+            if (zoom == 0f) {
+                zoom = Math.min(2f, TILE / (ship.body.height() + 130f));
+            }
+            if (options.contains("black") || options.contains("white")) { // both together show how much the smoke hides
+                Rocks.view(zoom);
+                float shade = options.contains("white") ? 1f : 0f;
+                GL11.glClearColor(shade, shade, shade, 1f);
+                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+            } else {
+                Booms.backdrop(zoom, options.contains("bright"));
+            }
+            float gunX = 0.18f * ship.body.width(), gunY = 0.12f * ship.body.height();
+            Random random = course.random;
+            List<float[]> puffs = course.puffs;
+            // Up, or in a circle. The view follows the ship
+            float x = course.x, y = course.y, facing = course.facing;
+            for (int i = course.steps + 1; i * DT <= time + 1e-4f; i++) {
+                facing += turning * DT;
+                x += speed * DT * (float) Math.cos(Math.toRadians(facing));
+                y += speed * DT * (float) Math.sin(Math.toRadians(facing));
+                fx.advance(DT);
+                ship.advance(fx, x, y, facing);
+                course.steps = i;
+                if (options.contains("weapon") && i % 6 == 0) { // GraphicsLib: a dark and a grey puff every 0.1 s
+                    float cos = (float) Math.cos(Math.toRadians(facing - 90)), sin = (float) Math.sin(Math.toRadians(facing - 90));
+                    float atX = x + gunX * cos - gunY * sin, atY = y + gunX * sin + gunY * cos;
+                    for (int kind = 0; kind < 2; kind++) {
+                        double way = 2 * Math.PI * random.nextFloat();
+                        float fast = 5f * random.nextFloat(), wide = (48f + 24f * random.nextFloat()) * (kind == 0 ? 1f : 0.5f);
+                        puffs.add(new float[]{atX, atY, fast * (float) Math.cos(way), fast * (float) Math.sin(way), i * DT, kind == 0 ? 4f : 3f, wide, kind});
+                    }
+                }
+            }
+            course.x = x;
+            course.y = y;
+            course.facing = facing;
+            GL11.glTranslatef(-x, -y, 0f);
+            if (!options.contains("only")) {
+                GL11.glPushMatrix();
+                GL11.glTranslatef(x, y, 0f);
+                GL11.glRotatef(facing - 90f, 0f, 0f, 1f);
+                ship.picture();
+                GL11.glPopMatrix();
+                Engines.start = 3f;
+                Engines.alpha = 1f;
+                Engines.flames(ship.body.slots(), x, y, facing, Engines.state(speed > 0f ? "full" : "idle"), look.equals("vanilla") ? "vanilla" : "ours",
+                        ship.body.kind());
+            }
+            if (!look.equals("vanilla") && !look.equals("plain")) {
+                for (int i = 0; i < fx.glow.pool.capacity; i++) {
+                    fx.glow.place(i, x, y, (float) Math.toRadians(facing), 1f);
+                }
+                effects(fx);
+                System.out.printf("%s %.2f s: smokes in %d places. Most in use: %s%n", name, time, ship.places.smoking(), fx);
+            }
+            for (float[] p : puffs) {
+                float age = time - p[4];
+                if (age < p[5]) {
+                    Color colour = p[7] == 0f ? new Color(25, 12, 2) : new Color(88, 75, 65);
+                    float wide = p[6] * (1f + 0.25f * age / p[5]);
+                    Rocks.picture(core.resolve("graphics/fx/smoke32.png"), p[0] + p[2] * age, p[1] + p[3] * age, wide, wide, 0f, colour,
+                            0.098f * (1f - age / p[5]), false);
+                }
+            }
+        }
+
+        /** Time per frame for some ships of this kind that smoke in all places, spread over the view. */
+        static void measure(String name, float zoom, int times) throws Exception {
+            for (int count : new int[]{1, 15, 30}) {
+                var fx = new stellarvisuals.HurtFx(new Random(1), 1f);
+                List<Ship> ships = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    ships.add(new Ship(name, 0.1f, i, false));
+                }
+                long moved = 0, drawn = 0;
+                for (int n = -360; n < times; n++) {
+                    long start = System.nanoTime();
+                    fx.advance(DT);
+                    for (int i = 0; i < count; i++) {
+                        ships.get(i).places.advance(DT, false, ((i % 6 + 0.5f) / 6 - 0.5f) * TILE / zoom, ((i / 6 + 0.5f) / 5 - 0.5f) * TILE / zoom, 1f, 0.1f,
+                                ships.get(i).armour, 1f, null, fx);
+                    }
+                    long middle = System.nanoTime();
+                    if (n >= 0) {
+                        GL11.glFinish();
+                        long before = System.nanoTime();
+                        effects(fx);
+                        GL11.glFinish();
+                        moved += middle - start;
+                        drawn += System.nanoTime() - before;
+                    }
+                }
+                System.out.printf("%d x %s: %.3f ms to move, %.3f ms to draw, %s%n", count, name, moved / 1e6 / times, drawn / 1e6 / times, fx);
+            }
+        }
+
+        /** In the same order as SmokeRenderer. */
+        static void effects(stellarvisuals.HurtFx fx) throws Exception {
+            int smoke = Booms.sheet("smoke"), light = Booms.sheet("light");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e5f, -1e5f, 2e5f, 2e5f, 1f);
+            batch.drawLight(fx.glow.pool, light);
+            batch.drawSmoke(fx.smoke, smoke);
+            batch.end();
         }
     }
 }

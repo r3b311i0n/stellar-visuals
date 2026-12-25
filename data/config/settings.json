@@ -118,6 +118,7 @@
 		"svfx_explosions":"stellarvisuals.ShipExplosions",
 		"svfx_engines":"stellarvisuals.EngineFlames",
 		"svfx_weapons":"stellarvisuals.CombatWeapons",
+		"svfx_damage":"stellarvisuals.ShipSmoke",
 		"svfx_log":"stellarvisuals.BattleLog",
 	},
 }

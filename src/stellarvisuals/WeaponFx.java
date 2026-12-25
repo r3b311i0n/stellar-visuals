@@ -12,7 +12,9 @@ public final class WeaponFx {
     /** Units on the screen, below which an effect does with fewer particles. */
     private static final float SMALL = 20f;
 
-    public final FxPool smoke = new FxPool(150), flashes = new FxPool(200), sparks = new FxPool(1500);
+    public final FxPool smoke = new FxPool(150), flashes = new FxPool(200), sparks = new FxPool(1200);
+    /** Hot metal, and the dark spots under it. */
+    public final HullSpots glow = new HullSpots(300), soot = new HullSpots(100);
     public final ShieldArcs shields = new ShieldArcs(80);
 
     private final Random random;
@@ -31,8 +33,11 @@ public final class WeaponFx {
      *
      * @param driftX    speed of the ship at this place, never that of the shot
      * @param direction away from the ship, in radians
+     * @param ship      whatever the caller uses to find the ship again
+     * @param shipX     its centre
+     * @param facing    where its bow points, in radians
      */
-    public record Spot(float x, float y, float driftX, float driftY, float direction) {
+    public record Spot(float x, float y, float driftX, float driftY, float direction, Object ship, float shipX, float shipY, float facing) {
     }
 
     public WeaponFx(Random random, float strength) {
@@ -45,6 +50,8 @@ public final class WeaponFx {
         smoke.advance(amount);
         flashes.advance(amount);
         sparks.advance(amount);
+        glow.pool.advance(amount);
+        soot.pool.advance(amount);
         shields.advance(amount);
     }
 
@@ -235,26 +242,27 @@ public final class WeaponFx {
     /**
      * Metal that glows for a while where it was hit.
      *
-     * @param soot how likely there is a dark spot under it. Without, the glow looks pale on a bright hull
+     * @param dark how likely there is a dark spot under it. Without, the glow looks pale on a bright hull
      */
-    private void molten(Spot spot, float size, float seconds, float soot, float brightness) {
-        // A shot is stopped at the edge of the hull, and there is nothing outside it that could glow
-        float x = spot.x - 0.09f * size * (float) Math.cos(spot.direction), y = spot.y - 0.09f * size * (float) Math.sin(spot.direction);
-        if (random.nextFloat() < soot * smoke.room(0f)) {
-            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x, y, spot.driftX, spot.driftY, 0f, seconds * 1.4f);
-            smoke.size[p] = size * 0.55f;
-            smoke.angle[p] = between(0f, 360f);
-            smoke.solid[p] = 0.5f * smoke.life[p];
-            smoke.alpha[p] = Math.min(1f, 0.85f * brightness * strength);
-            smoke.colour(p, 0.07f, 0.05f, 0.05f);
+    private void molten(Spot spot, float size, float seconds, float dark, float brightness) {
+        float depth = 0.09f * size; // a shot is stopped at the edge of the hull, and there is nothing outside it that could glow
+        if (count(dark, soot.pool) > 0) {
+            FxPool pool = soot.pool;
+            int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot, depth, between(0f, 360f),
+                    Math.min(1f, 0.85f * brightness * strength), seconds * 1.4f);
+            pool.size[p] = size * 0.55f;
+            pool.solid[p] = 0.5f * pool.life[p];
+            pool.colour(p, 0.07f, 0.05f, 0.05f);
         }
-        int p = sparks.add(FxTiles.EMBER, x, y, spot.driftX, spot.driftY, 0f, seconds * between(0.85f, 1.15f));
-        sparks.size[p] = size;
-        sparks.growth[p] = -0.35f * size / sparks.life[p];
-        sparks.solid[p] = 0.3f * sparks.life[p];
-        sparks.alpha[p] = Math.min(1f, 0.9f * brightness * strength);
-        sparks.colour(p, 1f, 0.62f, 0.24f);
-        sparks.colourAtEnd(p, 0.95f, 0.17f, 0.02f);
+        if (count(1f, glow.pool) > 0) {
+            FxPool pool = glow.pool;
+            int p = glow.add(FxTiles.EMBER, spot, depth, 0f, Math.min(1f, 0.9f * brightness * strength), seconds * between(0.85f, 1.15f));
+            pool.size[p] = size;
+            pool.growth[p] = -0.35f * size / pool.life[p];
+            pool.solid[p] = 0.3f * pool.life[p];
+            pool.colour(p, 1f, 0.62f, 0.24f);
+            pool.colourAtEnd(p, 0.95f, 0.17f, 0.02f);
+        }
     }
 
     private void flash(Spot spot, int tile, float size, float seconds, float alpha, float red, float green, float blue) {
@@ -304,7 +312,8 @@ public final class WeaponFx {
     /** For the log. */
     @Override
     public String toString() {
-        return smoke.peak() + " smoke, " + flashes.peak() + " flashes, " + sparks.peak() + " sparks";
+        return smoke.peak() + " smoke, " + flashes.peak() + " flashes, " + sparks.peak() + " sparks, " + glow.pool.peak() + " glowing and "
+                + soot.pool.peak() + " dark spots";
     }
 
     /** Rounded at random, so that many weak hits together make as much as a strong one. */

@@ -62,17 +62,21 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
-        if (layer == LIGHT) {
-            hits.follow();
+        if (layer == SMOKE) {
+            hits.followShips();
+        } else {
+            hits.followShields();
         }
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {
             if (layer == SMOKE) {
+                batch.drawSmoke(fx.soot.pool, smokeTexture);
                 batch.drawSmoke(fx.smoke, smokeTexture);
             } else {
                 batch.drawArcs(fx.shields, lightTexture);
                 batch.drawLight(fx.flashes, lightTexture);
+                batch.drawLight(fx.glow.pool, lightTexture);
                 batch.drawLight(fx.sparks, lightTexture);
             }
         } finally {

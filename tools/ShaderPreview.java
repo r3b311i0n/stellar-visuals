@@ -1297,7 +1297,7 @@ public class ShaderPreview {
      *   options = bright (in front of a nebula), a number (pixels per unit), front (a shield that ends just above the hit),
      *             red (the shield of a low tech ship)
      * beamhit:surface:weapon:seconds:look[:option...] is the same for beams, which burn since that many seconds. Another option for
-     * them is sweep: the beam moves along the hull.
+     * them is sweep: the beam moves along the hull. With moves, the ship turns and speeds up from the moment of the hit.
      * muzzle:weapon:seconds:look[:option...] is a gun that fires to the right.
      * hitload:seconds:look[:option...] is a battle of 32 ships that all fire. With flood, each has four times as many guns, to fill
      * the pools. Prints how many quads are drawn.
@@ -1344,15 +1344,16 @@ public class ShaderPreview {
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
             }
+            boolean moves = options.contains("moves");
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-HIT_X - 20f, -HIT_Y, 0f);
-            ship();
             Random random = new Random(weapon.hashCode());
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
             fx.zoom(1f / zoom);
-            fx.hit(new stellarvisuals.WeaponFx.Spot(HIT_X, HIT_Y, 0f, 0f, FACES), gun.kind(), surface.equals("hull"), gun.damage, 1f,
+            fx.hit(spot(HIT_X, HIT_Y, 0f, moves), gun.kind(), surface.equals("hull"), gun.damage, 1f,
                     gun.colour.getRed() / 255f, gun.colour.getGreen() / 255f, gun.colour.getBlue() / 255f);
             move(fx, time);
+            ship(fx, time, moves);
             if (!look.equals("vanilla")) {
                 smoke(fx);
             }
@@ -1419,7 +1420,7 @@ public class ShaderPreview {
             }
 
             void fire(stellarvisuals.WeaponFx fx, float x, float y, float direction) {
-                fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, direction), reach, damage, ballistic, pause < 0.15f && damage <= 100f,
+                fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, direction, "gun", 0f, 0f, 0f), reach, damage, ballistic, pause < 0.15f && damage <= 100f,
                         colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
             }
 
@@ -1483,7 +1484,7 @@ public class ShaderPreview {
                     if (to % 3 == 0) {
                         fx.shield(to, null, SHIELD, (float) Math.atan2(hitY - shipY(to) + up * SHIELD_Y, side), gun.damage, 1f, 125 / 255f, 125 / 255f, 1f);
                     } else {
-                        fx.hit(new stellarvisuals.WeaponFx.Spot(hitX, hitY, 0f, 0f, front), gun.kind(), to % 3 == 1, gun.damage, 1f, r, g, b);
+                        fx.hit(new stellarvisuals.WeaponFx.Spot(hitX, hitY, 0f, 0f, front, to, shipX(to), shipY(to), 0f), gun.kind(), to % 3 == 1, gun.damage, 1f, r, g, b);
                     }
                     if (ago < 2f) {
                         vanilla.add(() -> {
@@ -1547,19 +1548,16 @@ public class ShaderPreview {
             float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-x - 20f, -y, 0f);
-            ship();
-            if (onShield) {
-                shieldBubble(new Color(125, 125, 255), direction, (float) Math.PI, direction, 100f, 0f);
-            }
             Random random = new Random(weapon.hashCode());
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
             fx.zoom(1f / zoom);
             float slide = 0f;
+            boolean moves = options.contains("moves");
             for (float t = 0f; t < time; t += 1 / 60f) {
                 fx.advance(1 / 60f);
                 slide = options.contains("sweep") ? 60f - 90f * t : 0f; // the flank is a straight line that leans to the left
                 if (!onShield) {
-                    fx.beam(new stellarvisuals.WeaponFx.Spot(x - 0.325f * slide, y + slide, 0f, 0f, FACES), hull, damage, width, 1f, 1 / 60f,
+                    fx.beam(spot(x - 0.325f * slide, y + slide, t, moves), hull, damage, width, 1f, 1 / 60f,
                             fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f);
                 } else {
                     fx.shield("eagle", weapon, SHIELD, direction, 0.2f * damage, // as in BeamHits
@@ -1569,8 +1567,15 @@ public class ShaderPreview {
             for (int i = 0; i < fx.shields.capacity; i++) {
                 fx.shields.place(i, 0f, SHIELD_Y, SHIELD, direction, (float) Math.PI);
             }
-            x -= 0.325f * slide;
-            y += slide;
+            if (!onShield) {
+                var end = spot(x - 0.325f * slide, y + slide, time, moves);
+                x = end.x();
+                y = end.y();
+            }
+            ship(fx, time, moves);
+            if (onShield) {
+                shieldBubble(new Color(125, 125, 255), direction, (float) Math.PI, direction, 100f, 0f);
+            }
             if (!look.equals("vanilla")) {
                 smoke(fx);
             }
@@ -1678,6 +1683,33 @@ public class ShaderPreview {
             }
         }
 
+        /** Speed and turning speed that a small ship can gain in a second. */
+        static final float FASTER = 100f, TURNS = (float) Math.toRadians(60);
+
+        /** A place on the ship, and where both are at that moment. */
+        static stellarvisuals.WeaponFx.Spot spot(float x, float y, float time, boolean moves) {
+            float speed = moves ? FASTER * time : 0f, turning = moves ? TURNS * time : 0f;
+            float shipY = 0.5f * speed * time, facing = 0.5f * turning * time, cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
+            float fromX = x * cos - y * sin, fromY = y * cos + x * sin;
+            return new stellarvisuals.WeaponFx.Spot(fromX, shipY + fromY, -turning * fromY, speed + turning * fromX, FACES + facing,
+                    "eagle", 0f, shipY, facing);
+        }
+
+        /** The ship, with what sticks to it. */
+        static void ship(stellarvisuals.WeaponFx fx, float time, boolean moves) throws Exception {
+            var now = spot(0f, 0f, time, moves);
+            GL11.glPushMatrix();
+            GL11.glTranslatef(0f, now.shipY(), 0f);
+            GL11.glRotatef((float) Math.toDegrees(now.facing()), 0f, 0f, 1f);
+            ship();
+            GL11.glPopMatrix();
+            for (var spots : List.of(fx.glow, fx.soot)) {
+                for (int i = 0; i < spots.pool.capacity; i++) {
+                    spots.place(i, 0f, now.shipY(), now.facing(), 1f);
+                }
+            }
+        }
+
         static void ship() throws Exception {
             Rocks.picture(Booms.hull("eagle").sprite(), 0f, 109f - 86f, 168f, 218f, 0f, Color.WHITE, 1f, false); // turns around a point below its middle
         }
@@ -1692,6 +1724,7 @@ public class ShaderPreview {
             int smoke = Booms.sheet("smoke");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawSmoke(fx.soot.pool, smoke);
             batch.drawSmoke(fx.smoke, smoke);
             batch.end();
             return batch.drawn();
@@ -1704,6 +1737,7 @@ public class ShaderPreview {
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
             batch.drawArcs(fx.shields, light);
             batch.drawLight(fx.flashes, light);
+            batch.drawLight(fx.glow.pool, light);
             batch.drawLight(fx.sparks, light);
             batch.end();
             return batch.drawn();

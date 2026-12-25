@@ -233,7 +233,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
         float turning = (float) Math.toRadians(ship.getAngularVelocity());
         return new WeaponFx.Spot(point.x, point.y, velocity.x - turning * (point.y - centre.y),
-                velocity.y + turning * (point.x - centre.x), direction);
+                velocity.y + turning * (point.x - centre.x), direction, ship, centre.x, centre.y, (float) Math.toRadians(ship.getFacing()));
     }
 
     /**
@@ -274,8 +274,35 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         return result;
     }
 
-    /** Moves the glow on shields to where they are now, and looks where beams end. Call it just before drawing. */
-    void follow() {
+    /** Moves glowing metal and dark spots to where their ships are now. Call it before anything is drawn. */
+    void followShips() {
+        try {
+            follow(fx.glow);
+            follow(fx.soot);
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
+    private static void follow(HullSpots spots) {
+        for (int n = 0; n < spots.pool.alive(); n++) {
+            int i = spots.pool.oldest(n);
+            if (!(spots.ship(i) instanceof ShipAPI ship)) {
+                continue;
+            }
+            if (ship.wasRemoved()) {
+                spots.remove(i);
+            } else if (ship.isHulk()) { // when it breaks, its centre suddenly is somewhere else
+                spots.release(i, ship.getVelocity().x, ship.getVelocity().y);
+            } else {
+                spots.place(i, ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()),
+                        Math.min(1f, ship.getCombinedAlphaMult()));
+            }
+        }
+    }
+
+    /** Moves the glow on shields to where they are now, and looks where beams end. Call it after the beams were drawn. */
+    void followShields() {
         ShieldArcs arcs = fx.shields;
         try {
             beams.look();
@@ -313,6 +340,8 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         for (int i = 0; i < fx.shields.capacity; i++) {
             fx.shields.remove(i); // nobody moves them any more
         }
+        fx.glow.clear();
+        fx.soot.clear();
         LOG.error("The rest of this battle has only the game's own hit effects", e);
     }
 

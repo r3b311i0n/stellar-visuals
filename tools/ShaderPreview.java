@@ -116,8 +116,9 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds").contains(t[0])) {
                 switch (t[0]) {
+                    case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
@@ -265,7 +266,7 @@ public class ShaderPreview {
         ByteBuffer data = BufferUtils.createByteBuffer(w * h * 4);
         for (int y = h - 1; y >= 0; y--) {
             for (int x = 0; x < w; x++) {
-                int p = argb[y * w + x];
+                int p = argb[y * w + x] >>> 24 == 0 ? 0 : argb[y * w + x]; // fully clear pixels lose their colour in the game too
                 data.put((byte) (p >> 16)).put((byte) (p >> 8)).put((byte) p).put((byte) (p >> 24));
             }
         }
@@ -597,13 +598,13 @@ public class ShaderPreview {
             GL11.glEnd();
         }
 
-        /** Like the game: trilinear mipmaps up to 1024 px. */
+        /** Like the game: trilinear mipmaps up to 1024 px, and for the pictures in CloudSheets. */
         static void bind(Path file) throws Exception {
             Integer id = loaded.get(file);
             if (id == null) {
                 id = texture(file);
                 BufferedImage img = ImageIO.read(file.toFile());
-                if (Math.max(img.getWidth(), img.getHeight()) <= 1024) {
+                if (Math.max(img.getWidth(), img.getHeight()) <= 1024 || file.getFileName().toString().startsWith("svfx_nebula")) {
                     GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
                     GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
                 }
@@ -733,6 +734,254 @@ public class ShaderPreview {
             }
             GL11.glEnd();
             GL11.glPopMatrix();
+        }
+    }
+
+    /**
+     * Nebulas and hyperspace clouds: clouds:sheet:look[:option...]
+     *   sheet = nebula (violet), blue, amber, hyper
+     *   look  = vanilla, ours (CLOUDS=folder in front of preview.sh takes svfx_nebula*.png and svfx_hyperspace*.png from there)
+     *   options = a number (pixels per unit; the game allows 0.33 to 2 on the map, 0.5 to 2 in battle), battle (as battle clouds),
+     *             storm (hyperspace, half of it storming), glow (its flashes at full strength), abyss0.5 (how deep in the abyss),
+     *             alone (each of the 16 clouds by itself, turned, as in the starscape view of the sector map), cells (the picture as it is),
+     *             ships (a fleet, or warships in battle), black, bright, at3 (another place), move12 (units to the side), 5s (time, for the wobble)
+     * Follows BaseTiledTerrain.renderSubArea, NebulaTerrainPlugin, HyperspaceTerrainPlugin.renderQuad and combat.entities.terrain.Cloud,
+     * with their random seeds. Only which tiles are filled is made up.
+     */
+    static class Clouds {
+        static final int WIDE = 128;
+
+        static void draw(String kind, String look, List<String> options) throws Exception {
+            boolean hyper = kind.equals("hyper"), battle = options.contains("battle");
+            float zoom = 1f, time = 0f, abyss = 0f, move = 0f;
+            int at = 0;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.matches("[0-9.]+s")) time = Float.parseFloat(option.replace("s", ""));
+                if (option.matches("at[0-9]+")) at = Integer.parseInt(option.substring(2));
+                if (option.startsWith("abyss")) abyss = Float.parseFloat(option.substring(5));
+                if (option.startsWith("move")) move = Float.parseFloat(option.substring(4));
+            }
+            Path sheet = sheet(kind, look);
+            Rocks.view(zoom);
+            float half = TILE / 2f / zoom;
+            if (!options.contains("black")) {
+                // The game's backgrounds keep their size when the map is zoomed
+                String back = hyper ? "hyperspace_bg_cool" : options.contains("bright") ? "background3" : "background4";
+                float crop = Math.min(1f, TILE / 2048f);
+                Path picture = core.resolve("graphics/backgrounds/" + back + ".jpg");
+                Rocks.region(picture, -half, -half, half, half, 0.5f - crop / 2, 0.5f - crop / 2, 0.5f + crop / 2, 0.5f + crop / 2);
+                if (abyss > 0) {
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    GL11.glColor4f(0f, 0f, 0f, Math.min(1f, abyss));
+                    Rocks.corners(-half, -half, half, half, 0, 0, 1, 1);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                }
+            }
+            Rings.repeat(sheet);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+            if (options.contains("cells")) {
+                Rocks.corners(-half, -half, half, half, 0, 0, 1, 1);
+                return;
+            }
+            if (options.contains("alone")) {
+                Random random = new Random(3);
+                for (int i = 0; i < 16; i++) {
+                    GL11.glBegin(GL11.GL_QUADS);
+                    quad((i % 4 - 1.5f) * half / 2, (1.5f - i / 4) * half / 2, half / 4, random.nextFloat() * 360f, i % 4, 3 - i / 4, null);
+                    GL11.glEnd();
+                }
+                return;
+            }
+            if (battle) {
+                GL11.glTranslatef(-at * 1700f - move, -at * 900f, 0f);
+                battle(at * 1700f, at * 900f, half);
+            } else {
+                float size = hyper ? 200f : 400f, x = (at * 9 + 0.5f) * size, y = (at * 5 + 0.5f) * size;
+                GL11.glTranslatef(-x - move, -y, 0f);
+                if (hyper) {
+                    hyper(x, y, half, options, look, sheet, time, 1f - Math.min(1f, abyss));
+                } else {
+                    tiles(x, y, half, size, 0, 1f, null);
+                    if (options.contains("ships")) {
+                        fleet(x, y);
+                        Rings.repeat(sheet);
+                    }
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    GL11.glColor4f(1f, 1f, 1f, 0.2f);
+                    tiles(x, y, half, size, 0, 1f, null);
+                    return;
+                }
+            }
+            if (options.contains("ships")) {
+                if (battle) {
+                    ship("onslaught", at * 1700f - 60, at * 900f - 40, 35, 1f);
+                    ship("lasher", at * 1700f + 200, at * 900f + 160, 200, 1f);
+                    ship("wolf", at * 1700f + 150, at * 900f - 190, 120, 1f);
+                    ship("talon", at * 1700f - 210, at * 900f + 180, 300, 1f);
+                } else {
+                    fleet(at * 9 * 200f + 100f, at * 5 * 200f + 100f);
+                }
+            }
+        }
+
+        static Path sheet(String kind, String look) {
+            String own = System.getProperty("clouds", "");
+            if (look.equals("vanilla")) {
+                return core.resolve("graphics/terrain/" + switch (kind) {
+                    case "nebula" -> "nebula";
+                    case "blue" -> "nebula512_blue";
+                    case "amber" -> "nebula_amber";
+                    case "glow" -> "deep_hyperspace_blue_glow";
+                    default -> "deep_hyperspace2";
+                } + ".png");
+            }
+            return (own.isEmpty() ? mod.resolve("graphics/svfx/clouds") : Path.of(own)).resolve("svfx_" + switch (kind) {
+                case "nebula" -> "nebula";
+                case "glow" -> "hyperspace_glow";
+                case "hyper" -> "hyperspace";
+                default -> "nebula_" + kind;
+            } + ".png");
+        }
+
+        /** 0 to 1, smooth, about the same over a few tiles */
+        static float smooth(float x, float y, int seed) {
+            int left = (int) Math.floor(x), low = (int) Math.floor(y);
+            float fx = x - left, fy = y - low;
+            fx = fx * fx * (3 - 2 * fx);
+            fy = fy * fy * (3 - 2 * fy);
+            float[] v = new float[4];
+            for (int i = 0; i < 4; i++) {
+                v[i] = new Random((left + i % 2) * 73856093L ^ (low + i / 2) * 19349663L ^ seed * 83492791L).nextFloat();
+            }
+            return (v[0] * (1 - fx) + v[1] * fx) * (1 - fy) + (v[2] * (1 - fx) + v[3] * fx) * fy;
+        }
+
+        /** Starts inside a cloud, not far from its edge */
+        static boolean filled(int i, int j) {
+            i += 6;
+            j += 11;
+            return 0.65f * smooth(i / 5f, j / 5f, 1) + 0.35f * smooth(i / 2f, j / 2f, 2) > 0.44f;
+        }
+
+        /** Clouds of the map. @param pass 0 all tiles, 1 storms, 2 flashes. @param wobble null for nebulas, or the time for hyperspace */
+        static void tiles(float x, float y, float half, float size, int pass, float light, float[] wobble) {
+            float big = 2.5f * size;
+            int reach = (int) Math.ceil((half + big) / size), ci = (int) Math.floor(x / size), cj = (int) Math.floor(y / size);
+            GL11.glBegin(GL11.GL_QUADS);
+            for (int i = ci - reach; i <= ci + reach; i++) {
+                for (int j = cj - reach; j <= cj + reach; j++) {
+                    if (!filled(i, j)) continue;
+                    // The game takes both from one Random(tileSeed) that runs over all tiles
+                    Random cell = new Random(i * 341873128712L + j * 132897987541L);
+                    int column = (int) (cell.nextFloat() * 4), row = (int) (cell.nextFloat() * 4);
+                    Random random = new Random((long) (i + (float) j * WIDE) * 1000000);
+                    float angle = random.nextFloat() * 360f, off = big * 0.25f;
+                    float cx = (i + 0.5f) * size - off / 2 + off * random.nextFloat(), cy = (j + 0.5f) * size - off / 2 + off * random.nextFloat();
+                    if (wobble == null) {
+                        quad(cx, cy, big / 2, angle, column, row, null);
+                        continue;
+                    }
+                    long seed = (long) (cx - big / 2 + (cy - big / 2) * WIDE) * 1000000;
+                    random = new Random(seed);
+                    angle = random.nextFloat() * 360f;
+                    float[] corners = new float[8];
+                    for (int c = 0; c < 4; c++) {
+                        corner(random, 2 * big, wobble[0], corners, c);
+                    }
+                    boolean storms = smooth(i / 4f, j / 4f, 9) > 0.5f;
+                    float strength = pass == 0 ? 1f : storms ? pass == 1 ? 1f : 0.35f + 0.65f * new Random(seed + 5).nextFloat() : 0f;
+                    if (pass == 2 && new Random(seed + 9).nextFloat() > 0.3f) strength = 0f; // only some flash at the same time
+                    if (strength == 0f) continue;
+                    GL11.glColor4f(light, light, light, strength);
+                    if (pass == 2) {
+                        random = new Random(seed + 1234);
+                        for (int c = 0; c < 8; c++) {
+                            corners[c] += random.nextFloat() * 150f - 75f;
+                        }
+                    }
+                    quad(cx, cy, pass == 2 ? big * 0.75f : big / 2, angle, column, row, corners);
+                }
+            }
+            GL11.glEnd();
+        }
+
+        /** HyperspaceTerrainPlugin.getThetaAndRadius */
+        static void corner(Random random, float around, float time, float[] corners, int c) {
+            double min = -2 * Math.PI * (random.nextFloat() * 3 + 1), max = 2 * Math.PI * (random.nextFloat() * 3 + 1);
+            double rate = Math.toRadians(30 + 70 * random.nextFloat()) / 2;
+            double theta = min + (max - min) * swing(random.nextFloat() + time / (2 * (max - min) / rate));
+            double radius = around * 0.025 * swing(random.nextFloat() + time / 8);
+            corners[2 * c] = (float) (Math.sin(theta) * radius);
+            corners[2 * c + 1] = (float) (Math.cos(theta) * radius);
+        }
+
+        static double swing(double progress) {
+            progress -= (int) progress;
+            return progress < 0.5 ? progress * 2 : (1 - progress) * 2;
+        }
+
+        static void hyper(float x, float y, float half, List<String> options, String look, Path sheet, float time, float light) throws Exception {
+            float[] wobble = {time};
+            GL11.glColor4f(light, light, light, 1f);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE); // BASE
+            tiles(x, y, half, 200f, 0, light, wobble);
+            if (options.contains("glow")) { // FLASH
+                Rings.repeat(sheet("glow", look));
+                tiles(x, y, half, 200f, 2, light, wobble);
+                Rings.repeat(sheet);
+            }
+            GL11.glColor4f(light, light, light, 1f);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA); // BASE_OVER
+            tiles(x, y, half, 200f, 0, light, wobble);
+            if (options.contains("storm") || options.contains("glow")) { // GLOW
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                tiles(x, y, half, 200f, 1, light, wobble);
+            }
+        }
+
+        /** Squares of 312.5 units on a grid of 125, never turned. The thickness is made up, its spread is the game's. */
+        static void battle(float x, float y, float half) {
+            int reach = (int) Math.ceil(half / 125f) + 2, ci = Math.round(x / 125f), cj = Math.round(y / 125f);
+            GL11.glBegin(GL11.GL_QUADS);
+            for (int i = ci - reach; i <= ci + reach; i++) {
+                for (int j = cj - reach; j <= cj + reach; j++) {
+                    Random random = new Random(i * 341873128712L + j * 132897987541L);
+                    float dense = 0.6f * smooth(i / 6f, j / 6f, 4) + 0.4f * smooth(i / 2f, j / 2f, 5);
+                    if (random.nextFloat() > 2.4f * (dense - 0.25f)) continue;
+                    GL11.glColor4f(1f, 1f, 1f, Math.max(0.25f, Math.min(1f, 1.8f * smooth(i / 1.7f, j / 1.7f, 6) - 0.4f)));
+                    quad(i * 125f + 62.5f, j * 125f + 62.5f, 156.25f, 0f, (int) (random.nextFloat() * 4), (int) (random.nextFloat() * 4), null);
+                }
+            }
+            GL11.glEnd();
+        }
+
+        /** Same corners and order as BaseTiledTerrain.renderQuad, row 0 at the bottom of the picture. @param corners how far each one is moved */
+        static void quad(float cx, float cy, float half, float angle, int column, int row, float[] corners) {
+            float cos = half * (float) Math.cos(Math.toRadians(angle)), sin = half * (float) Math.sin(Math.toRadians(angle));
+            float[] m = corners == null ? new float[8] : corners;
+            float u = column * 0.25f, v = row * 0.25f;
+            GL11.glTexCoord2f(u, v);
+            GL11.glVertex2f(cx - cos + sin + m[0], cy - sin - cos + m[1]);
+            GL11.glTexCoord2f(u, v + 0.25f);
+            GL11.glVertex2f(cx - cos - sin + m[2], cy - sin + cos + m[3]);
+            GL11.glTexCoord2f(u + 0.25f, v + 0.25f);
+            GL11.glVertex2f(cx + cos - sin + m[4], cy + sin + cos + m[5]);
+            GL11.glTexCoord2f(u + 0.25f, v);
+            GL11.glVertex2f(cx + cos + sin + m[6], cy + sin - cos + m[7]);
+        }
+
+        static void fleet(float x, float y) throws Exception {
+            ship("onslaught", x, y, 60, 50f / 384f);
+            ship("eagle", x + 50, y - 20, 60, 0.13f);
+            ship("hammerhead", x - 45, y + 15, 60, 0.13f);
+            ship("wolf", x + 10, y + 50, 60, 0.13f);
+        }
+
+        static void ship(String name, float x, float y, float facing, float scale) throws Exception {
+            var hull = Booms.hull(name);
+            Rocks.picture(hull.sprite(), x, y, hull.width() * scale, hull.height() * scale, facing - 90, Color.WHITE, 1f, false);
         }
     }
 

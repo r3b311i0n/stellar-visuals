@@ -30,6 +30,11 @@ public final class GiantLooks {
     /** Loose banks of thick cloud, for hand-made gas giants. Several, or they would all look alike. */
     static final List<String> CLOUDS = List.of(FOLDER + "clouds1.png", FOLDER + "clouds2.png", FOLDER + "clouds3.png");
 
+    /** Where the air of a picture flows to, see svfx_giant.frag. Null if the picture isn't ours or stands still, like the haze. */
+    static String windOf(String picture) {
+        return Look.of(picture) == null && !CLOUDS.contains(picture) ? null : picture.substring(0, picture.lastIndexOf('.')) + "_wind.png";
+    }
+
     /** The pictures of tools/make_giants.py with their average colour. The script reads this list and stops if a colour is off. */
     public enum Look {
         CREAM("cream", 207, 179, 148),
@@ -48,13 +53,10 @@ public final class GiantLooks {
 
         final Color average;
         final String picture;
-        /** Where the air of this picture flows to, see svfx_giant.frag. */
-        final String wind;
 
         Look(String name, int red, int green, int blue) {
             average = new Color(red, green, blue);
             picture = FOLDER + name + ".jpg";
-            wind = FOLDER + name + "_wind.png";
         }
 
         /** The look with this picture, or null. */

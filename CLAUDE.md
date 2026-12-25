@@ -57,7 +57,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Generated giants have `:planet_` in their ID. Their tint must not decide the picture, other mods change it during a game. All others were made by hand and keep the colour they had before us. Gas giants among them get thick clouds (`svfx_giant_clouds1.png` to `3`) in their old cloud colour over the surface `amber`. The list `BEFORE` holds the old colours.
 - Hand-made gas giants need loose banks of cloud and a surface that changes its colour from band to band. Closed bands over a plain surface look far too uniform (rejected by the user on 2026-12-25). `BANKS` in `GiantLooks` says which of the three cloud pictures each one gets and which are upside down, so that similar colours never share a pattern.
 - `make_giants.py` reads the average colours from `GiantLooks.java` and stops if a picture differs. Picture and `_wind.png` belong together, or storms get torn apart.
-- `GiantFlow` draws into the picture the game holds, so it moves on every planet that uses it, and has to be put back (`end`). About 0.2 ms per picture, 30 times a second, only for giants in view. 11 MB for each moving picture.
+- `GiantFlow` draws into the picture the game holds, so it moves on every planet that uses it, and has to be put back (`end`). The thick clouds of hand-made giants are a second moving picture, the haze stands still. About 0.2 ms per picture, 30 times a second, only for giants in view. 11 MB for each moving picture.
 - `CampaignPlanet`, `Planet` and `PlanetSpec` are outside the API. Check them after a game update.
 
 ## Clouds of nebulas and hyperspace

@@ -53,11 +53,14 @@ public class CloudSheets {
         for (String path : pictures) {
             smooth += (loaded.contains(path) ? reload(path) : load(path)) ? 1 : 0;
         }
-        for (GiantLooks.Look look : GiantLooks.Look.values()) {
-            try {
-                settings.loadTexture(look.wind);
-            } catch (IOException e) {
-                throw new RuntimeException(look.wind + " is missing", e);
+        for (String path : pictures) {
+            String wind = GiantLooks.windOf(path);
+            if (wind != null) {
+                try {
+                    settings.loadTexture(wind);
+                } catch (IOException e) {
+                    throw new RuntimeException(wind + " is missing", e);
+                }
             }
         }
         LOG.info(pictures.size() + " pictures of giants, " + smooth + " with mipmaps, loaded in " + (System.nanoTime() - start) / 1000000 + " ms");

@@ -1,6 +1,7 @@
 #version 120
 // Lets the clouds of a gas or ice giant drift. The still picture is moved along the wind for one cycle, then it starts again.
 // Two copies half a cycle apart take turns, so nobody sees the start. Draws a map of the planet, not the planet itself.
+// Works for surfaces and for the banks of cloud above them, whose opacity moves along.
 varying vec2 pos;
 
 uniform sampler2D still; // the picture as tools/make_giants.py made it, longitude and latitude
@@ -29,9 +30,9 @@ void main() {
     float share = smoothstep(0.18, 0.82, 1.0 - abs(2.0 * a - 1.0)); // most of the time only one of the two shows
     vec2 one = origin(pos, a - 0.5), two = origin(pos, b - 0.5);
 
-    vec3 mixed = mix(texture2D(still, two).rgb, texture2D(still, one).rgb, share);
-    vec3 soft = mix(texture2D(still, two, 4.0).rgb, texture2D(still, one, 4.0).rgb, share);
+    vec4 mixed = mix(texture2D(still, two), texture2D(still, one), share);
+    vec4 soft = mix(texture2D(still, two, 4.0), texture2D(still, one, 4.0), share);
     // Two different pictures on top of each other lose contrast in the fine details. These are similar, so only half of it has to come back.
     float lost = sqrt(share * share + (1.0 - share) * (1.0 - share));
-    gl_FragColor = vec4(soft + (mixed - soft) * 1.12 / mix(1.0, lost, 0.5), 1.0);
+    gl_FragColor = soft + (mixed - soft) * 1.12 / mix(1.0, lost, 0.5);
 }

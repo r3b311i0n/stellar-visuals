@@ -1004,7 +1004,7 @@ public class ShaderPreview {
      *             units, for the edge band), h1 (height of the light: the game swings from 1 to 0 and back), from20 (direction of the star in degrees),
      *             battle (the type's own light), white (white star), tint180-160-150, turn90, pitch100, tilt-10, haze0 (strength of our haze),
      *             edge0.5 (strength of the edge band), cloud220-174-96-200 and rim140-100-45-140 (colours of clouds and edge), skyclouds1
-     *             (another cloud picture instead of the haze), bare (no clouds, no
+     *             (another cloud picture instead of the haze), above90 (how far the clouds have turned), bare (no clouds, no
      *             edge), live10 (our clouds have drifted for 10 seconds; MEASURE=300 in front also measures how long that takes)
      * GIANTS=folder shows drafts.
      */
@@ -1042,7 +1042,7 @@ public class ShaderPreview {
             }
             float tilt = type.tilt, pitch = type.pitch;
             boolean battle = false, bare = false;
-            float live = -1;
+            float live = -1, above = Float.NaN;
             for (String option : options) {
                 if (option.matches("live[0-9.]+")) live = Float.parseFloat(option.substring(4));
                 else if (option.matches("r[0-9.]+")) r = Float.parseFloat(option.substring(1));
@@ -1056,6 +1056,7 @@ public class ShaderPreview {
                 else if (option.startsWith("edge")) strength = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("cloud")) type = new Type(type.surface, type.clouds, color(option.substring(5)), type.edge, type.thickness, tilt, pitch, type.light, type.glows);
                 else if (option.startsWith("rim")) type = new Type(type.surface, type.clouds, type.cloud, color(option.substring(3)), type.thickness, tilt, pitch, type.light, type.glows);
+                else if (option.startsWith("above")) above = Float.parseFloat(option.substring(5));
                 else if (option.startsWith("sky")) clouds = clouds.resolveSibling("svfx_giant_" + option.substring(3) + ".png");
                 else if (option.equals("battle")) battle = true;
                 else if (option.equals("white")) star = Color.WHITE;
@@ -1090,7 +1091,10 @@ public class ShaderPreview {
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
-            if (live >= 0) flow(surface, live);
+            if (live >= 0) {
+                flow(surface, live, false);
+                if (Files.exists(wind(clouds))) flow(clouds, live, true);
+            }
             GL11.glEnable(GL11.GL_LIGHTING);
             smooth(surface);
             material(tint, 1f);
@@ -1109,7 +1113,7 @@ public class ShaderPreview {
             if (!bare && Files.exists(clouds)) {
                 smooth(clouds);
                 material(type.cloud, type.cloud.getAlpha() / 255f * haze);
-                sphere(r, tilt, pitch, turn * 1.7f);
+                sphere(r, tilt, pitch, Float.isNaN(above) ? turn * 1.7f : above);
             }
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_LIGHT0);
@@ -1120,8 +1124,8 @@ public class ShaderPreview {
             }
             if (!bare) edge(type.edge, type, r, units, x, y, z, star, strength, 1.5);
             if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type, r, units, -x, -y, z, star, 0.2f * strength, 2);
-            if (moving != null) moving.end(); // the next tile may want the still picture
-            moving = null;
+            moving.forEach(stellarvisuals.GiantFlow::end); // the next tile may want the still pictures
+            moving.clear();
             GL11.glColor4f(1, 1, 1, 1);
         }
 
@@ -1133,16 +1137,15 @@ public class ShaderPreview {
         static int flowing;
 
         /** Lets the clouds drift for some seconds, with the class the game uses. Draws into the loaded picture. */
-        static void flow(Path surface, float seconds) throws Exception {
+        static void flow(Path surface, float seconds, boolean clouds) throws Exception {
             if (flowing == 0) {
                 Path shaders = mod.resolve("data/shaders");
                 flowing = program(Files.readString(shaders.resolve("svfx_giant.vert")), Files.readString(shaders.resolve("svfx_giant.frag")), "svfx_giant");
             }
-            Path wind = surface.resolveSibling(surface.getFileName().toString().replace(".jpg", "_wind.png"));
-            if (!Files.exists(wind)) wind = mod.resolve("graphics/svfx/planets").resolve(wind.getFileName());
+            Path wind = wind(surface);
             smooth(wind);
             smooth(surface);
-            stellarvisuals.GiantFlow flow = new stellarvisuals.GiantFlow(flowing, textures.get(surface), textures.get(wind));
+            stellarvisuals.GiantFlow flow = new stellarvisuals.GiantFlow(flowing, textures.get(surface), textures.get(wind), clouds);
             int times = Integer.getInteger("measure", 0);
             if (times > 0) {
                 GL11.glFinish();
@@ -1152,10 +1155,15 @@ public class ShaderPreview {
                 System.out.printf("%.3f ms for each new picture%n", (System.nanoTime() - start) / 1e6 / times);
             }
             flow.draw(seconds);
-            moving = flow;
+            moving.add(flow);
         }
 
-        static stellarvisuals.GiantFlow moving;
+        static final List<stellarvisuals.GiantFlow> moving = new ArrayList<>();
+
+        static Path wind(Path picture) {
+            Path wind = picture.resolveSibling(picture.getFileName().toString().replaceAll("[.]...$", "_wind.png"));
+            return Files.exists(wind) ? wind : mod.resolve("graphics/svfx/planets").resolve(wind.getFileName());
+        }
 
         /** The bright band around the planet, 64 parts, brightest exactly on the edge */
         static void edge(Color color, Type type, float r, float units, float x, float y, float z, Color star, float strength, double power) throws Exception {

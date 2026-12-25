@@ -44,7 +44,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private static final float SMALLEST = 60f;
 
     // Static, because the pictures outlive the game that is loaded: whoever draws into one has to put it back
-    private static final Map<GiantLooks.Look, GiantFlow> FLOWS = new EnumMap<>(GiantLooks.Look.class);
+    private static final Map<String, GiantFlow> FLOWS = new HashMap<>();
     private static int program = -1;
     private static boolean cantFlow = false;
 
@@ -199,20 +199,22 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
 
     /** @param seconds how far the clouds move on. Also called with 0, so that a picture already is the moving one when it is first seen */
     private void flow(LocationAPI location, ViewportAPI viewport, float seconds) {
-        Set<GiantLooks.Look> here = EnumSet.noneOf(GiantLooks.Look.class), seen = EnumSet.noneOf(GiantLooks.Look.class);
+        Set<String> here = new HashSet<>(), seen = new HashSet<>(); // pictures
         if (!cantFlow && !location.isHyperspace() && ShaderLib.areShadersAllowed() && isOn("svfx_giantsMoving")) {
             for (PlanetAPI planet : location.getPlanets()) {
                 if (!planet.isGasGiant() || !(planet instanceof CampaignPlanet giant)) {
                     continue;
                 }
-                GiantLooks.Look look = GiantLooks.Look.of(giant.getGraphics().getSpec().getTexture());
-                if (look == null) {
-                    continue;
-                }
-                here.add(look);
-                if (viewport.isNearViewport(planet.getLocation(), planet.getRadius())
-                        && viewport.convertWorldWidthToScreenWidth(2f * planet.getRadius()) >= SMALLEST) {
-                    seen.add(look);
+                PlanetSpec spec = giant.getGraphics().getSpec();
+                boolean inView = viewport.isNearViewport(planet.getLocation(), planet.getRadius())
+                        && viewport.convertWorldWidthToScreenWidth(2f * planet.getRadius()) >= SMALLEST;
+                for (String picture : new String[] {spec.getTexture(), spec.getCloudTexture()}) {
+                    if (picture != null && GiantLooks.windOf(picture) != null) {
+                        here.add(picture);
+                        if (inView) {
+                            seen.add(picture);
+                        }
+                    }
                 }
             }
         }
@@ -225,10 +227,10 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
                 return false;
             });
         }
-        for (GiantLooks.Look look : seen) {
-            GiantFlow flow = FLOWS.get(look);
+        for (String picture : seen) {
+            GiantFlow flow = FLOWS.get(picture);
             boolean begins = flow == null;
-            if (begins && (flow = begin(look)) == null) {
+            if (begins && (flow = begin(picture)) == null) {
                 return;
             }
             if (begins || seconds > 0f) {
@@ -238,15 +240,16 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     }
 
     /** @return null if this computer can't do it, which is logged once */
-    private static GiantFlow begin(GiantLooks.Look look) {
+    private static GiantFlow begin(String picture) {
         try {
             if (program < 0) {
                 program = GLContext.getCapabilities().OpenGL30 ? ShaderFiles.load("svfx_giant.vert", null, "svfx_giant.frag") : 0;
             }
             if (program != 0) {
                 SettingsAPI settings = Global.getSettings();
-                GiantFlow flow = new GiantFlow(program, settings.getSprite(look.picture).getTextureId(), settings.getSprite(look.wind).getTextureId());
-                FLOWS.put(look, flow);
+                GiantFlow flow = new GiantFlow(program, settings.getSprite(picture).getTextureId(),
+                        settings.getSprite(GiantLooks.windOf(picture)).getTextureId(), GiantLooks.CLOUDS.contains(picture));
+                FLOWS.put(picture, flow);
                 return flow;
             }
             LOG.warn("The clouds of giants stand still, the graphics card can't draw into a picture");

@@ -544,6 +544,11 @@ def wind_map(speeds):
     return (rgb + 0.5).astype(np.uint8)
 
 
+def stands_still(name):
+    """The haze is too thin to see it move."""
+    return GIANTS[name].get("veil") is True
+
+
 def build(names, width, supersample, pictures=True):
     """Yields name, picture (or None) and wind map (or None), one after the other."""
     folder = tempfile.mkdtemp(prefix="svfx_giant_")
@@ -553,13 +558,13 @@ def build(names, width, supersample, pictures=True):
             w, h = width * supersample, width // 2 * supersample
             for name in names:
                 power = float(np.mean([f.result() for f in powers[name]]))
-                veil = GIANTS[name].get("veil")
-                speeds = None if veil else np.concatenate(list(pool.map(partial(flow, name, folder, power, WIND_W, WIND_W // 2), range(0, WIND_W // 2, BAND_ROWS))))
+                veil, still = GIANTS[name].get("veil"), stands_still(name)
+                speeds = None if still else np.concatenate(list(pool.map(partial(flow, name, folder, power, WIND_W, WIND_W // 2), range(0, WIND_W // 2, BAND_ROWS))))
                 rgb = None
                 if pictures:
                     linear = np.concatenate(list(pool.map(partial(rows, name, folder, power, w, h, supersample), range(0, h, BAND_ROWS))))
                     rgb = linear if veil else np.clip(linear, 0, 1) ** (1 / 2.2)
-                yield name, rgb, None if veil else wind_map(speeds)
+                yield name, rgb, None if still else wind_map(speeds)
     finally:
         shutil.rmtree(folder)
 
@@ -609,7 +614,7 @@ def faults(name, rgb, out):
     found = []
     if rgb.shape[:2] != (H, W):
         found.append(f"{rgb.shape[1]}x{rgb.shape[0]} instead of {W}x{H}, a draft?")
-    if not GIANTS[name].get("veil"):
+    if not stands_still(name):
         wind = out / f"svfx_giant_{name}_wind.png"
         if not wind.exists() or Image.open(wind).size != (WIND_W, WIND_W // 2):  # the game would not start without it
             found.append("the wind map is missing or has the wrong size")

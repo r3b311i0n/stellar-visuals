@@ -24,18 +24,21 @@ public final class GiantFlow {
     public final int picture;
     private final int program, wind, width, height;
     private int still = 0;
-    private double time = 0;
+    private double time;
 
     /**
      * @param program svfx_giant.vert and svfx_giant.frag
-     * @param picture texture of the surface, from now on drawn into
+     * @param picture texture of the surface or of the clouds above it, from now on drawn into
      * @param wind    texture of its wind map
+     * @param clouds  whether it is the picture of the clouds. They run ahead a little, so that they don't start again together with the
+     *                surface below them
      * @throws IllegalStateException if this graphics card can't draw into the picture, which then stays as it is
      */
-    public GiantFlow(int program, int picture, int wind) {
+    public GiantFlow(int program, int picture, int wind, boolean clouds) {
         this.program = program;
         this.picture = picture;
         this.wind = wind;
+        time = clouds ? CYCLE / 5f : 0f;
 
         GL11.glPushAttrib(SAVED);
         int before = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
@@ -57,7 +60,7 @@ public final class GiantFlow {
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGB8, 0, 0, width, height, 0);
+            GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, 0, 0, width, height, 0);
             GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
         } finally {
             detach(before);

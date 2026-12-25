@@ -19,3 +19,7 @@ svfx_enginesFighters,New Fighter Engine Flames,Boolean,true,,"The same for fight
 svfx_enginesMissiles,New Missile Engine Flames,Boolean,true,,"The same for missiles. This is the most experimental part: if missiles ever fly without a flame or with two, turn it off and please report it. Takes effect in the next battle.",,,
 svfx_campaignTrails,New Fleet Trails,Boolean,true,,"Replaces the trails of fleets on the campaign map with brighter lines in a glow of fine strands. Colors and lengths stay the same.",,,
 svfx_engineStrength,Engine Strength,Double,1.0,,"How bright the engine flames and the trails are. 1 is the intended look. For flames it takes effect in the next battle.",0.3,1.5,
+svfx_weaponsHeader,Weapons,Header,Weapons,,,,,
+svfx_weaponImpacts,New Hit Effects,Boolean,true,,"Adds sparks, smoke and glowing metal where shots and beams hit armor and hull, and light that runs along the edge of a shield. The game's own glow stays. Omega, Threat and Dweller weapons keep their look. Takes effect in the next battle.",,,
+svfx_weaponMuzzle,New Muzzle Flashes,Boolean,true,,"Adds a flash in the direction of the shot, and thin smoke to ballistic guns. Missiles and very fast guns get little or nothing. Takes effect in the next battle.",,,
+svfx_weaponStrength,Weapon Effect Strength,Double,1.0,,"How bright and how dense hits and muzzle flashes are. 1 is the intended look. Takes effect in the next battle.",0.3,1.5,

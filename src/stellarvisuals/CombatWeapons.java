@@ -7,6 +7,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
+import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
 /**
@@ -21,19 +22,30 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        if (engine == null) {
+        boolean impacts = isOn("svfx_weaponImpacts"), flashes = isOn("svfx_weaponMuzzle");
+        if (engine == null || !impacts && !flashes) {
             return;
         }
-        WeaponFx fx = new WeaponFx(new Random(), 1f);
+        Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_weaponStrength");
+        WeaponFx fx = new WeaponFx(new Random(), setting == null ? 1f : setting.floatValue());
         try {
             HitListener hits = new HitListener(engine, fx);
             MuzzleWatch watch = new MuzzleWatch(engine, fx);
             engine.addLayeredRenderingPlugin(new WeaponEffects(engine, fx, hits, watch));
-            engine.getListenerManager().addListener(hits); // late, so nothing is collected that can't be drawn
-            muzzles = watch;
+            // Only now, so nothing is collected that can't be drawn
+            if (impacts) {
+                engine.getListenerManager().addListener(hits);
+            }
+            if (flashes) {
+                muzzles = watch;
+            }
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Weapons have only the game's own effects in this battle", e);
         }
+    }
+
+    private static boolean isOn(String setting) {
+        return !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, setting));
     }
 
     @Override

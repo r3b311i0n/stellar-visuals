@@ -146,7 +146,9 @@ public final class WeaponFx {
         }
         float size = length * (rapid ? 1f : ballistic ? 2.3f : 1.8f) * between(0.85f, 1.15f);
         float seconds = rapid ? 0.05f : 0.11f + 0.0005f * length;
-        cone(spot, 0f, size, seconds, rapid ? 0.5f : 1f, red, green, blue);
+        for (int i = count(Math.max(1f, strength)); i > 0; i--) { // a second one on top is the only way to get brighter
+            cone(spot, 0f, size, seconds, rapid ? 0.5f : 1f, red, green, blue);
+        }
         if (rapid) {
             return;
         }

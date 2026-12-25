@@ -19,6 +19,7 @@ public final class WeaponFx {
     /** How bright everything is, and above 1 also how much there is of it. 1 is the intended look. */
     private final float strength;
     private float unitsPerPixel = 1f;
+    private float time = 0f;
 
     /** What a shot does to metal. */
     public enum Kind {
@@ -40,6 +41,7 @@ public final class WeaponFx {
     }
 
     public void advance(float amount) {
+        time += amount;
         smoke.advance(amount);
         flashes.advance(amount);
         sparks.advance(amount);
@@ -88,15 +90,21 @@ public final class WeaponFx {
     }
 
     /**
-     * A shot hits a shield, and a glow spreads along its edge. No sparks: there is no metal.
+     * A shot or a beam hits a shield, and a glow spreads along its edge. No sparks: there is no metal.
      *
      * @param owner     to find the shield again, see ShieldArcs
+     * @param beam      null for a shot. For a beam call this in every frame
      * @param direction from the centre of the shield to the hit, in radians
      * @param red       green, blue: colour of the shield
      */
-    public void shield(Object owner, float radius, float direction, float damage, float brightness, float red, float green, float blue) {
-        float force = (float) Math.sqrt(damage);
-        int i = shields.add(owner, radius, direction, Math.min(1.2f * radius, 30f + 6f * force),
+    public void shield(Object owner, Object beam, float radius, float direction, float damage, float brightness, float red, float green, float blue) {
+        float force = (float) Math.sqrt(damage), spread = 30f + 6f * force;
+        if (beam != null) { // a beam lasts, so its glow swells and ebbs a little
+            float wave = (float) Math.sin(8f * time + (beam.hashCode() & 7));
+            spread *= 1f + 0.06f * wave;
+            brightness *= 0.9f + 0.1f * wave;
+        }
+        int i = shields.add(owner, beam, radius, direction, Math.min(1.2f * radius, spread),
                 Math.min(0.45f * radius, (22f + 1.7f * force) * Math.max(1f, strength)),
                 Math.min(1f, (0.60f + 0.015f * force) * brightness * strength), 0.26f + 0.004f * force);
         // As bright as this hue can be

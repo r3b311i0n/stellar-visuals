@@ -6,7 +6,6 @@ import java.util.Iterator;
 import java.util.Map;
 
 import com.fs.starfarer.api.combat.BeamAPI;
-import com.fs.starfarer.api.combat.ShieldAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -18,8 +17,6 @@ final class BeamHits {
 
     /** Seconds after the last damage. */
     private static final float HOLD = 0.2f;
-    /** Seconds between two waves on a shield. */
-    private static final float PULSE = 0.11f;
 
     private final WeaponFx fx;
     private final Map<BeamAPI, Contact> contacts = new IdentityHashMap<>();
@@ -30,9 +27,9 @@ final class BeamHits {
         boolean shield, hull;
         /** Per second. */
         float damage;
-        float hold = HOLD, untilPulse = 0f;
-        /** Where the beam started and ended when it was last drawn, null before that. */
-        Vector2f from, to;
+        float hold = HOLD;
+        /** Where the beam ended when it was last drawn, null before that. */
+        WeaponFx.Spot spot;
     }
 
     BeamHits(WeaponFx fx) {
@@ -62,8 +59,8 @@ final class BeamHits {
             if (beam.getDamageTarget() != contact.ship) {
                 i.remove(); // it moved on to something else
             } else {
-                contact.from = new Vector2f(beam.getFrom());
-                contact.to = new Vector2f(beam.getTo());
+                Vector2f end = beam.getTo();
+                contact.spot = HitListener.spot(contact.ship, end.x, end.y, Vector2f.sub(end, beam.getFrom(), null));
             }
         }
     }
@@ -75,7 +72,7 @@ final class BeamHits {
             contact.hold -= amount;
             if (contact.hold <= 0f) {
                 i.remove();
-            } else if (contact.to != null) {
+            } else if (contact.spot != null) {
                 burn(entry.getKey(), contact, amount);
             }
         }
@@ -84,18 +81,12 @@ final class BeamHits {
     private void burn(BeamAPI beam, Contact contact, float amount) {
         float brightness = Math.min(1f, beam.getBrightness());
         if (contact.shield) {
-            contact.untilPulse -= amount;
-            ShieldAPI shield = contact.ship.getShield();
-            if (contact.untilPulse <= 0f && shield != null && !shield.isSkipRendering()) {
-                contact.untilPulse = PULSE;
-                HitListener.glow(fx, shield, contact.to, 0.2f * contact.damage, brightness);
-            }
+            HitListener.glow(fx, contact.ship, beam, contact.spot.x(), contact.spot.y(), 0.2f * contact.damage, brightness);
             return;
         }
-        Vector2f flight = Vector2f.sub(contact.to, contact.from, null);
         Color colour = beam.getFringeColor();
-        fx.beam(HitListener.spot(contact.ship, contact.to.x, contact.to.y, flight), contact.hull, contact.damage, beam.getWidth(),
-                brightness, amount, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+        fx.beam(contact.spot, contact.hull, contact.damage, beam.getWidth(), brightness, amount,
+                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 
     void clear() {

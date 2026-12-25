@@ -2,15 +2,22 @@ package stellarvisuals;
 
 /**
  * A fixed number of glowing stretches on the edges of shields. They move with the shield and end where it is open. When all
- * are in use, the oldest makes room. The preview uses this class too, so it must not know the game.
+ * are in use, the one that has faded most makes room. The preview uses this class too, so it must not know the game.
  */
 public final class ShieldArcs {
 
     private static final float TURN = 2f * (float) Math.PI;
 
+    /** How far a glow gets while a beam feeds it, from 0 to 1. It stays as wide and bright as that until the beam ends. */
+    private static final float FED = 0.4f;
+
     public final int capacity;
     /** Whatever the caller uses to find the shield again. */
     private final Object[] shield;
+    /** What feeds the glow, null for a shot. */
+    private final Object[] beam;
+    /** Whether the beam did so since the last advance. */
+    private final boolean[] fed;
     final float[] x, y, radius;
     /** Middle and half of the part that the shield covers, in radians. */
     final float[] facing, covered;
@@ -19,12 +26,15 @@ public final class ShieldArcs {
     /** How far the glow spreads to either side in the end, and how far it reaches into the shield. */
     final float[] reach, width;
     final float[] age, life, alpha;
+    /** From 0 to 1. Unlike the age this never starts again, or the glow would shrink with every new hit. */
+    private final float[] opened;
     final float[] red, green, blue;
-    private int next = 0;
 
     ShieldArcs(int capacity) {
         this.capacity = capacity;
         shield = new Object[capacity];
+        beam = new Object[capacity];
+        fed = new boolean[capacity];
         x = new float[capacity];
         y = new float[capacity];
         radius = new float[capacity];
@@ -36,44 +46,80 @@ public final class ShieldArcs {
         age = new float[capacity];
         life = new float[capacity];
         alpha = new float[capacity];
+        opened = new float[capacity];
         red = new float[capacity];
         green = new float[capacity];
         blue = new float[capacity];
     }
 
     /**
-     * A shield is hit. If the same place still glows from the last hit, that glow starts again, or rapid fire would pile up
-     * to white. Nothing is drawn before the next call of {@link #place}.
+     * A shield is hit. If the same place still glows from the last shot, that glow lights up again, or rapid fire would pile up
+     * to white. For a beam call it in every frame: its glow follows it. Nothing is drawn before the next call of {@link #place}.
      *
+     * @param source the beam, or null for a shot
      * @return its index in the arrays. The caller fills in the colour
      */
-    int add(Object owner, float shieldRadius, float towards, float spread, float depth, float strength, float seconds) {
-        int i = 0;
-        while (i < capacity && !(shield[i] == owner && progress(i) < 0.6f
-                && Math.abs(Math.IEEEremainder(direction[i] - towards, TURN)) * shieldRadius < 0.4f * spread)) {
-            i++;
-        }
-        if (i == capacity) {
-            i = next;
-            next = (next + 1) % capacity;
+    int add(Object owner, Object source, float shieldRadius, float towards, float spread, float depth, float strength, float seconds) {
+        int i = find(owner, source, towards, 0.4f * spread / shieldRadius);
+        if (i < 0) {
+            i = mostFaded();
             shield[i] = owner;
+            beam[i] = source;
             direction[i] = towards;
-            radius[i] = reach[i] = width[i] = alpha[i] = 0f;
+            radius[i] = reach[i] = width[i] = alpha[i] = age[i] = opened[i] = 0f;
+        } else if (source != null && beam[i] == source) {
+            direction[i] = towards;
+            reach[i] = width[i] = alpha[i] = 0f;
         }
         reach[i] = Math.max(reach[i], spread);
         width[i] = Math.max(width[i], depth);
         alpha[i] = Math.max(alpha[i], strength);
-        age[i] = 0f;
         life[i] = seconds;
+        fed[i] = source != null;
+        if (source == null) {
+            age[i] = 0f;
+        }
         return i;
+    }
+
+    /** The glow of this beam, or one of the same kind that is near enough to share. */
+    private int find(Object owner, Object source, float towards, float near) {
+        int result = -1;
+        for (int i = 0; i < capacity; i++) {
+            if (shield[i] == owner && (beam[i] == null) == (source == null)) {
+                if (source != null && beam[i] == source) {
+                    return i;
+                }
+                if (progress(i) < 0.6f && Math.abs(Math.IEEEremainder(direction[i] - towards, TURN)) < near) {
+                    result = i;
+                }
+            }
+        }
+        return result;
+    }
+
+    private int mostFaded() {
+        int result = 0;
+        for (int i = 0; i < capacity; i++) {
+            if (shield[i] == null) {
+                return i;
+            }
+            if (progress(i) > progress(result)) {
+                result = i;
+            }
+        }
+        return result;
     }
 
     void advance(float amount) {
         for (int i = 0; i < capacity; i++) {
-            if (shield[i] != null) {
+            boolean waits = fed[i] && progress(i) >= FED;
+            fed[i] = false;
+            if (shield[i] != null && !waits) {
                 age[i] += amount;
+                opened[i] = Math.min(1f, opened[i] + amount / life[i]);
                 if (age[i] >= life[i]) {
-                    shield[i] = null;
+                    remove(i);
                 }
             }
         }
@@ -95,7 +141,7 @@ public final class ShieldArcs {
 
     /** The shield is gone. */
     public void remove(int i) {
-        shield[i] = null;
+        shield[i] = beam[i] = null;
     }
 
     float progress(int i) {
@@ -104,7 +150,7 @@ public final class ShieldArcs {
 
     /** How far it has spread to either side. */
     float spread(int i) {
-        float left = 1f - progress(i);
+        float left = 1f - opened[i];
         return reach[i] * (1f - 0.7f * left * left);
     }
 

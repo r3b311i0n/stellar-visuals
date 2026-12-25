@@ -1481,7 +1481,7 @@ public class ShaderPreview {
                     float r = gun.colour.getRed() / 255f, g = gun.colour.getGreen() / 255f, b = gun.colour.getBlue() / 255f;
                     float hitY = shipY(to) - up * (to % 3 == 0 ? SHIELD_Y + (float) Math.sqrt(SHIELD * SHIELD - side * side) : 85f);
                     if (to % 3 == 0) {
-                        fx.shield(to, SHIELD, (float) Math.atan2(hitY - shipY(to) + up * SHIELD_Y, side), gun.damage, 1f, 125 / 255f, 125 / 255f, 1f);
+                        fx.shield(to, null, SHIELD, (float) Math.atan2(hitY - shipY(to) + up * SHIELD_Y, side), gun.damage, 1f, 125 / 255f, 125 / 255f, 1f);
                     } else {
                         fx.hit(new stellarvisuals.WeaponFx.Spot(hitX, hitY, 0f, 0f, front), gun.kind(), to % 3 == 1, gun.damage, 1f, r, g, b);
                     }
@@ -1554,16 +1554,16 @@ public class ShaderPreview {
             Random random = new Random(weapon.hashCode());
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
             fx.zoom(1f / zoom);
-            float pulse = 0f, slide = 0f;
+            float slide = 0f;
             for (float t = 0f; t < time; t += 1 / 60f) {
                 fx.advance(1 / 60f);
                 slide = options.contains("sweep") ? 60f - 90f * t : 0f; // the flank is a straight line that leans to the left
                 if (!onShield) {
                     fx.beam(new stellarvisuals.WeaponFx.Spot(x - 0.325f * slide, y + slide, 0f, 0f, FACES), hull, damage, width, 1f, 1 / 60f,
                             fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f);
-                } else if ((pulse -= 1 / 60f) <= 0f) {
-                    pulse = 0.11f; // as in BeamHits
-                    fx.shield("eagle", SHIELD, direction, 0.2f * damage, 1f, 125 / 255f, 125 / 255f, 1f);
+                } else {
+                    fx.shield("eagle", weapon, SHIELD, direction, 0.2f * damage, // as in BeamHits
+                            1f, 125 / 255f, 125 / 255f, 1f);
                 }
             }
             for (int i = 0; i < fx.shields.capacity; i++) {
@@ -1634,7 +1634,7 @@ public class ShaderPreview {
             }
             if (!look.equals("vanilla")) {
                 var fx = new stellarvisuals.WeaponFx(new Random(1), Booms.STRENGTH);
-                fx.shield("eagle", SHIELD, direction, gun.damage, 1f, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+                fx.shield("eagle", null, SHIELD, direction, gun.damage, 1f, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
                 move(fx, time);
                 for (int i = 0; i < fx.shields.capacity; i++) {
                     fx.shields.place(i, 0f, SHIELD_Y, SHIELD, middle, arc);

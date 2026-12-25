@@ -189,11 +189,8 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             return;
         }
         if (onlyShield) {
-            ShieldAPI shield = ship.getShield();
-            if (shield != null && !shield.isSkipRendering()) {
-                onShield++;
-                glow(fx, shield, shot.point, shot.damage, shot.brightness);
-            }
+            onShield++;
+            glow(fx, ship, null, shot.point.x, shot.point.y, shot.damage, shot.brightness);
             return;
         }
         if (hull) {
@@ -206,10 +203,15 @@ final class HitListener implements DamageTakenModifier, DamageListener {
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 
-    static void glow(WeaponFx fx, ShieldAPI shield, Vector2f point, float damage, float brightness) {
+    /** @param beam null for a shot */
+    static void glow(WeaponFx fx, ShipAPI ship, BeamAPI beam, float x, float y, float damage, float brightness) {
+        ShieldAPI shield = ship.getShield();
+        if (shield == null || shield.isSkipRendering()) {
+            return;
+        }
         Vector2f centre = shield.getLocation();
         Color colour = shield.getInnerColor();
-        fx.shield(shield, shield.getRadius(), (float) Math.atan2(point.y - centre.y, point.x - centre.x), damage, brightness,
+        fx.shield(shield, beam, shield.getRadius(), (float) Math.atan2(y - centre.y, x - centre.x), damage, brightness,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 

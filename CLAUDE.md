@@ -49,6 +49,15 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - About 40% of all uses are the spiral discs around black holes. Slanted or long clouds look like rope or wool there, so look at `rings:disc:ours:whole:0.33` (the game's farthest zoom) with TILE=2000 after every change.
 - Nothing may stand out along the ring, the picture repeats every 1024 units. The script stops if a clump does.
 
+## Clouds of nebulas and hyperspace
+`tools/make_clouds.py` makes the five sheets in `graphics/svfx/clouds/` (about a minute, one sheet by name 5 to 25 s). They replace the `terrain` keys `nebula`, `nebula_blue`, `nebula_amber`, `deep_hyperspace` and `deep_hyperspace_glow`. The small `_map` pictures stay the game's.
+- 4x4 clouds per sheet, each with an empty border. Outline, opacity, brightness and colour of every cloud stay the game's, because they show where fleets are slowed and hidden. The script stops if one is off.
+- About six clouds overlap everywhere, so fine detail belongs into colour, opacity stays soft. In battle clouds are never turned: no common direction, no mark that is recognised again. The corners of hyperspace clouds wobble: no long straight lines.
+- The violet one (`nebula`) is also the cloud of every battle outside a nebula. The storm flash (`_glow`) is made from the hyperspace clouds, the name `hyperspace` makes both.
+- The game makes mipmaps only up to 1024 px, so `CloudSheets` loads the nebulas a second time while the game starts. Never do that later: sprites in use would keep the deleted picture.
+- `svfx_clouds` in `settings.json` keeps the game's blue and amber pictures loaded for missions of other mods that name them directly.
+- Compare with the game after every change, in all three colours, because blue and amber are thinner than violet and the same folds look different there: `clouds:amber:ours:1:ships`, `clouds:nebula:ours:battle:0.5:ships`, `clouds:hyper:ours:storm` (with `vanilla` for the game's version, all listed in `ShaderPreview.java`). `CLOUDS=folder` shows drafts.
+
 ## Combat effects
 - Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.
 - Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.

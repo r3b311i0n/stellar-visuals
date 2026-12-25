@@ -27,7 +27,7 @@ public final class GiantLooks {
 
     static final String FOLDER = "graphics/svfx/planets/svfx_giant_";
     static final String HAZE = FOLDER + "haze.png";
-    /** Loose banks of thick cloud, for giants that have always had two colours. Several, or they would all look alike. */
+    /** Loose banks of thick cloud, for hand-made gas giants. Several, or they would all look alike. */
     static final List<String> CLOUDS = List.of(FOLDER + "clouds1.png", FOLDER + "clouds2.png", FOLDER + "clouds3.png");
 
     /** The pictures of tools/make_giants.py with their average colour. The script reads this list and stops if a colour is off. */
@@ -42,7 +42,7 @@ public final class GiantLooks {
         AZURE("azure", 78, 154, 195),
         PALE("pale", 174, 221, 229),
         BALAR("balar", 92, 154, 197),
-        /** Changes its colour from band to band like the game's old picture. For hand-made giants with two colours. */
+        /** Changes its colour from band to band like the game's old picture. For hand-made giants, any tint gives them several tones. */
         AMBER("amber", 213, 152, 66),
         FLUORESCENT("fluorescent", 37, 26, 143);
 
@@ -109,13 +109,16 @@ public final class GiantLooks {
     private record Banks(int picture, boolean flipped) {
     }
 
-    /** The game's own giants with two colours. Chosen by hand, so that those with similar colours don't get the same clouds. Others get theirs by chance. */
-    private static final Map<String, Banks> BANKS = Map.of(
-            "duzahk1", new Banks(1, false), "chaxiraxi", new Banks(1, false), // tilted differently
-            "melikah", new Banks(2, false), "yggdrasil", new Banks(2, false),
-            "elada", new Banks(0, false), "typhon", new Banks(0, false),
-            "penelope4", new Banks(0, true), "kumari_aru", new Banks(1, true),
-            "chupi_orco", new Banks(2, true), "satanazes", new Banks(2, true));
+    /** The game's own gas giants. Chosen by hand, so that those with similar colours don't get the same clouds. Others get theirs by chance. */
+    private static final Map<String, Banks> BANKS = Map.ofEntries(
+            Map.entry("barad", new Banks(1, false)), Map.entry("pontus", new Banks(0, true)),
+            Map.entry("salus", new Banks(2, false)), Map.entry("gad", new Banks(2, true)),
+            Map.entry("phaosphoros", new Banks(0, false)), Map.entry("penelope5", new Banks(1, true)),
+            Map.entry("duzahk1", new Banks(1, false)), Map.entry("chaxiraxi", new Banks(1, false)),
+            Map.entry("melikah", new Banks(2, false)), Map.entry("yggdrasil", new Banks(2, false)),
+            Map.entry("elada", new Banks(0, false)), Map.entry("typhon", new Banks(0, false)),
+            Map.entry("penelope4", new Banks(0, true)), Map.entry("kumari_aru", new Banks(1, true)),
+            Map.entry("chupi_orco", new Banks(2, true)), Map.entry("satanazes", new Banks(2, true)));
     private static final String BALAR = "balar";
     private static final String FLUORESCENT = "US_fluorescent";
 
@@ -199,7 +202,7 @@ public final class GiantLooks {
             } else if (isGenerated(id)) {
                 generated.add(id);
             } else if (gas) {
-                looks.put(id, Look.GOLD); // closest to what they looked like before
+                looks.put(id, type.equals("gas_giant") ? Look.AMBER : Look.GOLD); // closest to what they looked like before
             } else {
                 looks.put(id, looks.containsValue(Look.BLUE) ? Look.AZURE : Look.BLUE);
             }
@@ -242,10 +245,7 @@ public final class GiantLooks {
         // Somebody chose these clouds for this one planet. The generator never gives a planet its own, but other mods do so during a game,
         // for example when they bombard it
         boolean generated = isGenerated(id), ownClouds = !Objects.equals(spec.getCloudColor(), type.getCloudColor());
-        boolean thick = generated ? ownClouds : hasTwoColours(spec, type);
-        if (thick && look == Look.GOLD && !generated && spec.getPlanetType().equals("gas_giant")) { // the only type whose old colours fit
-            look = Look.AMBER; // gold hardly changes its colour, under a strong tint it becomes a single one
-        }
+        boolean thick = generated ? ownClouds : GAS.contains(spec.getPlanetType()); // the old ice giants were blue on blue
         Color tint;
         if (look == Look.BALAR) {
             tint = Color.WHITE; // the picture was made for it
@@ -296,16 +296,6 @@ public final class GiantLooks {
 
     private static Color cloudsBefore(PlanetSpecAPI spec, PlanetSpecAPI type) {
         return Objects.equals(spec.getCloudColor(), type.getCloudColor()) ? BEFORE.get(spec.getPlanetType()).clouds : spec.getCloudColor();
-    }
-
-    /** Whether the clouds of this hand-made giant used to stand out from its surface. Chaxiraxi and Aka Mainyu live from that. */
-    private static boolean hasTwoColours(PlanetSpecAPI spec, PlanetSpecAPI type) {
-        if (!GAS.contains(spec.getPlanetType())) {
-            return false; // the old ice giants were blue on blue
-        }
-        Color surface = multiply(BEFORE.get(spec.getPlanetType()).surface, spec.getPlanetColor()), clouds = cloudsBefore(spec, type);
-        return Math.max(Math.abs(surface.getRed() - clouds.getRed()),
-                Math.max(Math.abs(surface.getGreen() - clouds.getGreen()), Math.abs(surface.getBlue() - clouds.getBlue()))) > 90;
     }
 
     /**

@@ -237,7 +237,7 @@ GIANTS = {
                   storms=ovals(162, -33, 6, 2.0) + ovals(163, 28, 5, 1.8, 45, "pale") + ovals(164, -17, 4, 2.2, 30, "barge", -1) + ovals(165, 47, 9, 1.1, 30) + ovals(166, -50, 10, 1.1, 30) + polar(167, 100),
                   ramp=[(0.0, (142, 76, 24)), (0.25, (186, 121, 42)), (0.5, (214, 157, 59)), (0.75, (235, 180, 76)), (1.0, (252, 211, 120))],
                   blush=(1.05, 0.93, 0.95), haze=(196, 148, 92), hood=0.2),
-    # Also only opacity and relief: loose banks of cloud for the few giants whose clouds have a colour of their own, for example Chaxiraxi.
+    # Also only opacity and relief: loose banks of cloud for hand-made gas giants, in the colour their clouds have always had.
     # Closed bands look like a zebra there, and one picture for all makes them look alike
     "clouds1": dict(seed=131, jets=RUST[0], fast=0.5, days=5, eddies=4.2, barrier=0.2, lines=0.4, streaks=1.0, patches=0.6, soft=6, storms=[], veil=(0.14, 0.82), banks=(0.44, 0.14, 2.2),
                     bands=[(-90, 0.44), (-40, 0.50), (-18, 0.42), (5, 0.52), (30, 0.44), (90, 0.44)],

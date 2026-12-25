@@ -38,7 +38,8 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 3. Check the effect on screen. Compiling is not proof that a visual works.
 
 ## Combat effects
-- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles` and `ExplosionFx` are shared with the preview tool and must not import game classes.
+- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.
+- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, all other hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
 - **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
 - Ships with a scale of 0.005 or less or a flash colour override have an explosion of their own from a script. Leave them alone.
 - GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
@@ -49,8 +50,12 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - `MissileFlames` blanks colour and glow size of the engine slots from `BELOW_INDICATORS_LAYER` to `ABOVE_SHIPS_AND_MISSILES_LAYER`. The colour has to be transparent black: colour shifts make any other visible again.
 - **Fleet trails:** the game's points and colours are part of the save. Only `Contrail.color` may change, and only within a frame. Multiply by view, sensor and contact alpha, or unidentified fleets show.
 - `FleetTrails` and `MissileFlames` use game classes outside the API (`campaign.fleet.*`, `loading.specs.EngineSlot`). Check both after a game update.
-- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours`, `trails:straight:ours`, with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
-- The log has one line per battle for each effect. `restored late` should be 0.
+- **Weapons:** `HitListener.modifyDamageTaken` must always return `null`, anything else counts as changed damage. It knows the place, `reportDamageApplied` the result. Hits can be nested, so notes go on a pile and unclear ones are dropped.
+- A beam's target is only valid while drawing (`BeamHits.look`). A new shot's age is only 0 in the `advance` of an every-frame plugin, not of a layered one.
+- Glowing metal and dark spots belong to a ship (`HullSpots`) and move with it. Weapon pools never replace a visible particle, new hits make less instead. Explosion pools replace the oldest.
+- Alien weapons are recognised by `BlastWatch.ALIEN`, shots without a weapon by the tags of their ship. Ships without debris or damage explosions (Dwellers) get no effect on the hull.
+- `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours`, `trails:straight:ours`, and `hit:`, `beamhit:`, `muzzle:`, `hitload:` for weapons (all listed in `ShaderPreview.java`), with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
+- The log has one line per battle for each effect. `restored late` should be 0, `unclear` near 0.
 
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.

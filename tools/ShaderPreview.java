@@ -1003,7 +1003,9 @@ public class ShaderPreview {
      *   options = r350 (radius in pixels; 700, 350 and 117 are the campaign map at zoom 0.5, 1 and 3, 640 is the colony screen), R350 (radius in
      *             units, for the edge band), h1 (height of the light: the game swings from 1 to 0 and back), from20 (direction of the star in degrees),
      *             battle (the type's own light), white (white star), tint180-160-150, turn90, pitch100, tilt-10, haze0 (strength of our haze),
-     *             edge0.5 (strength of the edge band), bare (no clouds, no edge)
+     *             edge0.5 (strength of the edge band), cloud220-174-96-200 and rim140-100-45-140 (colours of clouds and edge), thick
+     *             (our thick clouds instead of the haze), bare (no clouds, no
+     *             edge), live10 (our clouds have drifted for 10 seconds; MEASURE=300 in front also measures how long that takes)
      * GIANTS=folder shows drafts.
      */
     static class Giants {
@@ -1052,13 +1054,14 @@ public class ShaderPreview {
                 else if (option.startsWith("tilt")) tilt = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("haze")) haze = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("edge")) strength = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("cloud")) type = new Type(type.surface, type.clouds, color(option.substring(5)), type.edge, type.thickness, tilt, pitch, type.light, type.glows);
+                else if (option.startsWith("rim")) type = new Type(type.surface, type.clouds, type.cloud, color(option.substring(3)), type.thickness, tilt, pitch, type.light, type.glows);
+                else if (option.equals("thick")) clouds = clouds.resolveSibling("svfx_giant_clouds.png");
                 else if (option.equals("battle")) battle = true;
                 else if (option.equals("white")) star = Color.WHITE;
                 else if (option.equals("bare")) bare = true;
-                else if (option.startsWith("tint")) {
-                    String[] c = option.substring(4).split("-");
-                    tint = new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
-                } else throw new IllegalArgumentException("Unknown option " + option);
+                else if (option.startsWith("tint")) tint = color(option.substring(4));
+                else throw new IllegalArgumentException("Unknown option " + option);
             }
             Rocks.view(1f);
             Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -TILE / 2f, -TILE / 2f, TILE / 2f, TILE / 2f, 0.2f, 0.2f,
@@ -1115,6 +1118,11 @@ public class ShaderPreview {
             if (moving != null) moving.end(); // the next tile may want the still picture
             moving = null;
             GL11.glColor4f(1, 1, 1, 1);
+        }
+
+        static Color color(String text) {
+            String[] c = text.split("-");
+            return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), c.length > 3 ? Integer.parseInt(c[3]) : 255);
         }
 
         static int flowing;

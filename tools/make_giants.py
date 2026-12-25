@@ -228,6 +228,11 @@ GIANTS = {
     # Not a surface: a thin veil the game turns a little faster than the planet. White, only its opacity counts
     "haze": dict(seed=111, jets=JUPITER, bands=[(-90, 0), (90, 0)], days=5, eddies=5.0, storms=[], veil=True,
                  ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
+    # Also only opacity: torn bands of cloud for the few giants whose clouds have a colour of their own, for example Chaxiraxi
+    "clouds": dict(seed=121, jets=RUST[0], days=9, eddies=6.5, barrier=0.5, lines=1.0, streaks=1.6, patches=2.2, soft=2.0, festoons=0.3, storms=[], veil=(0.13, 0.92),
+                   bands=[(-90, 0.50), (-72, 0.40), (-58, 0.66), (-47, 0.34), (-34, 0.52), (-24, 0.84), (-12, 0.72), (-3, 0.40), (6, 0.30), (14, 0.62), (22, 0.76), (30, 0.42),
+                          (42, 0.34), (53, 0.64), (66, 0.46), (90, 0.52)],
+                   ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
 }
 
 # How much detail each finished picture has: coarse (2 to 31 waves around the planet) and fine (32 to 511), in percent of the brightness
@@ -386,6 +391,8 @@ def colour(cfg, wind, now):
     v += cfg.get("patches", 1.0) * (0.085 * patches + (0.065 + 0.055 * pole) * mottle) + cfg.get("streaks", 1.0) * (0.085 - 0.06 * pole) * streaks
     red = 0.6 * fractal(p * np.float32(1.7), s + 3, 3) + 0.25 * mottle
 
+    if isinstance(cfg.get("veil"), tuple):
+        return np.repeat(0.90 * smoothstep(*cfg["veil"], v)[..., None], 3, -1)
     if cfg.get("veil"):
         thin = 0.6 * fractal(p * np.array([1.6, 1.6, 9.0], np.float32), s + 5, 5, 0.6) + 0.5 * patches
         return np.repeat(np.clip(0.065 + 0.075 * thin, 0, 0.35)[..., None], 3, -1)
@@ -578,8 +585,10 @@ def faults(name, rgb):
     if not 0.8 < seam(rgb) < 1.25:
         found.append(f"the seam shows ({seam(rgb):.2f})")
     if GIANTS[name].get("veil"):
-        if not 0.04 < rgb.mean() < 0.09:
-            found.append(f"covers {rgb.mean():.3f} of the planet")
+        cover = average(rgb)[0] / 255
+        low, high = (0.04, 0.09) if GIANTS[name]["veil"] is True else (0.395, 0.435)  # GiantLooks.java counts on 0.415
+        if not low < cover < high:
+            found.append(f"covers {cover:.3f} of the planet")
         return found
     known = known_averages().get(name)
     if known is None or np.abs(average(rgb) - known).max() > 3:

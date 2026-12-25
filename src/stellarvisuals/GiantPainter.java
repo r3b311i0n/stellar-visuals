@@ -155,9 +155,9 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         copy.setTexture(style.look().picture);
         copy.setPlanetColor(style.tint());
         copy.setAtmosphereColor(style.edge());
-        copy.setCloudTexture(GiantLooks.HAZE);
-        copy.setCloudColor(style.haze());
-        copy.setCloudRotation(copy.getRotation() * 1.25f); // the haze drifts slowly over the surface
+        copy.setCloudTexture(style.thick() ? GiantLooks.CLOUDS : GiantLooks.HAZE);
+        copy.setCloudColor(style.clouds());
+        copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
         if (style.flipped()) {
             copy.setTilt(copy.getTilt() + 180f);
         }

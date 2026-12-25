@@ -27,6 +27,8 @@ public final class GiantLooks {
 
     static final String FOLDER = "graphics/svfx/planets/svfx_giant_";
     static final String HAZE = FOLDER + "haze.png";
+    /** Thick bands of cloud, for giants that have always had two colours. */
+    static final String CLOUDS = FOLDER + "clouds.png";
 
     /** The pictures of tools/make_giants.py with their average colour. The script reads this list and stops if a colour is off. */
     public enum Look {
@@ -69,21 +71,29 @@ public final class GiantLooks {
      *
      * @param tint    the picture is multiplied by it
      * @param edge    the bright band around the planet
-     * @param haze    colour of the thin clouds
+     * @param clouds  colour of the clouds
+     * @param thick   whether the clouds are thick bands instead of a thin haze
      * @param flipped upside down, so that two planets with the same picture differ
      */
-    public record Style(Look look, Color tint, Color edge, Color haze, boolean flipped) {
+    public record Style(Look look, Color tint, Color edge, Color clouds, boolean thick, boolean flipped) {
     }
 
     /**
-     * The types we give looks to, with the colour players saw on average before: the game's or Unknown Skies' picture under its clouds.
-     * The Fluorescent Giant is not listed, its type has only one picture.
+     * What players saw before us: the picture of the game or of Unknown Skies under its clouds, which no tint ever changed.
+     *
+     * @param surface average colour of the old picture
+     * @param clouds  average colour and opacity of the old clouds
+     * @param cover   how much of the planet they hide at full opacity
      */
-    private static final Map<String, Color> SEEN = Map.of(
-            "gas_giant", new Color(214, 161, 73),
-            "US_gas_giantB", new Color(137, 97, 86),
-            "ice_giant", new Color(45, 111, 165),
-            "US_gas_giant", new Color(85, 104, 132));
+    private record Before(Color surface, Color clouds, float cover) {
+    }
+
+    /** The types we give looks to. The Fluorescent Giant is not one of them, it has only one picture. */
+    private static final Map<String, Before> BEFORE = Map.of(
+            "gas_giant", new Before(new Color(211, 154, 61), new Color(220, 174, 96, 200), 0.415f),
+            "US_gas_giantB", new Before(new Color(173, 108, 81), new Color(59, 75, 102, 100), 0.778f),
+            "ice_giant", new Before(new Color(32, 98, 153), new Color(83, 153, 199, 150), 0.415f),
+            "US_gas_giant", new Before(new Color(98, 118, 148), new Color(59, 75, 102, 100), 0.778f));
     private static final Set<String> GAS = Set.of("gas_giant", "US_gas_giantB");
 
     // How often each picture is used, in the order in which the next one is tried if a system already has it
@@ -104,7 +114,7 @@ public final class GiantLooks {
     /** False for everything but gas and ice giants, and for giants whose surface or clouds another mod has changed. */
     static boolean isOurs(PlanetAPI planet) {
         PlanetSpecAPI spec = planet.getSpec();
-        if (!SEEN.containsKey(spec.getPlanetType())) {
+        if (!BEFORE.containsKey(spec.getPlanetType())) {
             return false;
         }
         PlanetSpecAPI type = typeOf(spec);
@@ -205,13 +215,14 @@ public final class GiantLooks {
 
     public static Style style(String id, PlanetSpecAPI spec, PlanetSpecAPI type, Look look) {
         boolean generated = isGenerated(id, spec);
+        boolean thick = !generated && hasTwoColours(spec, type);
         Color tint;
         if (look == Look.BALAR) {
             tint = Color.WHITE; // the picture was made for it
         } else if (generated || (!GAS.contains(spec.getPlanetType()) && isUsual(spec))) {
             tint = natural(spec.getPlanetColor());
         } else {
-            tint = familiar(spec, look);
+            tint = familiar(spec, type, look, thick);
         }
         Color seen = multiply(look.average, tint);
 
@@ -219,8 +230,11 @@ public final class GiantLooks {
         boolean ownEdge = !generated && !Objects.equals(spec.getAtmosphereColor(), type.getAtmosphereColor());
         boolean ownClouds = !generated && !Objects.equals(spec.getCloudColor(), type.getCloudColor());
         Color edge = ownEdge ? spec.getAtmosphereColor() : scale(seen, 0.62f, spec.getAtmosphereColor().getAlpha());
-        Color haze = ownClouds ? withAlpha(spec.getCloudColor(), 255) : scale(seen, 1.12f, 255);
-        return new Style(look, tint, edge, haze, generated && look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f);
+        Color clouds = ownClouds ? withAlpha(spec.getCloudColor(), 255) : scale(seen, 1.12f, 255);
+        if (thick) {
+            clouds = cloudsBefore(spec, type);
+        }
+        return new Style(look, tint, edge, clouds, thick, generated && look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f);
     }
 
     private static boolean isGenerated(String id, PlanetSpecAPI spec) {
@@ -241,14 +255,38 @@ public final class GiantLooks {
         return new Color(red, (red + blue) / 2, blue);
     }
 
-    /** The tint with which the new picture has the colour this planet had before. */
-    private static Color familiar(PlanetSpecAPI spec, Look look) {
-        Color before = multiply(SEEN.get(spec.getPlanetType()), spec.getPlanetColor());
-        float red = before.getRed() / (float) look.average.getRed();
-        float green = before.getGreen() / (float) look.average.getGreen();
-        float blue = before.getBlue() / (float) look.average.getBlue();
-        float most = Math.max(1f, Math.max(red, Math.max(green, blue))); // a tint can't make the picture brighter
-        return new Color(red / most, green / most, blue / most);
+    private static Color cloudsBefore(PlanetSpecAPI spec, PlanetSpecAPI type) {
+        // The clouds of the type are ours by now
+        return Objects.equals(spec.getCloudColor(), type.getCloudColor()) ? BEFORE.get(spec.getPlanetType()).clouds : spec.getCloudColor();
+    }
+
+    /** Whether the clouds of this hand-made giant used to stand out from its surface. Chaxiraxi and Aka Mainyu live from that. */
+    private static boolean hasTwoColours(PlanetSpecAPI spec, PlanetSpecAPI type) {
+        if (!GAS.contains(spec.getPlanetType())) {
+            return false; // the old ice giants were blue on blue
+        }
+        Color surface = multiply(BEFORE.get(spec.getPlanetType()).surface, spec.getPlanetColor()), clouds = cloudsBefore(spec, type);
+        return Math.max(Math.abs(surface.getRed() - clouds.getRed()),
+                Math.max(Math.abs(surface.getGreen() - clouds.getGreen()), Math.abs(surface.getBlue() - clouds.getBlue()))) > 90;
+    }
+
+    /**
+     * The tint with which the new picture has the colour this planet had before.
+     *
+     * @param thick whether the old clouds are drawn on top again. Otherwise their share is mixed in
+     */
+    private static Color familiar(PlanetSpecAPI spec, PlanetSpecAPI type, Look look, boolean thick) {
+        Before before = BEFORE.get(spec.getPlanetType());
+        Color clouds = cloudsBefore(spec, type);
+        float cover = thick ? 0f : before.cover * clouds.getAlpha() / 255f;
+        float[] surface = multiply(before.surface, spec.getPlanetColor()).getRGBColorComponents(null);
+        float[] above = clouds.getRGBColorComponents(null), now = look.average.getRGBColorComponents(null), tint = new float[3];
+        float most = 1f;
+        for (int i = 0; i < 3; i++) {
+            tint[i] = (surface[i] * (1f - cover) + above[i] * cover) / now[i];
+            most = Math.max(most, tint[i]);
+        }
+        return new Color(tint[0] / most, tint[1] / most, tint[2] / most); // a tint can't make the picture brighter
     }
 
     private static Color multiply(Color a, Color b) {

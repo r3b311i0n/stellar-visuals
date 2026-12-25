@@ -1000,7 +1000,7 @@ public class ShaderPreview {
      * Lightning in hyperspace storms: storm:scene:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
      *   scene = cloud (a flash with a bolt begins at 0 in the middle), strike (a storm strikes a moving fleet from 0 on), push (the same,
      *           but it does no damage)
-     *   look  = vanilla, ours
+     *   look  = vanilla (only the game's flash, in our clouds), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), at3 (another place), seed3 (another flash), abyss0.5, still (nothing else
      *             flashes), black, buried0.5, glow1.2, core0.8, halo0.5 (try other values of BoltBatch)
      * Runs the classes in the jar frame by frame, so build first. Which cells storm is made up, about as many as in the game.
@@ -1197,7 +1197,12 @@ public class ShaderPreview {
         void above() throws Exception {
             bolts(() -> batch.drawAbove(bolts));
             if (strike) Clouds.fleet(fleetX, fleetY);
-            Rings.repeat(Clouds.sheet("hyper", look));
+            Rings.repeat(clouds());
+        }
+
+        /** The same for both looks, so that they differ only in the lightning. */
+        static Path clouds() {
+            return Clouds.sheet("hyper", "ours");
         }
 
         void struck() {
@@ -1232,7 +1237,7 @@ public class ShaderPreview {
             }
             float x = strike ? fleetX : (ci + 0.5f) * 200f, y = strike ? fleetY : (cj + 0.5f) * 200f;
             GL11.glTranslatef(-x, -y, 0f);
-            Path sheet = Clouds.sheet("hyper", look.equals("vanilla") && options.contains("old") ? "vanilla" : "ours");
+            Path sheet = clouds();
             Rings.repeat(sheet);
             Clouds.hyper(x, y, half, options, "ours", sheet, 3f + time, light, this);
         }

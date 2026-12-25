@@ -79,6 +79,8 @@
 			"nebula":"graphics/svfx/clouds/svfx_nebula.png",
 			"nebula_blue":"graphics/svfx/clouds/svfx_nebula_blue.png",
 			"nebula_amber":"graphics/svfx/clouds/svfx_nebula_amber.png",
+			"deep_hyperspace":"graphics/svfx/clouds/svfx_hyperspace.png",
+			"deep_hyperspace_glow":"graphics/svfx/clouds/svfx_hyperspace_glow.png",
 		},
 		"svfx_clouds":{
 			# Unused by us, but missions of other mods name these pictures directly and would crash if nothing loaded them.

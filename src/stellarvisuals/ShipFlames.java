@@ -1,8 +1,10 @@
 package stellarvisuals;
 
 import java.awt.Color;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -11,6 +13,7 @@ import java.util.Random;
 import java.util.Set;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.ModSpecAPI;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
@@ -26,6 +29,7 @@ import com.fs.starfarer.api.combat.listeners.ShipRenderListener;
 import com.fs.starfarer.api.util.ColorShifterAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
+import org.json.JSONException;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -47,6 +51,12 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private static final Set<String> STYLES = Set.of("LOW_TECH", "MIDLINE", "HIGH_TECH", "COBRA_BOMBER", "ONSLAUGHT_MKI");
     private static final Set<String> ALIEN_STYLES = Set.of("OMEGA", "THREAT", "DWELLER", "ATTACK_SWARM");
 
+    /**
+     * Hullmods that tint flames in every frame, but often with a strength of 0 (Dassault-Mikoyan, Arma Armatura). Nothing tells us the
+     * strength, so ours would always show the full tint.
+     */
+    private static final Set<String> TINTING_HULLMODS = Set.of("istl_bbassault", "armaa_bellatorFormationDrive");
+
     /** How far all engines fan out unless a script changes it, in degrees. */
     private static final float SPREAD = 90f;
 
@@ -61,6 +71,8 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private final Random random = new Random();
     private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
+    /** By hull ID: whether a mod made it out of a ship of the game. */
+    private final Map<String, Boolean> moddedSkins = new HashMap<>();
     private final FlameBatch batch = new FlameBatch();
     private final FlameShape shape = new FlameShape();
     private final int noise = FlameShader.noise();
@@ -108,12 +120,15 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
         private static boolean hasOwnSpread(EngineSlotAPI each) {
             try {
-                return each instanceof EngineSlot slot && slot.getMaxSpread() != SPREAD;
+                return !spreadUnknown && each instanceof EngineSlot slot && slot.getMaxSpread() != SPREAD;
             } catch (LinkageError e) {
-                return false; // the game's own class has changed. Hardly any script does this
+                spreadUnknown = true; // the game's own class has changed. Hardly any script does this
+                return false;
             }
         }
     }
+
+    private static boolean spreadUnknown;
 
     /** @param modded for ships and fighters of other mods. The two before are only for the game's own */
     ShipFlames(CombatEngineAPI engine, boolean largeShips, boolean fighters, boolean modded, float strength) {
@@ -144,8 +159,19 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             }
             ownStyles |= !STYLES.contains(style);
         }
-        boolean wanted = ownStyles || isFromMod(hull) ? modded : ship.isFighter() ? fighters : largeShips;
-        if (!wanted) {
+        for (String hullmod : TINTING_HULLMODS) {
+            if (ship.getVariant().hasHullMod(hullmod)) {
+                return false;
+            }
+        }
+        boolean wantedOwn = ship.isFighter() ? fighters : largeShips;
+        boolean steers = hasEngineToSteer(all.slots);
+        // Finding out who made a ship can take a while, so only ask if it matters
+        if (ownStyles || (steers || modded != wantedOwn) && isFromMod(hull)) {
+            if (!modded || steers) {
+                return false;
+            }
+        } else if (!wantedOwn) {
             return false;
         }
         try {
@@ -155,11 +181,40 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         }
     }
 
-    /** Damaged versions and skins may only know the ship they were made from. */
-    private static boolean isFromMod(ShipHullSpecAPI hull) {
-        return hull.getSourceMod() != null
-                || hull.getDParentHull() != null && hull.getDParentHull().getSourceMod() != null
-                || hull.getBaseHull() != null && hull.getBaseHull().getSourceMod() != null;
+    /**
+     * Whether an engine points forward or sideways. Many scripts of mods light such engines one by one, whichever pushes the right
+     * way. Nothing tells us which, and ours would all burn at once.
+     */
+    private static boolean hasEngineToSteer(EngineSlotAPI[] slots) {
+        for (EngineSlotAPI slot : slots) {
+            if (Math.cos(Math.toRadians(slot.getAngle())) > -0.01) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Skins have the source of the ship they were made from. So for a mod's skin of a ship of the game, look who has its file. */
+    private boolean isFromMod(ShipHullSpecAPI hull) {
+        if (hull.getSourceMod() != null) {
+            return true;
+        }
+        String file = hull.getShipFilePath();
+        return file != null && file.endsWith(".skin")
+                && moddedSkins.computeIfAbsent(hull.getHullId(), id -> isInMod(file.replace('\\', '/')));
+    }
+
+    /** @param file with slashes. On Windows the game's own paths have backslashes, but it refuses to load those */
+    private static boolean isInMod(String file) {
+        for (ModSpecAPI mod : Global.getSettings().getModManager().getEnabledModsCopy()) {
+            try {
+                Global.getSettings().loadText(file, mod.getId());
+                return true;
+            } catch (IOException | JSONException | RuntimeException e) {
+                // not in this one
+            }
+        }
+        return false;
     }
 
     /**

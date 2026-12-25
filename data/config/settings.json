@@ -74,6 +74,17 @@
 			"rings_dust0":"graphics/svfx/rings/svfx_rings_dust.png",
 			"rings_ice0":"graphics/svfx/rings/svfx_rings_ice.png",
 		},
+		"terrain":{
+			# 16 clouds each, made by tools/make_clouds.py. CloudSheets loads the nebulas once more with mipmaps.
+			"nebula":"graphics/svfx/clouds/svfx_nebula.png",
+			"nebula_blue":"graphics/svfx/clouds/svfx_nebula_blue.png",
+			"nebula_amber":"graphics/svfx/clouds/svfx_nebula_amber.png",
+		},
+		"svfx_clouds":{
+			# Unused by us, but missions of other mods name these pictures directly and would crash if nothing loaded them.
+			"game_blue":"graphics/terrain/nebula512_blue.png",
+			"game_amber":"graphics/terrain/nebula_amber.png",
+		},
 		"svfx_fx":{
 			"light":"graphics/svfx/fx/svfx_fx_light.png",
 			"smoke":"graphics/svfx/fx/svfx_fx_smoke.png",

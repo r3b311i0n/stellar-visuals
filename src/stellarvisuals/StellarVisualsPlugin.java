@@ -26,6 +26,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         }
 
         RockArt.registerWithGraphicsLib();
+        CloudSheets.loadWithMipmaps();
     }
 
     @Override

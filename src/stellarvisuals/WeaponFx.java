@@ -129,6 +129,71 @@ public final class WeaponFx {
         }
     }
 
+    /**
+     * A gun fires.
+     *
+     * @param spot      the muzzle, with the direction of the shot
+     * @param flash     how far the game's own flash reaches
+     * @param damage    of one shot. Some guns of medium size have the longest flash of all
+     * @param ballistic burns propellant, so there is smoke
+     * @param rapid     the gun fires many weak shots per second, so each has to be small
+     */
+    public void muzzle(Spot spot, float flash, float damage, boolean ballistic, boolean rapid, float red, float green, float blue) {
+        float length = Math.min(flash, 26f + 1.9f * (float) Math.sqrt(damage));
+        float detail = Math.min(1f, length / (SMALL * unitsPerPixel)) * flashes.room();
+        if (random.nextFloat() > detail) {
+            return;
+        }
+        float size = length * (rapid ? 1f : ballistic ? 2.3f : 1.8f) * between(0.85f, 1.15f);
+        float seconds = rapid ? 0.05f : 0.11f + 0.0005f * length;
+        cone(spot, 0f, size, seconds, rapid ? 0.5f : 1f, red, green, blue);
+        if (rapid) {
+            return;
+        }
+        if (ballistic) {
+            if (length > 45f) { // the brake of a heavy gun lets gas out to both sides, where the game's flash doesn't cover it
+                cone(spot, 1.0f, length * between(0.9f, 1.2f), 0.8f * seconds, 0.8f, red, green, blue);
+                cone(spot, -1.0f, length * between(0.9f, 1.2f), 0.8f * seconds, 0.8f, red, green, blue);
+            }
+            streaks(spot, 0.4f, length * 1.6f, 0.5f, detail * length / 22f, 0.9f);
+            smokeTrail(spot, length, detail * Math.min(3f, length / 28f));
+        } else {
+            flash(spot, FxTiles.FLASH, length * 1.2f, 0.14f, 0.8f, red, green, blue);
+        }
+    }
+
+    /** @param aside in radians from the direction of the shot */
+    private void cone(Spot spot, float aside, float size, float seconds, float alpha, float red, float green, float blue) {
+        float direction = spot.direction + aside, half = 0.46f * size;
+        float cos = (float) Math.cos(direction), sin = (float) Math.sin(direction);
+        int p = flashes.add(FxTiles.CONE, spot.x + half * cos, spot.y + half * sin, spot.driftX, spot.driftY, 0f, seconds);
+        flashes.angle[p] = (float) Math.toDegrees(direction);
+        flashes.size[p] = size;
+        flashes.stretch[p] = random.nextBoolean() ? 1f : -1f; // the other way up looks like another picture
+        flashes.solid[p] = 0.3f * seconds;
+        flashes.alpha[p] = Math.min(1f, alpha * strength);
+        flashes.colour(p, red, green, blue);
+    }
+
+    /** Thin smoke that the shot pulls out of the barrel. */
+    private void smokeTrail(Spot spot, float length, float expected) {
+        for (int i = count(expected * smoke.room()); i > 0; i--) {
+            float slowdown = 3f;
+            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x, spot.y, spot.driftX, spot.driftY,
+                    between(0.02f, 0.08f), between(0.7f, 1.4f));
+            smoke.push(p, spot.direction + between(-0.25f, 0.25f), length * between(0.2f, 0.9f) * slowdown, slowdown);
+            smoke.size[p] = length * between(0.22f, 0.34f);
+            smoke.growth[p] = length * between(0.35f, 0.55f) * slowdown;
+            smoke.angle[p] = between(0f, 360f);
+            smoke.spin[p] = between(-30f, 30f);
+            smoke.rise[p] = 0.08f;
+            smoke.solid[p] = 0.2f * smoke.life[p];
+            smoke.alpha[p] = Math.min(1f, between(0.45f, 0.60f) * strength);
+            smoke.colour(p, 0.60f, 0.56f, 0.53f);
+            smoke.colourAtEnd(p, 0.36f, 0.36f, 0.37f);
+        }
+    }
+
     /** How far sparks fly. */
     private static float reach(float damage) {
         return 6.5f * (float) Math.sqrt(damage);

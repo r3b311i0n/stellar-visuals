@@ -26,7 +26,7 @@ import org.lwjgl.opengl.PixelFormat;
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
- * or beamhit:surface:weapon:seconds:look[:option...],
+ * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...],
  * see Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
@@ -75,7 +75,7 @@ public class ShaderPreview {
                 tiles.addAll(Engines.sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv"));
             } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
                 Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
-            } else if (arg.startsWith("hit:")) {
+            } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
                 tiles.addAll(Weapons.tiles(arg));
             } else {
                 tiles.add(arg);
@@ -116,7 +116,7 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
@@ -124,6 +124,7 @@ public class ShaderPreview {
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
+                    case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
                 }
                 int err = GL11.glGetError();
@@ -1296,10 +1297,12 @@ public class ShaderPreview {
      *             red (the shield of a low tech ship)
      * beamhit:surface:weapon:seconds:look[:option...] is the same for beams, which burn since that many seconds. Another option for
      * them is sweep: the beam moves along the hull.
+     * muzzle:weapon:seconds:look[:option...] is a gun that fires to the right.
      * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
      */
     static class Weapons {
         static final List<String> STRIP = List.of("0.03", "0.1", "0.2", "0.4", "0.7", "1.1");
+        static final List<String> MUZZLE_STRIP = List.of("0.02", "0.05", "0.1", "0.2", "0.4", "0.8");
         static final List<String> TYPES = List.of("arbalest", "heavymauler", "heavyblaster", "vulcan");
         /** Where the hull is hit, and which way it faces there. */
         static final float HIT_X = 60f, HIT_Y = 30f, FACES = (float) Math.toRadians(18);
@@ -1319,7 +1322,7 @@ public class ShaderPreview {
         static List<String> tiles(String arg) {
             List<String> result = new ArrayList<>();
             for (String weapon : arg.contains(":types:") ? TYPES : List.of("")) {
-                for (String time : arg.contains(":strip:") ? STRIP : List.of("")) {
+                for (String time : !arg.contains(":strip:") ? List.of("") : arg.startsWith("muzzle") ? MUZZLE_STRIP : STRIP) {
                     result.add(arg.replace(":types:", ":" + weapon + ":").replace(":strip:", ":" + time + ":"));
                 }
             }
@@ -1362,6 +1365,60 @@ public class ShaderPreview {
             if (!look.equals("vanilla")) {
                 light(fx);
             }
+        }
+
+        static void muzzle(String weapon, float time, String look, List<String> options) throws Exception {
+            String json = json("data/weapons/" + weapon + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+            float zoom = 2f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            Booms.backdrop(zoom, options.contains("bright"));
+            GL11.glTranslatef(-0.28f * TILE / zoom, 0f, 0f);
+            String[] offsets = Booms.find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)").split(",");
+            float x = Float.parseFloat(offsets[0].trim()), y = Float.parseFloat(offsets[1].trim());
+            for (String part : new String[]{"turretSprite", "turretGunSprite"}) {
+                if (json.contains("\"" + part + "\":\"graphics")) {
+                    Path sprite = core.resolve(Booms.find(json, "\"" + part + "\":\"([^\"]+)"));
+                    BufferedImage picture = ImageIO.read(sprite.toFile());
+                    Rocks.picture(sprite, 0f, 0f, picture.getWidth(), picture.getHeight(), -90f, Color.WHITE, 1f, false);
+                }
+            }
+            String flash = json.contains("\"muzzleFlashSpec\"") ? json.substring(json.indexOf("\"muzzleFlashSpec\"")) : "";
+            float length = -signed(flash, "length") > 0f ? -signed(flash, "length") : signed(flash, "length");
+            float least = signed(flash, "particleSizeMin"), range = signed(flash, "particleSizeRange");
+            Color colour = Blasts.colour(flash, "particleColor", Color.WHITE);
+            var opaque = java.util.regex.Pattern.compile("\"particleColor\":\\s*\\[\\d+,\\d+,\\d+,(\\d+)").matcher(flash);
+            float alpha = opaque.find() ? Integer.parseInt(opaque.group(1)) / 255f : 1f;
+            Random random = new Random(weapon.hashCode());
+            var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
+            fx.zoom(1f / zoom);
+            float damage = Float.parseFloat(cell(id, "damage/shot")), pause = Float.parseFloat("0" + cell(id, "burst delay"));
+            if (pause == 0f || Float.parseFloat("0" + cell(id, "burst size")) <= 2f) {
+                pause = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
+            }
+            fx.muzzle(new stellarvisuals.WeaponFx.Spot(x, y, 0f, 0f, 0f), length + least + 0.5f * range, damage, Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"),
+                    pause < 0.15f && damage <= 100f, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+            move(fx, time);
+            if (!look.equals("vanilla")) {
+                smoke(fx);
+            }
+            // Round dots that move as far as they started from the muzzle, see ship.oOOO.o0OO
+            for (int i = 0; !look.equals("only") && i < signed(flash, "particleCount") && time < signed(flash, "particleDuration"); i++) {
+                double direction = Math.toRadians(signed(flash, "spread") * (random.nextFloat() - 0.5f));
+                float distance = signed(flash, "length") * random.nextFloat() * (1f + time), size = least + range * random.nextFloat();
+                Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), x + distance * (float) Math.cos(direction), y + distance * (float) Math.sin(direction),
+                        size, size, 0f, colour, alpha * (1f - time / signed(flash, "particleDuration")), true);
+            }
+            if (!look.equals("vanilla")) {
+                light(fx);
+            }
+        }
+
+        /** Like Blasts.number, but the flash of the plasma cannon is -34 units long. */
+        static float signed(String json, String key) {
+            var m = java.util.regex.Pattern.compile("\"" + key + "\":\\s*(-?[0-9.]+)").matcher(json);
+            return m.find() ? Float.parseFloat(m.group(1)) : 0f;
         }
 
         static void beamHit(String surface, String weapon, float time, String look, List<String> options) throws Exception {

@@ -12,6 +12,8 @@ final class FxTiles {
     static final int EMBER = tile(2, 0, 1);
     /** A handful of embers in one picture. */
     static final int EMBERS = tile(3, 0, 1);
+    /** Points to the right too, and starts at the left edge. */
+    static final int CONE = tile(0, 1, 1);
     static final int FLASH = tile(0, 2, 2);
     static final int RING = tile(2, 2, 2);
 

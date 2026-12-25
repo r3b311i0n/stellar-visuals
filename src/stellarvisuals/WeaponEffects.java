@@ -21,15 +21,17 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     private final CombatEngineAPI engine;
     private final WeaponFx fx;
     private final HitListener hits;
+    private final MuzzleWatch muzzles;
     private final FxBatch batch = new FxBatch();
     private final int smokeTexture = texture("smoke");
     private final int lightTexture = texture("light");
     private boolean logged = false;
 
-    WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits) {
+    WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits, MuzzleWatch muzzles) {
         this.engine = engine;
         this.fx = fx;
         this.hits = hits;
+        this.muzzles = muzzles;
     }
 
     private static int texture(String name) {
@@ -54,7 +56,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
         hits.advance(amount);
         if (!logged && engine.isCombatOver()) {
             logged = true;
-            LOG.info(hits + ", most particles at once: " + fx);
+            LOG.info(hits + ", " + muzzles + ", most particles at once: " + fx);
         }
     }
 

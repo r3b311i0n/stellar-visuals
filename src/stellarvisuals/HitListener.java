@@ -215,8 +215,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /** @param flight which way the shot came */
     static WeaponFx.Spot spot(ShipAPI ship, float x, float y, Vector2f flight) {
-        Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
-        float fromX = x - centre.x, fromY = y - centre.y;
+        float fromX = x - ship.getLocation().x, fromY = y - ship.getLocation().y;
         Vector2f away = outward(ship, fromX, fromY, flight);
         // Half of the sparks' direction comes from the hull, the other half from how the shot bounces off it
         float speed = flight.length();
@@ -224,8 +223,15 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             float into = (flight.x * away.x + flight.y * away.y) / speed;
             away.set(away.x + 0.5f * (flight.x / speed - 2f * into * away.x), away.y + 0.5f * (flight.y / speed - 2f * into * away.y));
         }
+        return spot(ship, new Vector2f(x, y), (float) Math.atan2(away.y, away.x));
+    }
+
+    /** Any place on a ship, with the speed at which it moves there. A turning ship swings its bow around. */
+    static WeaponFx.Spot spot(ShipAPI ship, Vector2f point, float direction) {
+        Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
         float turning = (float) Math.toRadians(ship.getAngularVelocity());
-        return new WeaponFx.Spot(x, y, velocity.x - turning * fromY, velocity.y + turning * fromX, (float) Math.atan2(away.y, away.x));
+        return new WeaponFx.Spot(point.x, point.y, velocity.x - turning * (point.y - centre.y),
+                velocity.y + turning * (point.x - centre.x), direction);
     }
 
     /**

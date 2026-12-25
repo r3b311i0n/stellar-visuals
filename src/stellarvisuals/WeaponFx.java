@@ -115,11 +115,11 @@ public final class WeaponFx {
     public void beam(Spot spot, boolean hull, float damage, float width, float brightness, float seconds, float red, float green, float blue) {
         float force = (float) Math.sqrt(damage), reach = Math.min(150f, 28f + 5f * force);
         float some = seconds * brightness * Math.max(1f, strength);
-        for (int i = count(18f * some * flashes.room()); i > 0; i--) {
+        for (int i = count(18f * some); i > 0; i--) {
             flash(spot, FxTiles.FLASH, width * between(2.2f, 4.2f), 0.09f, between(0.3f, 0.6f) * brightness, red, green, blue);
         }
         // Many weak spots that overlap. If the beam moves they leave a glowing line
-        for (int i = count(14f * some * sparks.room()); i > 0; i--) {
+        for (int i = count(14f * some); i > 0; i--) {
             molten(spot, 14f + 1.2f * width + 0.5f * force, 0.85f, 0.35f, 0.5f * brightness);
         }
         streaks(spot, 0.9f, reach, 0.5f, (hull ? 0.6f : 1f) * some * (16f + 1.3f * force), brightness);
@@ -140,7 +140,7 @@ public final class WeaponFx {
      */
     public void muzzle(Spot spot, float flash, float damage, boolean ballistic, boolean rapid, float red, float green, float blue) {
         float length = Math.min(flash, 26f + 1.9f * (float) Math.sqrt(damage));
-        float detail = Math.min(1f, length / (SMALL * unitsPerPixel)) * flashes.room();
+        float detail = Math.min(1f, length / (SMALL * unitsPerPixel));
         if (random.nextFloat() > detail) {
             return;
         }
@@ -166,6 +166,9 @@ public final class WeaponFx {
 
     /** @param aside in radians from the direction of the shot */
     private void cone(Spot spot, float aside, float size, float seconds, float alpha, float red, float green, float blue) {
+        if (count(1f, flashes) == 0) {
+            return;
+        }
         float direction = spot.direction + aside, half = 0.46f * size;
         float cos = (float) Math.cos(direction), sin = (float) Math.sin(direction);
         int p = flashes.add(FxTiles.CONE, spot.x + half * cos, spot.y + half * sin, spot.driftX, spot.driftY, 0f, seconds);
@@ -179,7 +182,7 @@ public final class WeaponFx {
 
     /** Thin smoke that the shot pulls out of the barrel. */
     private void smokeTrail(Spot spot, float length, float expected) {
-        for (int i = count(expected * smoke.room()); i > 0; i--) {
+        for (int i = count(expected, smoke); i > 0; i--) {
             float slowdown = 3f;
             int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x, spot.y, spot.driftX, spot.driftY,
                     between(0.02f, 0.08f), between(0.7f, 1.4f));
@@ -203,7 +206,7 @@ public final class WeaponFx {
 
     /** Bright metal that is thrown back and cools down at once. */
     private void streaks(Spot spot, float spread, float reach, float width, float expected, float brightness) {
-        for (int i = count(expected * sparks.room()); i > 0; i--) {
+        for (int i = count(expected, sparks); i > 0; i--) {
             float direction = spot.direction + spread * (random.nextFloat() + random.nextFloat() - 1f) * 1.4f;
             float speed = between(0.2f, 1f); // the fast ones are long and burn up at once
             float length = (10f + 0.42f * reach) * between(0.7f, 1f) * (0.45f + 0.55f * speed), slowdown = 6.5f;
@@ -229,7 +232,7 @@ public final class WeaponFx {
     private void molten(Spot spot, float size, float seconds, float soot, float brightness) {
         // A shot is stopped at the edge of the hull, and there is nothing outside it that could glow
         float x = spot.x - 0.09f * size * (float) Math.cos(spot.direction), y = spot.y - 0.09f * size * (float) Math.sin(spot.direction);
-        if (random.nextFloat() < soot * smoke.room()) {
+        if (random.nextFloat() < soot * smoke.room(0f)) {
             int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x, y, spot.driftX, spot.driftY, 0f, seconds * 1.4f);
             smoke.size[p] = size * 0.55f;
             smoke.angle[p] = between(0f, 360f);
@@ -247,6 +250,9 @@ public final class WeaponFx {
     }
 
     private void flash(Spot spot, int tile, float size, float seconds, float alpha, float red, float green, float blue) {
+        if (count(1f, flashes) == 0) {
+            return;
+        }
         int p = flashes.add(tile, spot.x, spot.y, spot.driftX, spot.driftY, 0f, seconds);
         flashes.size[p] = size;
         flashes.angle[p] = between(0f, 360f);
@@ -255,7 +261,7 @@ public final class WeaponFx {
     }
 
     private void puffs(Spot spot, float size, float expected, float brightness) {
-        for (int i = Math.min(3, count(expected * smoke.room())); i > 0; i--) {
+        for (int i = Math.min(3, count(expected, smoke)); i > 0; i--) {
             float direction = spot.direction + between(-0.9f, 0.9f), slowdown = 2.6f;
             int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x, spot.y, spot.driftX, spot.driftY,
                     between(0f, 0.05f), between(0.7f, 1.3f));
@@ -274,7 +280,7 @@ public final class WeaponFx {
 
     /** Small pieces that burn as they drift away. */
     private void bits(Spot spot, float reach, float expected, float brightness) {
-        for (int i = count(expected * sparks.room()); i > 0; i--) {
+        for (int i = count(expected, sparks); i > 0; i--) {
             float direction = spot.direction + between(-1.3f, 1.3f), slowdown = 2.2f;
             int p = sparks.add(FxTiles.EMBER, spot.x, spot.y, spot.driftX, spot.driftY, between(0f, 0.05f), between(0.5f, 1.3f));
             sparks.push(p, direction, reach * between(0.10f, 0.65f) * slowdown, slowdown);
@@ -296,6 +302,14 @@ public final class WeaponFx {
     /** Rounded at random, so that many weak hits together make as much as a strong one. */
     private int count(float expected) {
         return (int) (expected + random.nextFloat());
+    }
+
+    /**
+     * The same, but fewer the more crowded the pool is, and none if it is full: a missing puff is less noticeable than an older
+     * one that suddenly vanishes.
+     */
+    private int count(float expected, FxPool pool) {
+        return Math.min(pool.capacity - pool.alive(), count(expected * pool.room(0f)));
     }
 
     private float between(float low, float high) {

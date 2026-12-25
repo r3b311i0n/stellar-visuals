@@ -32,7 +32,8 @@ public final class FxPool {
     final float[] heat;
     final int[] tile;
 
-    private int next = 0;
+    /** The places in use, oldest first, and behind them the free ones. */
+    private final int[] order;
     private int alive = 0;
     private int peak = 0;
 
@@ -64,21 +65,28 @@ public final class FxPool {
         endBlue = new float[capacity];
         heat = new float[capacity];
         tile = new int[capacity];
+        order = new int[capacity];
+        for (int i = 0; i < capacity; i++) {
+            order[i] = i;
+        }
     }
 
     /**
-     * Takes the next place and clears it. The caller fills in the rest.
+     * Takes a free place, or that of the oldest particle, and clears it. The caller fills in the rest.
      *
      * @param delay seconds until it appears; it already drifts along
      * @return its index in the arrays
      */
     public int add(int picture, float atX, float atY, float drifX, float drifY, float delay, float seconds) {
-        int i = next;
-        next = (next + 1) % capacity;
-        if (!isAlive(i)) {
+        if (alive == capacity) {
+            int oldest = order[0];
+            System.arraycopy(order, 1, order, 0, capacity - 1);
+            order[capacity - 1] = oldest;
+        } else {
             alive++;
             peak = Math.max(peak, alive);
         }
+        int i = order[alive - 1];
         tile[i] = picture;
         x[i] = atX;
         y[i] = atY;
@@ -118,16 +126,18 @@ public final class FxPool {
     }
 
     public void advance(float amount) {
-        for (int i = 0; i < capacity; i++) {
-            if (!isAlive(i)) {
+        int kept = 0;
+        for (int n = 0; n < alive; n++) {
+            int i = order[n];
+            age[i] += amount;
+            if (age[i] >= life[i]) {
                 continue;
             }
-            age[i] += amount;
+            order[n] = order[kept];
+            order[kept++] = i;
             x[i] += driftX[i] * amount;
             y[i] += driftY[i] * amount;
-            if (age[i] >= life[i]) {
-                alive--;
-            } else if (age[i] > 0f) {
+            if (age[i] > 0f) {
                 float before = travelled(i, Math.max(0f, age[i] - amount));
                 float step = travelled(i, age[i]) - before;
                 x[i] += speedX[i] * step;
@@ -135,6 +145,7 @@ public final class FxPool {
                 angle[i] += spin[i] * step;
             }
         }
+        alive = kept;
     }
 
     /** Seconds it would have taken without slowing down. */
@@ -142,8 +153,9 @@ public final class FxPool {
         return drag[i] <= 0f ? seconds : (1f - (float) Math.exp(-drag[i] * seconds)) / drag[i];
     }
 
-    boolean isAlive(int i) {
-        return age[i] < life[i];
+    /** It isn't drawn any more. Its place becomes free with the next advance. */
+    void remove(int i) {
+        life[i] = 0f;
     }
 
     boolean isVisible(int i) {
@@ -170,15 +182,15 @@ public final class FxPool {
         return result;
     }
 
-    /** 1 while there is plenty of room, down to a third when it is full. New effects use fewer particles by this factor. */
-    float room() {
+    /** New effects use fewer particles by this factor. It is 1 while there is plenty of room. */
+    float room(float whenFull) {
         float used = alive / (float) capacity;
-        return used <= CROWDED ? 1f : 1f - 0.67f * (used - CROWDED) / (1f - CROWDED);
+        return used <= CROWDED ? 1f : 1f - (1f - whenFull) * (used - CROWDED) / (1f - CROWDED);
     }
 
-    /** Index of the n-th oldest place. Drawing in this order keeps older particles below newer ones. */
+    /** Index of the n-th oldest particle. Drawing in this order keeps older ones below newer ones. */
     int oldest(int n) {
-        return (next + n) % capacity;
+        return order[n];
     }
 
     boolean isEmpty() {

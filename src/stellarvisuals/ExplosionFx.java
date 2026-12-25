@@ -60,7 +60,7 @@ public final class ExplosionFx {
      */
     public void ship(float x, float y, float driftX, float driftY, float facing, float halfLength, float halfWidth, float size) {
         float pace = 0.28f + 0.023f * (float) Math.sqrt(size); // large explosions take longer
-        float room = Math.min(smoke.room(), fire.room());
+        float room = room();
 
         light(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.25f, 1f, 0.26f * pace, 1f, 0.93f, 0.80f);
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.2f, 0.62f, 1.5f * pace, 1f, 0.52f, 0.20f);
@@ -119,7 +119,7 @@ public final class ExplosionFx {
      */
     public void blast(float x, float y, float radius, float red, float green, float blue, float brightness, boolean rapid) {
         float life = Math.min(1f, 0.25f + 0.004f * radius) * (rapid ? 0.5f : 1f);
-        float room = Math.min(smoke.room(), fire.room());
+        float room = room();
         ring(x, y, 0f, 0f, radius * 1.6f, radius * RING_WIDTH, (rapid ? 0.3f : 0.6f) * Math.min(1f, 175f / radius) * brightness,
                 life * 0.6f, (1f + red) / 2f, (1f + green) / 2f, (1f + blue) / 2f);
         int puffs = Math.min(12, 3 + Math.round(radius / 20f));
@@ -128,6 +128,11 @@ public final class ExplosionFx {
         if (!rapid) {
             smoke(x, y, 0f, 0f, 0.2f, radius * 1.6f, 0.8f * life, count(puffs / 4, room), brightness);
         }
+    }
+
+    /** Even in the largest battle something of each explosion has to be seen. */
+    private float room() {
+        return Math.min(smoke.room(0.33f), fire.room(0.33f));
     }
 
     /** Puffs of fire that are thrown outward and pile up around the centre. */

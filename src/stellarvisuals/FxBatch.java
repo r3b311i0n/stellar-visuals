@@ -55,7 +55,7 @@ public final class FxBatch {
         }
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
         GL11.glBegin(GL11.GL_QUADS);
-        for (int n = 0; n < pool.capacity; n++) {
+        for (int n = 0; n < pool.alive(); n++) {
             int i = pool.oldest(n);
             float width = visibleWidth(pool, i);
             if (width > 0f) {
@@ -84,7 +84,7 @@ public final class FxBatch {
             GL11.glBlendFunc(GL11.GL_ONE, covers ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_ONE_MINUS_SRC_COLOR);
         }
         GL11.glBegin(GL11.GL_QUADS);
-        for (int n = 0; n < pool.capacity; n++) {
+        for (int n = 0; n < pool.alive(); n++) {
             int i = pool.oldest(n);
             float width = visibleWidth(pool, i);
             if (width <= 0f) {

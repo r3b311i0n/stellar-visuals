@@ -10,8 +10,9 @@
 # Beams: tools/preview.sh out.png beamhit:armour:taclaser:1:vanilla beamhit:armour:taclaser:1:ours:sweep beamhit:shield:hil:1:ours
 # Guns: tools/preview.sh out.png muzzle:hellbore:strip:vanilla muzzle:hellbore:strip:ours
 # A battle of 32 ships: tools/preview.sh out.png hitload:3:vanilla hitload:3:ours hitload:3:ours:flood
+# Rings: TILE=2048 COLS=1 tools/preview.sh out.png rings:bands:vanilla rings:bands:ours, or rings:dust2@3000:ours:0.5 rings:disc:ours:0.4
 # TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes explosions, flames and hits weaker, GLOW=1 leaves the game's hit glow at its full size. Clusters, explosions, blasts, flames, trails and hits use the classes from the last build.
 mod=$(cd "$(dirname "$0")/.." && pwd -W)
 core=$(cd "$mod/../../starsector-core" && pwd -W)
-exec "$core/../jre/bin/java.exe" -Xmx512m -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Dmod="$mod" -Dcore="$core" \
+exec "$core/../jre/bin/java.exe" -Xmx512m -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Drings="$RINGS" -Dmod="$mod" -Dcore="$core" \
 	-Djava.library.path="$core/native/windows" -cp "$core/lwjgl.jar;$core/lwjgl_util.jar;$core/starfarer.api.jar;$core/starfarer_obf.jar;$core/fs.common_obf.jar;$core/log4j-1.2.9.jar;$mod/jars/StellarVisuals.jar" "$mod/tools/ShaderPreview.java" "$@"

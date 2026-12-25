@@ -26,8 +26,8 @@ import org.lwjgl.opengl.PixelFormat;
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
- * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...],
- * see Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
+ * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...],
+ * see Rings, Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -116,8 +116,9 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload").contains(t[0])) {
                 switch (t[0]) {
+                    case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
@@ -609,6 +610,129 @@ public class ShaderPreview {
                 loaded.put(file, id);
             }
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        }
+    }
+
+    /**
+     * Rings of dust, ice and asteroids, drawn as com.fs.starfarer.campaign.RingBand does: rings:scene:look[:option...]
+     *   scene = bands     all eight bands as flat strips, dust on the left. TILE=2048 shows them at their full size
+     *           disc      the accretion disc of a black hole as AccretionDiskGenPlugin makes it. Its number (disc2) changes the chance
+     *           bands from inside to outside, such as dust1@1800+ice0@2150. dust, ice, asteroids or special, 0-3, and the radius
+     *   look  = vanilla, ours (RINGS=folder in front of preview.sh takes svfx_rings_dust.png and svfx_rings_ice.png from there)
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), whole (all of it instead of its right side), planet (one inside),
+     *             bright (in front of a nebula), black, light200-150-100 (colour of the star's light), warm (Gargantua), turn30 (degrees)
+     */
+    static class Rings {
+        record Band(String kind, int index, float radius, float turns, float angle) {}
+
+        static void draw(String scene, String look, List<String> options) throws Exception {
+            float zoom = scene.equals("bands") ? TILE / 2048f : 1f, turn = 0f;
+            Color light = scene.startsWith("disc") ? new Color(125, 90, 125) : new Color(255, 223, 183);
+            boolean whole = options.contains("whole");
+            List<Band> bands = new ArrayList<>();
+            if (scene.startsWith("disc")) {
+                Random random = new Random(scene.hashCode());
+                for (int i = 0; i < 12; i++) {
+                    bands.add(new Band(random.nextBoolean() ? "ice" : "dust", random.nextInt(2), 2978f - 89.6f * i, 2f + random.nextFloat() * 5f, 360f * random.nextFloat()));
+                }
+            } else if (!scene.equals("bands")) {
+                Random random = new Random(5);
+                for (String part : scene.split("\\+")) {
+                    String[] p = part.split("@");
+                    int digit = p[0].length() - 1;
+                    bands.add(new Band(p[0].substring(0, digit), p[0].charAt(digit) - '0', Float.parseFloat(p[1]), 0f, 360f * random.nextFloat()));
+                }
+            }
+            float outer = 0f, middle = 0f;
+            for (Band band : bands) {
+                outer = Math.max(outer, band.radius + 128f);
+                middle += band.radius / bands.size();
+            }
+            if (whole) {
+                zoom = TILE / 2f / (outer * 1.05f);
+            }
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.startsWith("turn")) turn = Float.parseFloat(option.substring(4));
+                if (option.equals("warm")) light = new Color(125, 84, 51); // RingLight.warmed
+                if (option.startsWith("light")) light = Booms.rgb(option.substring(5).replace('-', ','));
+            }
+            Rocks.view(zoom);
+            float half = TILE / 2f / zoom;
+            if (options.contains("bright")) {
+                Rocks.picture(core.resolve("graphics/backgrounds/background5.jpg"), 0, 0, 2 * half, 2 * half, 0, Color.WHITE, 1f, false);
+            } else if (!options.contains("black")) {
+                Rocks.picture(core.resolve("graphics/backgrounds/background4.jpg"), 0, 0, 2 * half, 2 * half, 0, Color.WHITE, 1f, false);
+            }
+            if (scene.equals("bands")) {
+                for (int i = 0; i < 8; i++) {
+                    Path sheet = sheet(i < 4 ? "dust" : "ice", look);
+                    float x = -1024f + 256f * i, height = ImageIO.read(sheet.toFile()).getHeight();
+                    repeat(sheet);
+                    Rocks.region(sheet, x, -half, x + 256f, half, (i % 4) / 4f, 0f, (i % 4 + 1) / 4f, 2 * half / height);
+                }
+                return;
+            }
+            if (!whole) {
+                GL11.glTranslatef(-middle, 0f, 0f);
+            }
+            if (options.contains("planet")) {
+                Rocks.planet(0f, 0f, 0.35f * (bands.get(0).radius - 128f));
+            }
+            for (Band band : bands) {
+                band(band, sheet(band.kind, look), light, turn);
+            }
+        }
+
+        static void repeat(Path sheet) throws Exception {
+            Rocks.bind(sheet);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+        }
+
+        static Path sheet(String kind, String look) {
+            String own = System.getProperty("rings", "");
+            if (look.equals("vanilla") || kind.equals("special")) {
+                return core.resolve("graphics/planets/rings_" + kind + "0.png");
+            }
+            if (kind.equals("asteroids")) {
+                return Rocks.ours("rings_asteroids");
+            }
+            return (own.isEmpty() ? mod.resolve("graphics/svfx/rings") : Path.of(own)).resolve("svfx_rings_" + kind + ".png");
+        }
+
+        /** See RingBand.render. A band in a disc winds inwards and fades in its first and last turn. */
+        static void band(Band band, Path sheet, Color light, float turn) throws Exception {
+            BufferedImage picture = ImageIO.read(sheet.toFile());
+            float strongest = Math.max(light.getRed(), Math.max(light.getGreen(), light.getBlue()));
+            float share = 1f - 0.33f + 0.33f * 255f / strongest; // a third of the way to full brightness
+            float red = light.getRed() * share / 255f, green = light.getGreen() * share / 255f, blue = light.getBlue() * share / 255f;
+            float width = 256f, inner = band.radius - width / 2f, segments = Math.round(2 * Math.PI * band.radius / 50f);
+            float step = Math.max(1f, Math.round(50f / picture.getHeight() * segments)) / segments;
+            float left = band.index * 256f / picture.getWidth(), right = left + 256f / picture.getWidth() - 0.001f;
+            boolean spiral = band.turns > 0f;
+            float turns = spiral ? Math.max(2f, inner / (width * band.turns)) : 1f, v = 0f;
+            repeat(sheet);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glPushMatrix();
+            GL11.glRotatef(band.angle + turn, 0f, 0f, 1f);
+            GL11.glBegin(GL11.GL_QUAD_STRIP);
+            for (int i = 0; spiral ? i < segments * turns : i <= segments; i++) {
+                float in = inner, alpha = 1f, angle = (float) (2 * Math.PI * i / segments);
+                if (spiral) {
+                    in *= (float) Math.sqrt(1f - i / (segments * turns));
+                    alpha = i > segments * (turns - 1) ? (segments * turns - i) / segments : i / segments;
+                }
+                GL11.glColor4f(red, green, blue, Math.max(0f, Math.min(1f, alpha)));
+                float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                GL11.glTexCoord2f(left, v);
+                GL11.glVertex2f(cos * in, sin * in);
+                GL11.glTexCoord2f(right, v);
+                GL11.glVertex2f(cos * (in + width), sin * (in + width));
+                v += step * in / inner;
+            }
+            GL11.glEnd();
+            GL11.glPopMatrix();
         }
     }
 

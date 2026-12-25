@@ -111,6 +111,44 @@ public final class FxBatch {
         }
     }
 
+    /** Glowing shield edges. Each has a wide, soft band that ends at the edge, and a thin line on the edge itself. */
+    public void drawArcs(ShieldArcs arcs, int texture) {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        for (int i = 0; i < arcs.capacity; i++) {
+            float x = arcs.x[i], y = arcs.y[i], radius = arcs.radius[i], width = arcs.width[i], far = radius + width;
+            if (arcs.owner(i) != null && radius > 0f && x + far > left && x - far < right && y + far > bottom && y - far < top) {
+                arc(arcs, i, radius - width, radius, 0f, 0.5f, 1f, 0f);
+                arc(arcs, i, radius, radius + 0.4f * width, 0.5f, 1f, 1f, 0f);
+                float line = 0.16f * width;
+                arc(arcs, i, radius - line, radius + line, 0f, 1f, 1f, 0.3f);
+            }
+        }
+    }
+
+    /** @param from where across the glow picture the inner side is, from 0 to 1 */
+    private void arc(ShieldArcs arcs, int i, float inner, float outer, float from, float to, float alpha, float white) {
+        float u = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW);
+        float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW);
+        float v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
+        float spread = arcs.spread(i) / arcs.radius[i];
+        int steps = Math.min(16, 6 + (int) (arcs.spread(i) / 12f));
+        GL11.glBegin(GL11.GL_QUAD_STRIP);
+        for (int n = 0; n <= steps; n++) {
+            float along = 2f * n / steps - 1f;
+            float turn = arcs.direction[i] + along * spread;
+            float cos = (float) Math.cos(turn), sin = (float) Math.sin(turn);
+            GL11.glColor4f(mix(arcs.red[i], 1f, white), mix(arcs.green[i], 1f, white), mix(arcs.blue[i], 1f, white),
+                    Math.min(1f, alpha * arcs.brightness(i, along) * alphaMult));
+            GL11.glTexCoord2f(u, v0);
+            GL11.glVertex2f(arcs.x[i] + inner * cos, arcs.y[i] + inner * sin);
+            GL11.glTexCoord2f(u, v1);
+            GL11.glVertex2f(arcs.x[i] + outer * cos, arcs.y[i] + outer * sin);
+        }
+        GL11.glEnd();
+        drawn += steps;
+    }
+
     /** Cools down quickly at first, then ever more slowly. */
     private static float cooling(float progress) {
         return 0.30f * (1f - progress) + 0.70f * (float) Math.exp(-3.2f * progress);

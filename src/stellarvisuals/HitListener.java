@@ -13,6 +13,7 @@ import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.DamageAPI;
 import com.fs.starfarer.api.combat.DamagingProjectileAPI;
 import com.fs.starfarer.api.combat.MissileAPI;
+import com.fs.starfarer.api.combat.ShieldAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.api.combat.listeners.ApplyDamageResultAPI;
@@ -46,7 +47,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     private final WeaponFx fx;
     private final List<Hit> open = new ArrayList<>();
     private final Map<ShipAPI, Integer> shown = new IdentityHashMap<>();
-    private int onArmour = 0, onHull = 0, unclear = 0;
+    private int onShield = 0, onArmour = 0, onHull = 0, unclear = 0;
     private boolean broken = false;
 
     /** A note about a hit that isn't over yet. */
@@ -154,6 +155,13 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     private void show(ShipAPI ship, Shot shot, ApplyDamageResultAPI result) {
         if (result.getDamageToShields() > 0f) {
+            ShieldAPI shield = ship.getShield();
+            if (shield != null && !shield.isSkipRendering()) {
+                onShield++;
+                Color colour = shield.getInnerColor();
+                fx.shield(shield, shield.getRadius(), (float) Math.atan2(shot.y - shield.getLocation().y, shot.x - shield.getLocation().x),
+                        shot.damage, shot.brightness, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+            }
             return;
         }
         boolean hull = result.getDamageToHull() > 0f;
@@ -220,6 +228,26 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         return result;
     }
 
+    /** Moves the glow on shields to where they are now. Call it just before drawing. */
+    void followShields() {
+        ShieldArcs arcs = fx.shields;
+        try {
+            for (int i = 0; i < arcs.capacity; i++) {
+                if (arcs.owner(i) instanceof ShieldAPI shield) {
+                    if (shield.isOn()) {
+                        Vector2f at = shield.getLocation();
+                        arcs.place(i, at.x, at.y, shield.getRadius(), (float) Math.toRadians(shield.getFacing()),
+                                (float) Math.toRadians(shield.getActiveArc() / 2f));
+                    } else {
+                        arcs.remove(i);
+                    }
+                }
+            }
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
     /** Once per frame. No hit lasts longer than that. */
     void advance() {
         open.clear();
@@ -229,12 +257,15 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     private void giveUp(Throwable e) {
         broken = true;
         open.clear();
+        for (int i = 0; i < fx.shields.capacity; i++) {
+            fx.shields.remove(i); // nobody moves them any more
+        }
         LOG.error("The rest of this battle has only the game's own hit effects", e);
     }
 
     /** For the log. */
     @Override
     public String toString() {
-        return "Hits: " + onArmour + " on armour, " + onHull + " on hull, " + unclear + " unclear";
+        return "Hits: " + onShield + " on shields, " + onArmour + " on armour, " + onHull + " on hull, " + unclear + " unclear";
     }
 }

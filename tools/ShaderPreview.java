@@ -1288,9 +1288,10 @@ public class ShaderPreview {
 
     /**
      * Shots that hit the flank of an eagle: hit:surface:weapon:seconds:look[:option...]
-     *   surface = armour, hull     weapon = file name in data/weapons, or "types" for one weapon of each damage type
+     *   surface = shield, armour, hull     weapon = file name in data/weapons, or "types" for one weapon of each damage type
      *   seconds = since the hit, or "strip" for one tile per moment in STRIP     look = vanilla, ours (on top of vanilla), only (ours alone)
-     *   options = bright (in front of a nebula), a number (pixels per unit)
+     *   options = bright (in front of a nebula), a number (pixels per unit), front (a shield that ends just above the hit),
+     *             red (the shield of a low tech ship)
      * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
      */
     static class Weapons {
@@ -1321,7 +1322,13 @@ public class ShaderPreview {
             return result;
         }
 
+        static final float SHIELD = 155f, SHIELD_Y = 25f;
+
         static void hit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
+            if (surface.equals("shield")) {
+                shield(weapon, time, look, options);
+                return;
+            }
             Gun gun = gun(weapon);
             float zoom = 1.5f;
             for (String option : options) {
@@ -1343,13 +1350,78 @@ public class ShaderPreview {
                 // Armour stops most of a weak shot. What counts for the glow is the ratio of the damage to that on the weapon's card
                 boolean hull = surface.equals("hull");
                 float dealt = gun.damage * (hull ? 1f : 0.6f * switch (gun.type) { case "KINETIC" -> 0.5f; case "HIGH_EXPLOSIVE" -> 2f; case "FRAGMENTATION" -> 0.25f; default -> 1f; });
-                glow(gun, hull ? 0f : dealt, hull ? dealt : 0f, time);
+                glow(gun, HIT_X, HIT_Y, glowSize(1.25f * gun.glow, gun, hull ? 0f : dealt, hull ? dealt : 0f), time);
                 if (!hull) {
                     armourSparks(dealt, time, random);
                 }
             }
             if (!look.equals("vanilla")) {
                 light(fx);
+            }
+        }
+
+        static void shield(String weapon, float time, String look, List<String> options) throws Exception {
+            Gun gun = gun(weapon);
+            float zoom = 1.5f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            float direction = (float) Math.toRadians(20), arc = (float) Math.toRadians(options.contains("front") ? 60 : 180);
+            float x = SHIELD * (float) Math.cos(direction), y = SHIELD_Y + SHIELD * (float) Math.sin(direction);
+            Color colour = options.contains("red") ? new Color(255, 125, 125) : new Color(125, 125, 255);
+            float middle = direction - (options.contains("front") ? arc - 0.12f : 0f);
+            Booms.backdrop(zoom, options.contains("bright"));
+            GL11.glTranslatef(-x + 30f, -y, 0f);
+            ship();
+            boolean kinetic = gun.type.equals("KINETIC");
+            float flux = gun.damage * switch (gun.type) { case "KINETIC" -> 2f; case "HIGH_EXPLOSIVE" -> 0.5f; case "FRAGMENTATION" -> 0.25f; default -> 1f; };
+            if (!look.equals("only")) {
+                shieldBubble(colour, middle, arc, direction, flux, time);
+                glow(gun, x, y, glowSize(1.25f * gun.glow, gun, 0f, kinetic ? gun.damage : flux), time);
+            }
+            if (!look.equals("vanilla")) {
+                var fx = new stellarvisuals.WeaponFx(new Random(1), Booms.STRENGTH);
+                fx.shield("eagle", SHIELD, direction, gun.damage, 1f, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+                move(fx, time);
+                for (int i = 0; i < fx.shields.capacity; i++) {
+                    fx.shields.place(i, 0f, SHIELD_Y, SHIELD, middle, arc);
+                }
+                light(fx);
+            }
+        }
+
+        /** Like systems.G.render: two pictures that turn, and the ring. Both light up within 50 units of a hit. */
+        static void shieldBubble(Color colour, float middle, float half, float hit, float flux, float time) throws Exception {
+            float share = Math.min(1f, Math.max(0f, flux - 20f * time) / 100f);
+            int steps = 90;
+            for (int part = 0; part < 3; part++) {
+                Rocks.bind(core.resolve(part < 2 ? "graphics/fx/shields256.png" : "graphics/hud/line8x8.png"));
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glBegin(part < 2 ? GL11.GL_TRIANGLE_FAN : GL11.GL_QUAD_STRIP);
+                if (part < 2) {
+                    GL11.glColor4f(colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 0f);
+                    GL11.glTexCoord2f(0.5f, 0.5f);
+                    GL11.glVertex2f(0f, SHIELD_Y);
+                }
+                for (int i = 0; i <= steps; i++) {
+                    float angle = middle - half + 2f * half * i / steps, side = Math.min(angle - middle + half, middle + half - angle);
+                    float light = 0.55f + 0.45f * share * Math.max(0f, 1f - Math.abs(angle - hit) * SHIELD / 50f);
+                    light *= half > 3f ? 1f : Math.min(1f, side / 0.17f);
+                    float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                    if (part < 2) {
+                        GL11.glColor4f(colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 75f / 255f * light);
+                        float turned = angle + (part == 0 ? 1f : -2f);
+                        GL11.glTexCoord2f(0.5f + (float) Math.cos(turned) / 2f, 0.5f + (float) Math.sin(turned) / 2f);
+                        GL11.glVertex2f(1.07f * SHIELD * cos, SHIELD_Y + 1.07f * SHIELD * sin);
+                    } else {
+                        GL11.glColor4f(1f, 1f, 1f, light);
+                        GL11.glTexCoord2f(0f, 0f);
+                        GL11.glVertex2f(SHIELD * cos, SHIELD_Y + SHIELD * sin);
+                        GL11.glTexCoord2f(0f, 1f);
+                        GL11.glVertex2f((SHIELD - 5f) * cos, SHIELD_Y + (SHIELD - 5f) * sin);
+                    }
+                }
+                GL11.glEnd();
             }
         }
 
@@ -1376,16 +1448,16 @@ public class ShaderPreview {
             int light = Booms.sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawArcs(fx.shields, light);
             batch.drawLight(fx.flashes, light);
             batch.drawLight(fx.sparks, light);
             batch.end();
         }
 
         /** The two particles every shot leaves where it hits. */
-        static void glow(Gun gun, float armour, float hull, float time) throws Exception {
-            float size = glowSize(1.25f * gun.glow, gun, armour, hull);
+        static void glow(Gun gun, float x, float y, float size, float time) throws Exception {
             GL11.glPushMatrix();
-            GL11.glTranslatef(HIT_X, HIT_Y, 0f);
+            GL11.glTranslatef(x, y, 0f);
             hitParticle(3f * size, time, gun.colour, 0.4f);
             hitParticle(0.5f * size, time, Color.WHITE, 1f);
             GL11.glPopMatrix();

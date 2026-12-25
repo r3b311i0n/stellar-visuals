@@ -6,7 +6,7 @@
 # Torpedoes and mines: tools/preview.sh out.png blast:reaper_torp:strip:ours
 # Engine flames: tools/preview.sh out.png engines:eagle:strip:vanilla engines:eagle:strip:ours engines:wolf:full:ours:close:3
 # Trails of fleets: tools/preview.sh out.png trails:straight:vanilla trails:straight:ours trails:fleet:ours:nebula:2
-# Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright
+# Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright hit:shield:hellbore:0.1:ours:front
 # TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes explosions, flames and hits weaker. Clusters, explosions, blasts, flames, trails and hits use the classes from the last build.
 mod=$(cd "$(dirname "$0")/.." && pwd -W)
 core=$(cd "$mod/../../starsector-core" && pwd -W)

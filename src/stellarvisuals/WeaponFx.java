@@ -13,6 +13,7 @@ public final class WeaponFx {
     private static final float SMALL = 20f;
 
     public final FxPool smoke = new FxPool(150), flashes = new FxPool(200), sparks = new FxPool(1500);
+    public final ShieldArcs shields = new ShieldArcs(80);
 
     private final Random random;
     /** How bright everything is, and above 1 also how much there is of it. 1 is the intended look. */
@@ -42,6 +43,7 @@ public final class WeaponFx {
         smoke.advance(amount);
         flashes.advance(amount);
         sparks.advance(amount);
+        shields.advance(amount);
     }
 
     /** @param unitsPerPixel higher when the view is zoomed out. Then small effects get simpler */
@@ -83,6 +85,25 @@ public final class WeaponFx {
             puffs(spot, reach * 0.8f, some * damage / 70f, brightness);
             bits(spot, reach, some * (1f + 0.16f * force), brightness);
         }
+    }
+
+    /**
+     * A shot hits a shield, and a glow spreads along its edge. No sparks: there is no metal.
+     *
+     * @param owner     to find the shield again, see ShieldArcs
+     * @param direction from the centre of the shield to the hit, in radians
+     * @param red       green, blue: colour of the shield
+     */
+    public void shield(Object owner, float radius, float direction, float damage, float brightness, float red, float green, float blue) {
+        float force = (float) Math.sqrt(damage);
+        int i = shields.add(owner, radius, direction, Math.min(1.2f * radius, 30f + 6f * force),
+                Math.min(0.45f * radius, (22f + 1.7f * force) * Math.max(1f, strength)),
+                Math.min(1f, (0.60f + 0.015f * force) * brightness * strength), 0.26f + 0.004f * force);
+        // As bright as this hue can be
+        float most = Math.max(0.01f, Math.max(red, Math.max(green, blue)));
+        shields.red[i] = red / most;
+        shields.green[i] = green / most;
+        shields.blue[i] = blue / most;
     }
 
     /** How far sparks fly. */

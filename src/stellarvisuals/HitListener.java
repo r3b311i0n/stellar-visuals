@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.BeamAPI;
 import com.fs.starfarer.api.combat.BoundsAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEntityAPI;
@@ -45,6 +46,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     private final CombatEngineAPI engine;
     private final WeaponFx fx;
+    private final BeamHits beams;
     private final List<Hit> open = new ArrayList<>();
     private final Map<ShipAPI, Integer> shown = new IdentityHashMap<>();
     private int onShield = 0, onArmour = 0, onHull = 0, unclear = 0;
@@ -64,12 +66,18 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
     }
 
-    private record Shot(DamagingProjectileAPI projectile, float x, float y, WeaponFx.Kind kind, float damage, float brightness, Color colour) {
+    /**
+     * @param beam   null if it is a projectile
+     * @param flight which way it came
+     * @param damage of a beam per second
+     */
+    private record Shot(BeamAPI beam, Vector2f flight, Vector2f point, WeaponFx.Kind kind, float damage, float brightness, Color colour) {
     }
 
     HitListener(CombatEngineAPI engine, WeaponFx fx) {
         this.engine = engine;
         this.fx = fx;
+        this.beams = new BeamHits(fx);
     }
 
     @Override
@@ -86,11 +94,25 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /** @return null if there is nothing to draw */
     private Shot shot(Object param, ShipAPI ship, DamageAPI damage, Vector2f point) {
-        if (!(param instanceof DamagingProjectileAPI projectile) || point == null || ship.isHulk() || damage.getDamage() < TINY
-                || hasBlast(projectile) || isAlien(projectile) || !engine.getViewport().isNearViewport(point, 100f)) {
+        if (point == null || ship.isHulk() || damage.getBaseDamage() < TINY || !engine.getViewport().isNearViewport(point, 100f)) {
             return null;
         }
-        Color colour = colour(projectile);
+        BeamAPI beam = null;
+        Color colour;
+        Vector2f flight;
+        if (param instanceof BeamAPI ray) {
+            if (isAlien(ray.getWeapon() == null ? null : ray.getWeapon().getSpec(), ray.getSource())) {
+                return null;
+            }
+            beam = ray;
+            colour = ray.getFringeColor();
+            flight = Vector2f.sub(ray.getTo(), ray.getFrom(), null);
+        } else if (param instanceof DamagingProjectileAPI projectile && !hasBlast(projectile) && !isAlien(projectile)) {
+            colour = colour(projectile);
+            flight = new Vector2f(projectile.getVelocity());
+        } else {
+            return null; // scripts, lightning and blasts
+        }
         if (colour == null || colour.getAlpha() == 0) {
             return null; // an invisible shot, a script draws something of its own
         }
@@ -100,7 +122,8 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             case FRAGMENTATION -> WeaponFx.Kind.FRAGMENTS;
             default -> WeaponFx.Kind.ENERGY;
         };
-        return new Shot(projectile, point.x, point.y, kind, damage.getDamage(), Math.min(1f, damage.getMultiplier()), colour);
+        return new Shot(beam, flight, new Vector2f(point), kind, beam != null ? damage.getBaseDamage() : damage.getDamage(),
+                Math.min(1f, damage.getMultiplier()), colour);
     }
 
     private static Color colour(DamagingProjectileAPI projectile) {
@@ -119,9 +142,12 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     /** Omega, Threat and Dweller weapons keep their own look. */
     static boolean isAlien(DamagingProjectileAPI projectile) {
         WeaponAPI weapon = projectile.getWeapon();
-        WeaponSpecAPI spec = weapon != null ? weapon.getSpec()
-                : projectile instanceof MissileAPI missile ? missile.getWeaponSpec() : null;
-        ShipAPI source = projectile.getSource();
+        return isAlien(weapon != null ? weapon.getSpec() : projectile instanceof MissileAPI missile ? missile.getWeaponSpec() : null,
+                projectile.getSource());
+    }
+
+    /** @param source counts if there is no weapon. Scripts can create shots without either */
+    private static boolean isAlien(WeaponSpecAPI spec, ShipAPI source) {
         for (String tag : BlastWatch.ALIEN) {
             if (spec != null ? spec.hasTag(tag) : source != null && source.getHullSpec().hasTag(tag)) {
                 return true;
@@ -144,7 +170,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
                 open.clear();
             } else {
                 open.remove(open.size() - 1);
-                if (last.shot != null && shown.merge(ship, 1, Integer::sum) <= MOST) {
+                if (last.shot != null) {
                     show(ship, last.shot, result);
                 }
             }
@@ -154,29 +180,41 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     }
 
     private void show(ShipAPI ship, Shot shot, ApplyDamageResultAPI result) {
-        if (result.getDamageToShields() > 0f) {
+        boolean onlyShield = result.getDamageToShields() > 0f, hull = result.getDamageToHull() > 0f;
+        if (shot.beam != null) {
+            beams.touch(shot.beam, ship, onlyShield, hull, shot.damage);
+            return;
+        }
+        if (shown.merge(ship, 1, Integer::sum) > MOST) {
+            return;
+        }
+        if (onlyShield) {
             ShieldAPI shield = ship.getShield();
             if (shield != null && !shield.isSkipRendering()) {
                 onShield++;
-                Color colour = shield.getInnerColor();
-                fx.shield(shield, shield.getRadius(), (float) Math.atan2(shot.y - shield.getLocation().y, shot.x - shield.getLocation().x),
-                        shot.damage, shot.brightness, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+                glow(fx, shield, shot.point, shot.damage, shot.brightness);
             }
             return;
         }
-        boolean hull = result.getDamageToHull() > 0f;
         if (hull) {
             onHull++;
         } else {
             onArmour++;
         }
         Color colour = shot.colour;
-        fx.hit(spot(ship, shot.x, shot.y, shot.projectile.getVelocity()), shot.kind, hull, shot.damage, shot.brightness,
+        fx.hit(spot(ship, shot.point.x, shot.point.y, shot.flight), shot.kind, hull, shot.damage, shot.brightness,
+                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+    }
+
+    static void glow(WeaponFx fx, ShieldAPI shield, Vector2f point, float damage, float brightness) {
+        Vector2f centre = shield.getLocation();
+        Color colour = shield.getInnerColor();
+        fx.shield(shield, shield.getRadius(), (float) Math.atan2(point.y - centre.y, point.x - centre.x), damage, brightness,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 
     /** @param flight which way the shot came */
-    private static WeaponFx.Spot spot(ShipAPI ship, float x, float y, Vector2f flight) {
+    static WeaponFx.Spot spot(ShipAPI ship, float x, float y, Vector2f flight) {
         Vector2f centre = ship.getLocation(), velocity = ship.getVelocity();
         float fromX = x - centre.x, fromY = y - centre.y;
         Vector2f away = outward(ship, fromX, fromY, flight);
@@ -228,10 +266,11 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         return result;
     }
 
-    /** Moves the glow on shields to where they are now. Call it just before drawing. */
-    void followShields() {
+    /** Moves the glow on shields to where they are now, and looks where beams end. Call it just before drawing. */
+    void follow() {
         ShieldArcs arcs = fx.shields;
         try {
+            beams.look();
             for (int i = 0; i < arcs.capacity; i++) {
                 if (arcs.owner(i) instanceof ShieldAPI shield) {
                     if (shield.isOn()) {
@@ -249,14 +288,20 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     }
 
     /** Once per frame. No hit lasts longer than that. */
-    void advance() {
+    void advance(float amount) {
         open.clear();
         shown.clear();
+        try {
+            beams.advance(amount);
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
     }
 
     private void giveUp(Throwable e) {
         broken = true;
         open.clear();
+        beams.clear();
         for (int i = 0; i < fx.shields.capacity; i++) {
             fx.shields.remove(i); // nobody moves them any more
         }
@@ -266,6 +311,6 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     /** For the log. */
     @Override
     public String toString() {
-        return "Hits: " + onShield + " on shields, " + onArmour + " on armour, " + onHull + " on hull, " + unclear + " unclear";
+        return "Hits: " + onShield + " on shields, " + onArmour + " on armour, " + onHull + " on hull, " + beams + ", " + unclear + " unclear";
     }
 }

@@ -25,7 +25,8 @@ import org.lwjgl.opengl.PixelFormat;
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
- * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...],
+ * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
+ * or beamhit:surface:weapon:seconds:look[:option...],
  * see Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
@@ -115,13 +116,14 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit").contains(t[0])) {
+            if (List.of("rocks", "boom", "blast", "engines", "trails", "hit", "beamhit").contains(t[0])) {
                 switch (t[0]) {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
+                    case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
                 }
                 int err = GL11.glGetError();
@@ -1292,6 +1294,8 @@ public class ShaderPreview {
      *   seconds = since the hit, or "strip" for one tile per moment in STRIP     look = vanilla, ours (on top of vanilla), only (ours alone)
      *   options = bright (in front of a nebula), a number (pixels per unit), front (a shield that ends just above the hit),
      *             red (the shield of a low tech ship)
+     * beamhit:surface:weapon:seconds:look[:option...] is the same for beams, which burn since that many seconds. Another option for
+     * them is sweep: the beam moves along the hull.
      * The vanilla look follows setDidDamage of the shots, Misc.getHitGlowSize and the sparks in Ship.applyDamageInner, at mean sizes.
      */
     static class Weapons {
@@ -1358,6 +1362,85 @@ public class ShaderPreview {
             if (!look.equals("vanilla")) {
                 light(fx);
             }
+        }
+
+        static void beamHit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
+            String json = json("data/weapons/" + weapon + ".wpn");
+            float damage = Float.parseFloat(cell(Booms.find(json, "\"id\":\\s*\"(\\w+)\""), "damage/second"));
+            float width = Blasts.number(json, "width", 10f), zoom = 1.5f;
+            Color fringe = Blasts.colour(json, "fringeColor", Color.WHITE), core = Blasts.colour(json, "coreColor", Color.WHITE);
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            boolean onShield = surface.equals("shield"), hull = surface.equals("hull");
+            float direction = (float) Math.toRadians(20);
+            float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
+            Booms.backdrop(zoom, options.contains("bright"));
+            GL11.glTranslatef(-x - 20f, -y, 0f);
+            ship();
+            if (onShield) {
+                shieldBubble(new Color(125, 125, 255), direction, (float) Math.PI, direction, 100f, 0f);
+            }
+            Random random = new Random(weapon.hashCode());
+            var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
+            fx.zoom(1f / zoom);
+            float pulse = 0f, slide = 0f;
+            for (float t = 0f; t < time; t += 1 / 60f) {
+                fx.advance(1 / 60f);
+                slide = options.contains("sweep") ? 60f - 90f * t : 0f; // the flank is a straight line that leans to the left
+                if (!onShield) {
+                    fx.beam(new stellarvisuals.WeaponFx.Spot(x - 0.325f * slide, y + slide, 0f, 0f, FACES), hull, damage, width, 1f, 1 / 60f,
+                            fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f);
+                } else if ((pulse -= 1 / 60f) <= 0f) {
+                    pulse = 0.11f; // as in BeamHits
+                    fx.shield("eagle", SHIELD, direction, 0.2f * damage, 1f, 125 / 255f, 125 / 255f, 1f);
+                }
+            }
+            for (int i = 0; i < fx.shields.capacity; i++) {
+                fx.shields.place(i, 0f, SHIELD_Y, SHIELD, direction, (float) Math.PI);
+            }
+            x -= 0.325f * slide;
+            y += slide;
+            if (!look.equals("vanilla")) {
+                smoke(fx);
+            }
+            if (!look.equals("only")) {
+                beam(json, x, y, width, fringe, core);
+                for (int tick = 0; !onShield && !hull && tick < Math.min(time, 1f) * 10f; tick++) { // the game's sparks at each step of damage
+                    if (random.nextFloat() < 0.06f * damage / 10f) {
+                        armourSpark(x, y, tick / 10f, random);
+                    }
+                }
+            }
+            if (!look.equals("vanilla")) {
+                light(fx);
+            }
+        }
+
+        /** Like BeamWeaponRay.render, with the glow at its end. Comes from the right, a little from above. */
+        static void beam(String json, float x, float y, float width, Color fringe, Color core) throws Exception {
+            String kind = switch (Booms.find(json, "\"textureType\":\\s*\"?(\\w+)")) { case "LASER" -> "beam_laser"; case "SMOOTH" -> "beam"; default -> "beam_rough2"; };
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, y, 0f);
+            GL11.glRotatef(8f, 0f, 0f, 1f);
+            float texels = 600f / (128f * Blasts.number(json, "pixelsPerTexel", 5f));
+            for (boolean inner : new boolean[]{false, true}) {
+                Color c = inner ? core : fringe;
+                Rocks.bind(core(kind, inner));
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glColor4f(c.getRed() / 255f, c.getGreen() / 255f, c.getBlue() / 255f, 1f);
+                Rocks.corners(0f, -width / 2, 600f, width / 2, 0f, 0f, texels, 1f);
+            }
+            float glow = Blasts.number(json, "hitGlowRadius", 0f);
+            glow = glow > 0f ? glow : 3f * width;
+            Booms.glow(2f * glow, 1f, fringe);
+            Booms.glow(0.5f * glow, 1f, Color.WHITE);
+            GL11.glPopMatrix();
+        }
+
+        static Path core(String kind, boolean inner) {
+            return core.resolve("graphics/fx/" + (kind.equals("beam") ? (inner ? "beamcore" : "beamfringe") : kind + (inner ? "_core" : "_fringe")) + ".png");
         }
 
         static void shield(String weapon, float time, String look, List<String> options) throws Exception {
@@ -1485,12 +1568,16 @@ public class ShaderPreview {
 
         static void armourSparks(float dealt, float time, Random random) throws Exception {
             for (int i = 0; i < Math.min(dealt, 100f) / 10f && time < 1f; i++) {
-                double direction = 2 * Math.PI * random.nextFloat();
-                float distance = 10f * random.nextFloat(), speed = 3f * random.nextFloat(), size = 3 + random.nextInt(3);
-                float x = distance * (float) Math.cos(direction), y = distance * (float) Math.sin(direction);
-                Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), HIT_X + x * (1f + speed * time), HIT_Y + y * (1f + speed * time), size, size, 0,
-                        new Color(255, 200, 55), 1f - time, true);
+                armourSpark(HIT_X, HIT_Y, time, random);
             }
+        }
+
+        static void armourSpark(float atX, float atY, float time, Random random) throws Exception {
+            double direction = 2 * Math.PI * random.nextFloat();
+            float distance = 10f * random.nextFloat(), speed = 3f * random.nextFloat(), size = 3 + random.nextInt(3);
+            float x = distance * (float) Math.cos(direction), y = distance * (float) Math.sin(direction);
+            Rocks.picture(core.resolve("graphics/fx/particlealpha32sq.png"), atX + x * (1f + speed * time), atY + y * (1f + speed * time), size, size, 0,
+                    new Color(255, 200, 55), 1f - time, true);
         }
 
         static Gun gun(String name) throws Exception {

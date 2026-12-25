@@ -51,7 +51,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     public void advance(float amount) {
         fx.zoom(engine.getViewport().getViewMult());
         fx.advance(amount);
-        hits.advance();
+        hits.advance(amount);
         if (!logged && engine.isCombatOver()) {
             logged = true;
             LOG.info(hits + ", most particles at once: " + fx);
@@ -61,7 +61,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
         if (layer == LIGHT) {
-            hits.followShields();
+            hits.follow();
         }
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());

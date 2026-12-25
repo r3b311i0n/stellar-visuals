@@ -26,8 +26,9 @@ import org.lwjgl.opengl.PixelFormat;
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
- * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...],
- * see Rings, Rocks, Booms, Blasts, Engines, Trails and Weapons at the end.
+ * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
+ * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...],
+ * see Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails and Weapons at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -75,6 +76,8 @@ public class ShaderPreview {
                 tiles.addAll(Engines.sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv"));
             } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
                 Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
+            } else if (arg.startsWith("storm:") && arg.contains(":strip:")) {
+                Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
                 tiles.addAll(Weapons.tiles(arg));
             } else {
@@ -116,8 +119,9 @@ public class ShaderPreview {
         BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm").contains(t[0])) {
                 switch (t[0]) {
+                    case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length)).draw();
                     case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
@@ -801,28 +805,24 @@ public class ShaderPreview {
                 float size = hyper ? 200f : 400f, x = (at * 9 + 0.5f) * size, y = (at * 5 + 0.5f) * size;
                 GL11.glTranslatef(-x - move, -y, 0f);
                 if (hyper) {
-                    hyper(x, y, half, options, look, sheet, time, 1f - Math.min(1f, abyss));
+                    hyper(x, y, half, options, look, sheet, time, 1f - Math.min(1f, abyss), null);
                 } else {
-                    tiles(x, y, half, size, 0, 1f, null);
+                    tiles(x, y, half, size, 0, 1f, null, null);
                     if (options.contains("ships")) {
                         fleet(x, y);
                         Rings.repeat(sheet);
                     }
                     GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                     GL11.glColor4f(1f, 1f, 1f, 0.2f);
-                    tiles(x, y, half, size, 0, 1f, null);
+                    tiles(x, y, half, size, 0, 1f, null, null);
                     return;
                 }
             }
-            if (options.contains("ships")) {
-                if (battle) {
-                    ship("onslaught", at * 1700f - 60, at * 900f - 40, 35, 1f);
-                    ship("lasher", at * 1700f + 200, at * 900f + 160, 200, 1f);
-                    ship("wolf", at * 1700f + 150, at * 900f - 190, 120, 1f);
-                    ship("talon", at * 1700f - 210, at * 900f + 180, 300, 1f);
-                } else {
-                    fleet(at * 9 * 200f + 100f, at * 5 * 200f + 100f);
-                }
+            if (options.contains("ships") && battle) {
+                ship("onslaught", at * 1700f - 60, at * 900f - 40, 35, 1f);
+                ship("lasher", at * 1700f + 200, at * 900f + 160, 200, 1f);
+                ship("wolf", at * 1700f + 150, at * 900f - 190, 120, 1f);
+                ship("talon", at * 1700f - 210, at * 900f + 180, 300, 1f);
             }
         }
 
@@ -866,7 +866,7 @@ public class ShaderPreview {
         }
 
         /** Clouds of the map. @param pass 0 all tiles, 1 storms, 2 flashes. @param wobble null for nebulas, or the time for hyperspace */
-        static void tiles(float x, float y, float half, float size, int pass, float light, float[] wobble) {
+        static void tiles(float x, float y, float half, float size, int pass, float light, float[] wobble, Storms storm) {
             float big = 2.5f * size;
             int reach = (int) Math.ceil((half + big) / size), ci = (int) Math.floor(x / size), cj = (int) Math.floor(y / size);
             GL11.glBegin(GL11.GL_QUADS);
@@ -890,9 +890,10 @@ public class ShaderPreview {
                     for (int c = 0; c < 4; c++) {
                         corner(random, 2 * big, wobble[0], corners, c);
                     }
-                    boolean storms = smooth(i / 4f, j / 4f, 9) > 0.5f;
+                    boolean storms = storm != null ? storm.storms(i, j) : smooth(i / 4f, j / 4f, 9) > 0.5f;
                     float strength = pass == 0 ? 1f : storms ? pass == 1 ? 1f : 0.35f + 0.65f * new Random(seed + 5).nextFloat() : 0f;
                     if (pass == 2 && new Random(seed + 9).nextFloat() > 0.3f) strength = 0f; // only some flash at the same time
+                    if (pass == 2 && storm != null) strength = storm.flash(i, j);
                     if (strength == 0f) continue;
                     GL11.glColor4f(light, light, light, strength);
                     if (pass == 2) {
@@ -922,23 +923,32 @@ public class ShaderPreview {
             return progress < 0.5 ? progress * 2 : (1 - progress) * 2;
         }
 
-        static void hyper(float x, float y, float half, List<String> options, String look, Path sheet, float time, float light) throws Exception {
+        /** @param storm null for clouds without lightning */
+        static void hyper(float x, float y, float half, List<String> options, String look, Path sheet, float time, float light, Storms storm)
+                throws Exception {
             float[] wobble = {time};
             GL11.glColor4f(light, light, light, 1f);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE); // BASE
-            tiles(x, y, half, 200f, 0, light, wobble);
-            if (options.contains("glow")) { // FLASH
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE); // BASE, on TERRAIN_6
+            tiles(x, y, half, 200f, 0, light, wobble, storm);
+            if (options.contains("glow") || storm != null) { // FLASH, on TERRAIN_6A
                 Rings.repeat(sheet("glow", look));
-                tiles(x, y, half, 200f, 2, light, wobble);
+                tiles(x, y, half, 200f, 2, light, wobble, storm);
+            }
+            if (storm != null) storm.below(); // TERRAIN_6B
+            Rings.repeat(sheet);
+            GL11.glColor4f(light, light, light, 1f);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA); // BASE_OVER, on TERRAIN_7
+            tiles(x, y, half, 200f, 0, light, wobble, storm);
+            if (storm != null) storm.above(); // TERRAIN_7A
+            if (options.contains("ships")) {
+                fleet(x, y);
                 Rings.repeat(sheet);
             }
-            GL11.glColor4f(light, light, light, 1f);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA); // BASE_OVER
-            tiles(x, y, half, 200f, 0, light, wobble);
-            if (options.contains("storm") || options.contains("glow")) { // GLOW
+            if (options.contains("storm") || options.contains("glow") || storm != null) { // GLOW, on TERRAIN_8
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-                tiles(x, y, half, 200f, 1, light, wobble);
+                tiles(x, y, half, 200f, 1, light, wobble, storm);
             }
+            if (storm != null) storm.struck(); // TERRAIN_8
         }
 
         /** Squares of 312.5 units on a grid of 125, never turned. The thickness is made up, its spread is the game's. */
@@ -982,6 +992,247 @@ public class ShaderPreview {
         static void ship(String name, float x, float y, float facing, float scale) throws Exception {
             var hull = Booms.hull(name);
             Rocks.picture(hull.sprite(), x, y, hull.width() * scale, hull.height() * scale, facing - 90, Color.WHITE, 1f, false);
+        }
+    }
+
+    /**
+     * Lightning in hyperspace storms: storm:scene:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
+     *   scene = cloud (a flash with a bolt begins at 0 in the middle), strike (a storm strikes a moving fleet from 0 on), push (the same,
+     *           but it does no damage)
+     *   look  = vanilla, ours
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), at3 (another place), seed3 (another flash), abyss0.5, still (nothing else
+     *             flashes), black, buried0.5, glow1.2, core0.8, halo0.5 (try other values of BoltBatch)
+     * Runs the classes in the jar frame by frame, so build first. Which cells storm is made up, about as many as in the game.
+     */
+    static class Storms implements stellarvisuals.StormBolts.Ground {
+        static final List<String> STRIP = List.of("0.03", "0.06", "0.15", "0.3", "0.6", "1.0");
+        static final float DT = 1f / 60f;
+
+        /** FlickerUtilV2 with its own random numbers, so that every picture comes out the same. */
+        static class Flicker {
+            final Random random;
+            float brightness, dir = 1f, wait, angle, max, left;
+            int bursts;
+            boolean stop, peak;
+
+            Flicker(long seed, float wait) {
+                random = new Random(seed);
+                angle = random.nextFloat() * 360f;
+                this.wait = wait;
+            }
+
+            void burst() {
+                max = Math.max(brightness, Math.min(1f, 0.75f + random.nextFloat() * 0.5f));
+                dir = 1f;
+                left = random.nextFloat() * 0.5f;
+                left = left * left + 0.05f;
+                bursts++;
+                peak = true;
+            }
+
+            void advance(float amount) {
+                peak = false;
+                if (wait > 0) {
+                    wait -= amount;
+                    if (wait > 0) return;
+                    burst();
+                }
+                brightness = Math.max(0f, brightness + amount * (dir > 0 ? 25f : -5f));
+                if (brightness >= max) {
+                    brightness = max;
+                    dir = -1;
+                }
+                left -= amount;
+                if (left > 0) return;
+                if (!stop) {
+                    if (random.nextFloat() < 0.1f * bursts) stop = true; else burst();
+                } else if (brightness <= 0) {
+                    wait = random.nextFloat() * 4f;
+                    bursts = 0;
+                    stop = false;
+                    angle = random.nextFloat() * 360f;
+                }
+            }
+        }
+
+        final String look;
+        final List<String> options;
+        final boolean strike;
+        final int ci, cj;
+        final float time;
+        float zoom = 1f, abyss = 0f;
+        java.util.Map<Long, Flicker> flickers;
+        stellarvisuals.StormBolts bolts;
+        final stellarvisuals.BoltBatch batch = new stellarvisuals.BoltBatch();
+        float fleetX, fleetY;
+
+        Storms(String scene, float time, String look, List<String> options) {
+            this.time = time;
+            this.look = look;
+            this.options = options;
+            strike = !scene.equals("cloud");
+            int at = 0, wish = 0;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.matches("at[0-9]+")) at = Integer.parseInt(option.substring(2));
+                if (option.matches("seed[0-9]+")) wish = Integer.parseInt(option.substring(4));
+                if (option.startsWith("abyss")) abyss = Float.parseFloat(option.substring(5));
+                if (option.matches("buried[0-9.]+")) batch.buried = Float.parseFloat(option.substring(6));
+                if (option.matches("glow[0-9.]+")) batch.glow = Float.parseFloat(option.substring(4));
+                if (option.matches("core[0-9.]+")) batch.core = Float.parseFloat(option.substring(4));
+                if (option.matches("halo[0-9.]+")) batch.halo = Float.parseFloat(option.substring(4));
+            }
+            ci = at * 9;
+            cj = at * 5;
+            // Looks for a flash that has a bolt and several strokes
+            for (long seed = 0, found = -1; found < wish; seed++) {
+                run(seed, 0.05f, scene, false);
+                if (bolts.isEmpty()) continue;
+                int strokes = run(seed, 0.9f, scene, false);
+                if (strokes >= 3 && strokes <= 5 && ++found == wish) {
+                    run(seed, time, scene, !options.contains("still"));
+                }
+            }
+        }
+
+        /**
+         * @param all whether other cells flash too
+         * @return the strokes in the middle
+         */
+        int run(long seed, float until, String scene, boolean all) {
+            flickers = new java.util.HashMap<>();
+            bolts = new stellarvisuals.StormBolts();
+            var ground = this;
+            int reach = (int) Math.ceil(TILE / 2f / zoom / 200f) + 2, strokes = 0;
+            for (int i = ci - reach; i <= ci + reach; i++) {
+                for (int j = cj - reach; j <= cj + reach; j++) {
+                    boolean middle = i == ci && j == cj;
+                    if (middle || all && storms(i, j)) {
+                        Random random = new Random(i * 71L + j * 9176L + 5);
+                        flickers.put(key(i, j), new Flicker(middle ? seed : random.nextLong(), middle ? 0.6999f : random.nextFloat() * 4f));
+                    }
+                }
+            }
+            Object last = null, fleet = this;
+            float timeout = scene.equals("push") ? 9f : 0f;
+            for (int step = -60; step <= Math.round(until / DT); step++) {
+                bolts.begin(DT);
+                for (var each : flickers.entrySet()) {
+                    int i = (int) (each.getKey() >> 32), j = each.getKey().intValue();
+                    Flicker f = each.getValue();
+                    boolean middle = i == ci && j == cj;
+                    if (middle && strike) {
+                        if (step < 0) continue;
+                        if (f.wait > 0) { // HyperspaceTerrainPlugin.applyStormStrikes
+                            f.bursts = 0;
+                            f.wait = 0;
+                            f.burst();
+                        }
+                        if (f.peak) {
+                            last = new Object();
+                            if (timeout <= 0f) timeout = 5f;
+                        }
+                    }
+                    int before = f.bursts;
+                    f.advance(DT * 0.7f);
+                    if (middle && f.bursts > before) strokes++;
+                    float[] cloud = middle(i, j);
+                    bolts.cell(i, j, cloud[0], cloud[1], f.angle, f.wait, f.bursts, f.brightness, DT * 0.7f, ground);
+                }
+                if (strike) {
+                    float seconds = step * DT;
+                    fleetX = (ci + 0.5f) * 200f + 75f + 190f * seconds;
+                    fleetY = (cj + 0.5f) * 200f - 85f + 60f * seconds;
+                    float[] cloud = middle(ci, cj), from = stellarvisuals.StormBolts.source(cloud[0], cloud[1], fleetX, fleetY);
+                    float[] end = stellarvisuals.StormBolts.hull(from[0], from[1], fleetX, fleetY, 25f);
+                    Flicker f = flickers.get(key(ci, cj));
+                    if (bolts.struck(fleet, last, timeout)) {
+                        bolts.strike(fleet, stellarvisuals.StormBolts.flash(f.angle, ci, cj), from[0], from[1], end[0], end[1]);
+                    }
+                    bolts.follow(fleet, end[0], end[1], 1f);
+                    timeout -= DT;
+                }
+                bolts.finish();
+            }
+            return strokes;
+        }
+
+        static long key(int i, int j) {
+            return (long) i << 32 | j & 0xFFFFFFFFL;
+        }
+
+        /** Middle of the cloud as the game draws it, see BaseTiledTerrain.renderSubArea. */
+        static float[] middle(int i, int j) {
+            Random random = new Random((long) (i + (float) j * Clouds.WIDE) * 1000000);
+            random.nextFloat();
+            return new float[] {(i + 0.5f) * 200f - 62.5f + 125f * random.nextFloat(), (j + 0.5f) * 200f - 62.5f + 125f * random.nextFloat()};
+        }
+
+        boolean storms(int i, int j) {
+            if (!Clouds.filled(i, j)) return false;
+            return i == ci && j == cj || Clouds.smooth(i / 5f, j / 5f, 9) > 0.45f && new Random(i * 5471L + j * 911L).nextFloat() < 0.28f;
+        }
+
+        float flash(int i, int j) {
+            Flicker f = flickers.get(key(i, j));
+            return f == null ? 0f : f.brightness;
+        }
+
+        @Override
+        public boolean cloud(float x, float y) {
+            return Clouds.filled((int) Math.floor(x / 200f), (int) Math.floor(y / 200f));
+        }
+
+        @Override
+        public boolean storm(float x, float y) {
+            return storms((int) Math.floor(x / 200f), (int) Math.floor(y / 200f));
+        }
+
+        void below() {
+            bolts(() -> batch.drawBelow(bolts));
+        }
+
+        void above() throws Exception {
+            bolts(() -> batch.drawAbove(bolts));
+            if (strike) Clouds.fleet(fleetX, fleetY);
+            Rings.repeat(Clouds.sheet("hyper", look));
+        }
+
+        void struck() {
+            bolts(() -> batch.drawStruck(bolts));
+        }
+
+        /** Also checks that nothing is left changed for the game. */
+        void bolts(Runnable drawing) {
+            if (look.equals("vanilla")) return;
+            String before = state();
+            batch.begin(1f / zoom, 1f - Math.min(1f, abyss));
+            drawing.run();
+            batch.end();
+            if (!before.equals(state())) throw new IllegalStateException("GL state changed from " + before + " to " + state());
+        }
+
+        static String state() {
+            var colour = org.lwjgl.BufferUtils.createFloatBuffer(16);
+            GL11.glGetFloat(GL11.GL_CURRENT_COLOR, colour);
+            return GL11.glIsEnabled(GL11.GL_TEXTURE_2D) + " " + GL11.glIsEnabled(GL11.GL_BLEND) + " " + GL11.glGetInteger(GL11.GL_BLEND_SRC) + " "
+                    + GL11.glGetInteger(GL11.GL_BLEND_DST) + " " + GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D) + " " + GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
+                    + " " + GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE) + " " + GL11.glGetInteger(GL11.GL_ATTRIB_STACK_DEPTH) + " " + colour.get(0) + " " + colour.get(3);
+        }
+
+        void draw() throws Exception {
+            Rocks.view(zoom);
+            float half = TILE / 2f / zoom, crop = Math.min(1f, TILE / 2048f), light = 1f - Math.min(1f, abyss);
+            if (!options.contains("black")) {
+                GL11.glColor4f(1f, 1f, 1f, 1f);
+                Rocks.region(core.resolve("graphics/backgrounds/hyperspace_bg_cool.jpg"), -half, -half, half, half,
+                        0.5f - crop / 2, 0.5f - crop / 2, 0.5f + crop / 2, 0.5f + crop / 2);
+            }
+            float x = strike ? fleetX : (ci + 0.5f) * 200f, y = strike ? fleetY : (cj + 0.5f) * 200f;
+            GL11.glTranslatef(-x, -y, 0f);
+            Path sheet = Clouds.sheet("hyper", look.equals("vanilla") && options.contains("old") ? "vanilla" : "ours");
+            Rings.repeat(sheet);
+            Clouds.hyper(x, y, half, options, "ours", sheet, 3f + time, light, this);
         }
     }
 

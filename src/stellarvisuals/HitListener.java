@@ -20,6 +20,8 @@ import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.api.combat.listeners.ApplyDamageResultAPI;
 import com.fs.starfarer.api.combat.listeners.DamageListener;
 import com.fs.starfarer.api.combat.listeners.DamageTakenModifier;
+import com.fs.starfarer.api.loading.DamagingExplosionSpec;
+import com.fs.starfarer.api.loading.MissileSpecAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
@@ -41,6 +43,8 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     private static final float TINY = 5f;
     /** Most effects per ship and frame. */
     private static final int MOST = 4;
+    /** How deep in the hull the middle of the largest wounds is. */
+    private static final float MIDDLE = 40f;
     /** Hits further inside the hull than this get no help from its outline. */
     private static final float NEAR_EDGE = 25f;
 
@@ -68,10 +72,11 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /**
      * @param beam   null if it is a projectile
+     * @param blast  whether it is a torpedo, which ends in a blast that BlastWatch draws. Smaller ones count as shells
      * @param flight which way it came
      * @param damage of a beam per second
      */
-    private record Shot(BeamAPI beam, Vector2f flight, Vector2f point, WeaponFx.Kind kind, float damage, float brightness, Color colour) {
+    private record Shot(BeamAPI beam, boolean blast, Vector2f flight, Vector2f point, WeaponFx.Kind kind, float damage, float brightness, Color colour) {
     }
 
     HitListener(CombatEngineAPI engine, WeaponFx fx) {
@@ -98,6 +103,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             return null;
         }
         BeamAPI beam = null;
+        boolean blast = false;
         Color colour;
         Vector2f flight;
         if (param instanceof BeamAPI ray) {
@@ -107,11 +113,14 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             beam = ray;
             colour = ray.getFringeColor();
             flight = Vector2f.sub(ray.getTo(), ray.getFrom(), null);
-        } else if (param instanceof DamagingProjectileAPI projectile && !hasBlast(projectile) && !isAlien(projectile)) {
+        } else if (param instanceof DamagingProjectileAPI projectile && projectile.getExplosionSpecIfExplosion() == null
+                && !isAlien(projectile)) {
+            blast = projectile instanceof MissileAPI missile && hasVisibleBlast(missile)
+                    && missile.getSpec().getExplosionSpec().getRadius() > BlastWatch.SMALL;
             colour = colour(projectile);
             flight = new Vector2f(projectile.getVelocity());
         } else {
-            return null; // scripts, lightning and blasts
+            return null; // scripts, lightning, and blasts, which reach only ships that weren't hit themselves
         }
         if (colour == null || colour.getAlpha() == 0) {
             return null; // an invisible shot, a script draws something of its own
@@ -122,21 +131,29 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             case FRAGMENTATION -> WeaponFx.Kind.FRAGMENTS;
             default -> WeaponFx.Kind.ENERGY;
         };
-        return new Shot(beam, flight, new Vector2f(point), kind, beam != null ? damage.getBaseDamage() : damage.getDamage(),
+        return new Shot(beam, blast, flight, new Vector2f(point), kind, beam != null ? damage.getBaseDamage() : damage.getDamage(),
                 Math.min(1f, damage.getMultiplier()), colour);
     }
 
     private static Color colour(DamagingProjectileAPI projectile) {
         if (projectile instanceof MissileAPI missile) {
-            return missile.getSpec() == null ? null : missile.getSpec().getExplosionColor();
+            MissileSpecAPI spec = missile.getSpec();
+            if (spec == null) {
+                return null;
+            }
+            if (hasVisibleBlast(missile)) {
+                return spec.getExplosionSpec().getExplosionColor();
+            }
+            // The blast of simple bombs can't be seen, but the game shows a glow. Without that too, a script draws something
+            boolean silent = spec.getExplosionSpec() != null && (!spec.isUseHitGlowWhenDealingDamage() || spec.getExplosionRadius() < TINY);
+            return silent ? null : spec.getExplosionColor();
         }
         return projectile.getProjectileSpec() == null ? null : projectile.getProjectileSpec().getFringeColor();
     }
 
-    /** Blasts are shown by BlastWatch or the game, and missiles that end in one don't need a second effect. */
-    private static boolean hasBlast(DamagingProjectileAPI projectile) {
-        return projectile.getExplosionSpecIfExplosion() != null
-                || projectile instanceof MissileAPI missile && missile.getSpec() != null && missile.getSpec().getExplosionSpec() != null;
+    private static boolean hasVisibleBlast(MissileAPI missile) {
+        DamagingExplosionSpec blast = missile.getSpec() == null ? null : missile.getSpec().getExplosionSpec();
+        return blast != null && blast.isShowGraphic();
     }
 
     /** Omega, Threat and Dweller weapons keep their own look. */
@@ -188,7 +205,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             beams.touch(shot.beam, ship, onlyShield, hull, shot.damage);
             return;
         }
-        if (shown.merge(ship, 1, Integer::sum) > MOST) {
+        if (shown.merge(ship, 1, Integer::sum) > MOST && !shot.blast) {
             return;
         }
         if (onlyShield) {
@@ -201,8 +218,14 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         } else {
             onArmour++;
         }
+        WeaponFx.Spot spot = spot(ship, shot.point.x, shot.point.y, shot.flight);
+        if (shot.blast) {
+            spot = spot(ship, shot.point, wayOut(ship, spot));
+            fx.wound(spot, result.getTotalDamageToArmor() + result.getDamageToHull(), room(ship, spot), shot.brightness);
+            return;
+        }
         Color colour = shot.colour;
-        fx.hit(spot(ship, shot.point.x, shot.point.y, shot.flight), shot.kind, hull, shot.damage, shot.brightness,
+        fx.hit(spot, shot.kind, hull, shot.damage, shot.brightness,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 
@@ -282,9 +305,94 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         return result;
     }
 
+    /**
+     * Which way the hull faces at a wound, taken from all sides that meet there. Torpedoes often hit exactly on a corner.
+     * There a single side can lead past the hull, and so can the way the shot would bounce.
+     *
+     * @return in radians
+     */
+    private static float wayOut(ShipAPI ship, WeaponFx.Spot spot) {
+        BoundsAPI outline = ship.getExactBounds();
+        if (outline == null) {
+            return spot.direction();
+        }
+        float fromX = spot.x() - spot.shipX(), fromY = spot.y() - spot.shipY(), cos = (float) Math.cos(spot.facing()), sin = (float) Math.sin(spot.facing());
+        float x = fromX * cos + fromY * sin, y = fromY * cos - fromX * sin;
+        float nearest = NEAR_EDGE, area = 0f, outX = 0f, outY = 0f;
+        for (BoundsAPI.SegmentAPI side : outline.getOrigSegments()) {
+            nearest = Math.min(nearest, distance(side, x, y));
+            area += side.getP1().x * side.getP2().y - side.getP2().x * side.getP1().y;
+        }
+        for (BoundsAPI.SegmentAPI side : outline.getOrigSegments()) {
+            float alongX = side.getP2().x - side.getP1().x, alongY = side.getP2().y - side.getP1().y;
+            float length = (float) Math.sqrt(alongX * alongX + alongY * alongY);
+            if (length > 0f && distance(side, x, y) < nearest + 0.5f) {
+                outX += alongY / length;
+                outY -= alongX / length;
+            }
+        }
+        if (outX * outX + outY * outY < 1e-6f) {
+            return spot.direction();
+        }
+        // The outline of one ship goes round clockwise, that of another the other way
+        return spot.facing() + (float) (area < 0f ? Math.atan2(-outY, -outX) : Math.atan2(outY, outX));
+    }
+
+    private static float distance(BoundsAPI.SegmentAPI side, float x, float y) {
+        float alongX = side.getP2().x - side.getP1().x, alongY = side.getP2().y - side.getP1().y;
+        float toX = x - side.getP1().x, toY = y - side.getP1().y, length2 = alongX * alongX + alongY * alongY;
+        float share = length2 <= 0f ? 0f : Math.max(0f, Math.min(1f, (toX * alongX + toY * alongY) / length2));
+        return (float) Math.hypot(toX - share * alongX, toY - share * alongY);
+    }
+
+    /** How much hull there is at a wound: how deep it is there, or how wide if that is less. A slim bow has little of both. */
+    private static float room(ShipAPI ship, WeaponFx.Spot spot) {
+        BoundsAPI outline = ship.getExactBounds();
+        if (outline == null) {
+            return ship.getCollisionRadius();
+        }
+        float x = spot.x() - spot.shipX(), y = spot.y() - spot.shipY(), cos = (float) Math.cos(spot.facing()), sin = (float) Math.sin(spot.facing());
+        float inward = spot.direction() - spot.facing() + (float) Math.PI, intoX = (float) Math.cos(inward), intoY = (float) Math.sin(inward);
+        float shipX = x * cos + y * sin, shipY = y * cos - x * sin;
+        float deep = hullAlong(outline, shipX, shipY, intoX, intoY);
+        if (deep <= 0f) {
+            return 0f; // it only touched a corner, or the outline is somewhere else
+        }
+        float middle = Math.min(0.5f * deep, MIDDLE);
+        shipX += middle * intoX;
+        shipY += middle * intoY;
+        return Math.min(deep, hullAlong(outline, shipX, shipY, -intoY, intoX) + hullAlong(outline, shipX, shipY, intoY, -intoX));
+    }
+
+    /**
+     * @param x in the ship's own coordinates, like the direction
+     * @return from there to where the hull ends in this direction, or how thick the hull is that begins there. 0 if there is none
+     */
+    private static float hullAlong(BoundsAPI outline, float x, float y, float dirX, float dirY) {
+        float first = Float.MAX_VALUE, second = Float.MAX_VALUE;
+        int crossed = 0;
+        for (BoundsAPI.SegmentAPI side : outline.getOrigSegments()) {
+            float alongX = side.getP2().x - side.getP1().x, alongY = side.getP2().y - side.getP1().y;
+            float toX = side.getP1().x - x, toY = side.getP1().y - y, across = dirX * alongY - dirY * alongX;
+            float share = across == 0f ? -1f : (toX * dirY - toY * dirX) / across, distance = across == 0f ? 0f : (toX * alongY - toY * alongX) / across;
+            if (share < 0f || share >= 1f || distance <= 1f) { // the side that was hit doesn't count
+                continue;
+            }
+            crossed++;
+            if (distance < first) {
+                second = first;
+                first = distance;
+            } else if (distance < second) {
+                second = distance;
+            }
+        }
+        return crossed == 0 ? 0f : crossed % 2 == 1 ? first : second - first;
+    }
+
     /** Moves glowing metal and dark spots to where their ships are now. Call it before anything is drawn. */
     void followShips() {
         try {
+            HitGlow.shrinkBeams(engine.getBeams());
             follow(fx.glow);
             follow(fx.soot);
         } catch (RuntimeException | LinkageError e) {
@@ -300,7 +408,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             }
             if (ship.wasRemoved()) {
                 spots.remove(i);
-            } else if (ship.isHulk()) { // when it breaks, its centre suddenly is somewhere else
+            } else if (ship.isPiece()) { // since it broke, its centre is somewhere else
                 spots.release(i, ship.getVelocity().x, ship.getVelocity().y);
             } else {
                 spots.place(i, ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()),
@@ -350,6 +458,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
         fx.glow.clear();
         fx.soot.clear();
+        HitGlow.resize(1f);
         LOG.error("The rest of this battle has only the game's own hit effects", e);
     }
 

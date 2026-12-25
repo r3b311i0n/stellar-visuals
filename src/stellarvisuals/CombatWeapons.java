@@ -12,7 +12,7 @@ import org.apache.log4j.Logger;
 
 /**
  * Adds sparks, smoke and glowing metal to hits, and flashes to the muzzles of guns. HitListener and MuzzleWatch say when,
- * WeaponFx how they look, and WeaponEffects draws them.
+ * WeaponFx how they look, and WeaponEffects draws them. HitGlow makes room for them.
  */
 public class CombatWeapons extends BaseEveryFrameCombatPlugin {
 
@@ -23,7 +23,11 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
     @Override
     public void init(CombatEngineAPI engine) {
         boolean impacts = isOn("svfx_weaponImpacts"), flashes = isOn("svfx_weaponMuzzle");
-        if (engine == null || !impacts && !flashes) {
+        if (engine == null) {
+            return;
+        }
+        if (!impacts && !flashes) {
+            HitGlow.resize(1f);
             return;
         }
         Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_weaponStrength");
@@ -39,8 +43,11 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
             if (flashes) {
                 muzzles = watch;
             }
+            Double size = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_hitGlowSize");
+            HitGlow.resize(impacts && size != null ? size.floatValue() : 1f);
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Weapons have only the game's own effects in this battle", e);
+            HitGlow.resize(1f);
         }
     }
 

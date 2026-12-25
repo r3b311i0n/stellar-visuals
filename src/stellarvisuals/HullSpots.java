@@ -6,6 +6,9 @@ package stellarvisuals;
  */
 public final class HullSpots {
 
+    /** Seconds until a spot is gone after its ship broke up. */
+    private static final float LOOSE = 0.8f;
+
     public final FxPool pool;
     /** Whose hull it is, null if nobody moves it any more. */
     private final Object[] ship;
@@ -62,11 +65,19 @@ public final class HullSpots {
         pool.alpha[i] = alpha[i] * visible;
     }
 
-    /** The ship breaks up. From now on it flies straight on. */
+    /** The ship breaks up. From now on it flies straight on, and soon fades, because the wreck turns away under it. */
     void release(int i, float driftX, float driftY) {
         ship[i] = null;
         pool.driftX[i] = driftX;
         pool.driftY[i] = driftY;
+        float shorter = LOOSE / (pool.life[i] - pool.age[i]);
+        if (shorter < 1f) { // the rest of its time passes faster, so that nothing jumps
+            pool.age[i] *= shorter;
+            pool.life[i] *= shorter;
+            pool.rise[i] *= shorter;
+            pool.solid[i] *= shorter;
+            pool.growth[i] /= shorter;
+        }
     }
 
     /** The ship is gone. */

@@ -132,7 +132,7 @@ public final class FxBatch {
         float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW);
         float v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
         float spread = arcs.spread(i) / arcs.radius[i];
-        int steps = Math.min(16, 6 + (int) (arcs.spread(i) / 12f));
+        int steps = Math.min(40, 6 + (int) (arcs.spread(i) / 12f));
         GL11.glBegin(GL11.GL_QUAD_STRIP);
         for (int n = 0; n <= steps; n++) {
             float along = 2f * n / steps - 1f;

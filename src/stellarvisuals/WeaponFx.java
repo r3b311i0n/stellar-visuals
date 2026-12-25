@@ -4,7 +4,7 @@ import java.util.Random;
 
 /**
  * What hits and muzzle flashes are made of. All sizes follow the damage of the shot. The game already draws a wide, bright
- * glow for every hit, so ours has to be seen beside it and after it. The preview uses this class too, so it must not know
+ * glow for every hit, which HitGlow makes smaller, so ours has to be seen beside it and after it. The preview uses this class too, so it must not know
  * the game.
  */
 public final class WeaponFx {
@@ -18,6 +18,17 @@ public final class WeaponFx {
     /** Slower guns with a long flash let gas out to the sides. */
     private static final float SLOW = 0.5f;
     private static final float LONG = 45f;
+
+    /**
+     * The game's glow at a hit gets no smaller than this radius, or single hits of machine guns could hardly be seen. The Vulcan
+     * has 15, and its many hits still add up to a white spot at that size.
+     */
+    private static final float SMALL_GLOW = 10f;
+
+    /** The largest wound a torpedo can leave. Only the inner third of it is bright. */
+    private static final float WOUND = 200f;
+    /** Width of a wound where there is hardly any hull. Smaller ones couldn't be seen. */
+    private static final float NARROW = 55f;
 
     public final FxPool smoke = new FxPool(150), flashes = new FxPool(200), sparks = new FxPool(1200);
     /** Hot metal, and the dark spots under it. */
@@ -62,6 +73,16 @@ public final class WeaponFx {
         shields.advance(amount);
     }
 
+    /**
+     * How large the game's own glow at a hit should be.
+     *
+     * @param radius in the game. The coloured part is up to three times as wide, the white one half as wide
+     * @param share  how much of it should be left, up to 1
+     */
+    public static float gameGlow(float radius, float share) {
+        return Math.max(radius * share, Math.min(radius, SMALL_GLOW));
+    }
+
     /** @param unitsPerPixel higher when the view is zoomed out. Then small effects get simpler */
     public void zoom(float unitsPerPixel) {
         this.unitsPerPixel = unitsPerPixel;
@@ -104,6 +125,32 @@ public final class WeaponFx {
     }
 
     /**
+     * A torpedo or a bomb hits metal. Its fire is drawn elsewhere, see ExplosionFx.blast. This is what is left when that fades.
+     *
+     * @param damage that got through
+     * @param room   how much hull there is at this place, because a wound shouldn't be larger than what it is in
+     */
+    public void wound(Spot spot, float damage, float room, float brightness) {
+        float size = Math.min(Math.min(WOUND, Math.max(NARROW, 2.4f * room)), 3.4f * (float) Math.sqrt(damage));
+        float seconds = 2.5f + 3f * size / WOUND; // the blast hides the first one
+        molten(inside(spot, 0f, 0.12f * size), size, seconds, 1f, brightness);
+        for (int i = 0; i < 6; i++) { // or it would be a perfect circle
+            molten(inside(spot, between(-1.4f, 1.4f), between(0.08f, 0.30f) * size), size * between(0.25f, 0.55f), seconds * between(0.6f, 1f),
+                    0.5f, brightness);
+        }
+    }
+
+    /**
+     * A place on the same ship, further from the edge.
+     *
+     * @param aside in radians from the way straight in
+     */
+    private static Spot inside(Spot spot, float aside, float distance) {
+        float x = -distance * (float) Math.cos(spot.direction + aside), y = -distance * (float) Math.sin(spot.direction + aside);
+        return new Spot(spot.x + x, spot.y + y, spot.driftX, spot.driftY, spot.direction, spot.ship, spot.shipX, spot.shipY, spot.facing);
+    }
+
+    /**
      * A shot or a beam hits a shield, and a glow spreads along its edge. No sparks: there is no metal.
      *
      * @param owner     to find the shield again, see ShieldArcs
@@ -118,9 +165,11 @@ public final class WeaponFx {
             spread *= 1f + 0.06f * wave;
             brightness *= 0.9f + 0.1f * wave;
         }
-        int i = shields.add(owner, beam, radius, direction, Math.min(1.2f * radius, spread),
+        // Torpedoes light up most of a small shield, and long enough to be seen after their blast
+        float widest = 1.2f + Math.min(0.9f, damage / 4000f), seconds = Math.min(1.5f, 0.26f + 0.004f * force + damage / 5000f);
+        int i = shields.add(owner, beam, radius, direction, Math.min(widest * radius, spread),
                 Math.min(0.45f * radius, (22f + 1.7f * force) * Math.max(1f, strength)),
-                Math.min(1f, (0.60f + 0.015f * force) * brightness * strength), 0.26f + 0.004f * force);
+                Math.min(1f, (0.60f + 0.015f * force) * brightness * strength), seconds);
         // As bright as this hue can be
         float most = Math.max(0.01f, Math.max(red, Math.max(green, blue)));
         shields.red[i] = red / most;

@@ -1352,11 +1352,15 @@ public class ShaderPreview {
         static final float SHIELD = 155f, SHIELD_Y = 25f;
 
         static void hit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
-            if (surface.equals("shield")) {
+            if (surface.equals("shield") && !isTorpedo(weapon)) {
                 shield(weapon, time, look, options);
                 return;
             }
-            Gun gun = gun(weapon);
+            if (isTorpedo(weapon)) {
+                torpedo(surface, weapon, time, look, options);
+                return;
+            }
+            Gun gun = gun(weapon, look);
             float zoom = 1.5f;
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -1384,6 +1388,83 @@ public class ShaderPreview {
                 }
             }
             if (!look.equals("vanilla")) {
+                light(fx);
+            }
+        }
+
+        static String projectile(String weapon) throws Exception {
+            return json("data/weapons/proj/" + Booms.find(json("data/weapons/" + weapon + ".wpn"), "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
+        }
+
+        /** Whether it is a missile with a blast that can be seen, see HitListener.hasVisibleBlast. */
+        static boolean isTorpedo(String weapon) throws Exception {
+            String json = projectile(weapon);
+            return json.matches("(?s).*\"specClass\":\\s*\"missile\".*") && Blasts.number(blast(json), "particleCount", 0f) > 0f;
+        }
+
+        /** The blast that belongs to the projectile itself. Flak and mines have one inside their behaviorSpec. */
+        static String blast(String json) {
+            int depth = 0;
+            for (int i = 0; i < json.length(); i++) {
+                if (json.charAt(i) == '{') {
+                    depth++;
+                } else if (json.charAt(i) == '}') {
+                    depth--;
+                } else if (depth == 1 && json.startsWith("\"explosionSpec\"", i)) {
+                    return json.substring(i, json.indexOf('}', i));
+                }
+            }
+            return "";
+        }
+
+        /** The blast as in Blasts, and what the hit itself leaves on the hull or the shield. Look blast is ours without the latter. */
+        static void torpedo(String surface, String weapon, float time, String look, List<String> options) throws Exception {
+            String json = projectile(weapon), id = Booms.find(json("data/weapons/" + weapon + ".wpn"), "\"id\":\\s*\"(\\w+)\"");
+            String spec = blast(json);
+            float radius = Blasts.number(spec, "radius", 0f), damage = Float.parseFloat(cell(id, "damage/shot")), zoom = 1f;
+            Color colour = Blasts.colour(spec, "explosionColor", Blasts.colour(spec, "particleColor", Color.WHITE));
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            }
+            boolean onShield = surface.equals("shield"), front = options.contains("front");
+            float direction = (float) Math.toRadians(20), arc = (float) Math.toRadians(front ? 60 : 180), middle = direction - (front ? arc - 0.3f : 0f);
+            float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
+            Booms.backdrop(zoom, options.contains("bright"));
+            GL11.glTranslatef(-0.6f * x, -y, 0f);
+            Random random = new Random(3);
+            var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
+            if (onShield) {
+                fx.shield("eagle", null, SHIELD, direction, damage, 1f, 125 / 255f, 125 / 255f, 1f);
+            } else {
+                fx.wound(spot(x, y, 0f, false), damage, 150f, 1f);
+            }
+            move(fx, time);
+            for (int i = 0; i < fx.shields.capacity; i++) {
+                fx.shields.place(i, 0f, SHIELD_Y, SHIELD, middle, arc);
+            }
+            ship(fx, time, false);
+            if (onShield) {
+                shieldBubble(new Color(125, 125, 255), middle, arc, direction, 0.5f * damage, time);
+            }
+            boolean hit = look.equals("ours") || look.equals("only");
+            if (hit) {
+                smoke(fx);
+            }
+            var fire = stellarvisuals.ExplosionFx.forBlasts(random, Booms.STRENGTH);
+            fire.blast(0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 1f, false);
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, y, 0f);
+            if (look.equals("ours") || look.equals("blast")) {
+                Booms.smoke(fire, time);
+            }
+            if (!look.equals("only")) {
+                Blasts.vanilla(json, spec, radius, colour, time, random);
+            }
+            if (look.equals("ours") || look.equals("blast")) {
+                Booms.fire(fire, false, false);
+            }
+            GL11.glPopMatrix();
+            if (hit) {
                 light(fx);
             }
         }
@@ -1478,7 +1559,7 @@ public class ShaderPreview {
             Gun[] guns = new Gun[names.length];
             for (int i = 0; i < names.length; i++) {
                 muzzles[i] = Muzzle.of(names[i]);
-                guns[i] = gun(names[i]);
+                guns[i] = gun(names[i], look);
             }
             int ships = 32, each = options.contains("flood") ? 12 : 3; // four rows of eight, the upper two face down
             float[] wait = new float[ships * each];
@@ -1602,7 +1683,7 @@ public class ShaderPreview {
                 smoke(fx);
             }
             if (!look.equals("only")) {
-                beam(json, x, y, width, fringe, core);
+                beam(json, x, y, width, fringe, core, look);
                 for (int tick = 0; !onShield && !hull && tick < Math.min(time, 1f) * 10f; tick++) { // the game's sparks at each step of damage
                     if (random.nextFloat() < 0.06f * damage / 10f) {
                         armourSpark(x, y, tick / 10f, random);
@@ -1615,7 +1696,7 @@ public class ShaderPreview {
         }
 
         /** Like BeamWeaponRay.render, with the glow at its end. Comes from the right, a little from above. */
-        static void beam(String json, float x, float y, float width, Color fringe, Color core) throws Exception {
+        static void beam(String json, float x, float y, float width, Color fringe, Color core, String look) throws Exception {
             String kind = Booms.find(json, "\"textureType\":\\s*\"?(\\w+)");
             GL11.glPushMatrix();
             GL11.glTranslatef(x, y, 0f);
@@ -1630,7 +1711,7 @@ public class ShaderPreview {
                 Rocks.corners(0f, -width / 2, 600f, width / 2, 0f, 0f, texels, 1f);
             }
             float glow = Blasts.number(json, "hitGlowRadius", 0f);
-            glow = glow > 0f ? glow : 3f * width;
+            glow = stellarvisuals.WeaponFx.gameGlow(glow > 0f ? glow : 3f * width, share(look));
             Booms.glow(2f * glow, 1f, fringe);
             Booms.glow(0.5f * glow, 1f, Color.WHITE);
             GL11.glPopMatrix();
@@ -1648,7 +1729,7 @@ public class ShaderPreview {
         }
 
         static void shield(String weapon, float time, String look, List<String> options) throws Exception {
-            Gun gun = gun(weapon);
+            Gun gun = gun(weapon, look);
             float zoom = 1.5f;
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -1815,16 +1896,33 @@ public class ShaderPreview {
                     new Color(255, 200, 55), 1f - time, true);
         }
 
-        static Gun gun(String name) throws Exception {
+        /** How much of the game's hit glow is left: GLOW=0.7 in front, or the default of our setting. */
+        static float share(String look) throws Exception {
+            if (look.equals("vanilla")) {
+                return 1f;
+            }
+            String own = System.getProperty("glow", "");
+            if (own.isEmpty()) {
+                own = Booms.find(Files.readString(mod.resolve("data/config/LunaSettings.csv")), "svfx_hitGlowSize,[^,]*,Double,([0-9.]+)");
+            }
+            return Float.parseFloat(own);
+        }
+
+        static Gun gun(String name, String look) throws Exception {
             String json = json("data/weapons/" + name + ".wpn");
             String shot = json("data/weapons/proj/" + Booms.find(json, "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
             String id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+            if (shot.matches("(?s).*\"specClass\":\\s*\"missile\".*")) { // HitGlow leaves missiles alone
+                return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "explosionColor", Color.WHITE),
+                        Blasts.number(shot, "explosionRadius", 0f) / 1.25f); // the factor in hit() is only for shots
+            }
             float length = Blasts.number(shot, "length", 0f), width = Blasts.number(shot, "width", 0f);
             float glow = Blasts.number(shot, "hitGlowRadius", 0f);
             if (glow == 0f) {
                 glow = switch (Booms.find(shot, "\"spawnType\":\\s*\"(\\w+)\"")) { case "BALLISTIC" -> 2f * length; case "PLASMA" -> 2f * width; default -> 0.5f * length; };
             }
-            return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "fringeColor", Color.WHITE), glow);
+            return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "fringeColor", Color.WHITE),
+                    stellarvisuals.WeaponFx.gameGlow(glow, share(look)));
         }
 
         static String json(String file) throws Exception {

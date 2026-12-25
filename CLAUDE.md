@@ -37,9 +37,14 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 2. In `starsector.log` (expected in `starsector-core`), look for `Stellar Visuals <version> loaded`, then one line per star type with the texture and corona that won after all mods merged. `svfx_*.frag loaded` appears the first time each effect is drawn.
 3. Check the effect on screen. Compiling is not proof that a visual works.
 
+## Black holes without the animated disc
+`planets.json` weakens the game's purple halo and edge band, or they would drown our disc. `HoleGlow` draws the missing part wherever the disc isn't drawn: in star systems with the setting off, without shaders or if a shader failed, and always for the small copies that mark gravity wells in hyperspace (`JumpPoint.render`). There a Gargantua is gold while it is gold in its system, everything else purple. Change its two weak colours together with `planets.json`.
+- The well's alpha comes from `getAlphaMultFromAbyssalDepth()` and the sensor fader. Leave neither out, or undiscovered black holes show.
+- Codex, tooltips and intel show the hole with our weaker edge band. We can't draw there.
+
 ## Combat effects
 - Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs` and `HullSpots` are shared with the preview tool and must not import game classes.
-- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, all other hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
+- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
 - **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
 - Ships with a scale of 0.005 or less or a flash colour override have an explosion of their own from a script. Leave them alone.
 - GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
@@ -53,8 +58,12 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - **Fleet trails:** the game's points and colours are part of the save. Only `Contrail.color` may change, and only within a frame. Multiply by view, sensor and contact alpha, or unidentified fleets show.
 - `FleetTrails`, `ShipFlames` and `MissileFlames` use game classes outside the API (`campaign.fleet.*`, `loading.specs.EngineSlot`). Check them after a game update.
 - **Weapons:** `HitListener.modifyDamageTaken` must always return `null`, anything else counts as changed damage. It knows the place, `reportDamageApplied` the result. Hits can be nested, so notes go on a pile and unclear ones are dropped.
+- **The game's hit glow** hid our hits, so `HitGlow` makes it smaller. For shots the size sits in the spec, and it stays changed after the battle: go through `HitGlow.resize`, which knows the original, and never multiply twice. 0 means a size from the shape, different for each shot class. **Every gun fires its own copy of the shot spec** (`gun.getProjectileSpec()`), `getAllProjectileSpecs()` only holds the originals. Tests with stand-ins don't notice that, use the game's own spec classes.
+- Most beams have no glow size, it follows their width, also when scripts make them pulse. Leave their spec alone: `shrinkBeams` gives the picture of each beam an empty margin through its texture coordinates.
+- **Torpedoes and bombs:** the missile itself deals the damage of a direct hit, then its blast skips that ship. So `HitListener` shows wound or shield light (`WeaponFx.wound`, `shield`), `BlastWatch` fire and ring. Ships that only the blast reaches get neither. The blast's glare hides the first second. Simple bombs have a blast without a picture (`isShowGraphic()` is false if `particleCount` is 0) and are treated like shells.
+- A wound's size and direction come from the outline at the hit (`HitListener.room`, `wayOut`), not from the collision radius, or slim ships glow beside the hull. The game often puts missile hits exactly on a corner of the outline, so test those too.
 - A beam's target is only valid while drawing (`BeamHits.look`). A new shot's age is only 0 in the `advance` of an every-frame plugin, not of a layered one.
-- Glowing metal and dark spots belong to a ship (`HullSpots`) and move with it. Weapon pools never replace a visible particle, new hits make less instead. Explosion pools replace the oldest.
+- Glowing metal and dark spots belong to a ship (`HullSpots`) and move with it, also with a whole wreck. When it breaks (`isPiece()`), they fly on and fade within 0.8 s. Weapon pools never replace a visible particle, new hits make less instead. Explosion pools replace the oldest.
 - Alien weapons are recognised by `BlastWatch.ALIEN`, shots without a weapon by the tags of their ship. Ships without debris or damage explosions (Dwellers) get no effect on the hull.
 - `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours` (with `rgb25-100-255-180` for the colour of a modded engine), `trails:straight:ours`, and `hit:`, `beamhit:`, `muzzle:`, `hitload:` for weapons (all listed in `ShaderPreview.java`), with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
 - The log has one line per battle for each effect. `restored late` should be 0, `unclear` near 0.
@@ -72,6 +81,8 @@ Files under `data/` merge with the vanilla file at the same path. Include only t
 - Sprites go in `graphics/svfx/` and are registered under `graphics` in `data/config/settings.json`. Combat plugins are registered under `plugins` in the same file.
 
 ## Libraries
+Everyone plays with GraphicsLib and MagicLib. Count what they draw as part of the normal game, in comparisons too.
+
 Of the other installed mods, only these are relevant:
 - **MagicLib** (source in its `src/`): `MagicTrailPlugin`, `MagicRender`, `MagicLensFlare`. Projectile trails need only `data/config/modFiles/magicTrail_data.csv`.
 - **GraphicsLib** (mod ID `shaderLib`, docs in `jars/javadoc`, CSV columns in `data/lights/README.txt`): lights, ripples, shaders. For our own light CSVs, call `ShaderLib.init()`, then `LightData.readLightDataCSV(path)` in `onApplicationLoad`.

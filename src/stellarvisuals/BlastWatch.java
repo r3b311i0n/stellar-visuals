@@ -27,7 +27,7 @@ final class BlastWatch {
     static final List<String> ALIEN = List.of("omega", "threat", "dweller");
 
     /** Flak and the like. The game's own flash covers all of these, and there are too many of them already. */
-    private static final float SMALL = 60f;
+    static final float SMALL = 60f;
 
     /** Below this brightness a blast isn't worth drawing. */
     private static final float FAINT = 0.05f;

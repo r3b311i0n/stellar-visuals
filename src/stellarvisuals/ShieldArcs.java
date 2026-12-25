@@ -54,13 +54,13 @@ public final class ShieldArcs {
 
     /**
      * A shield is hit. If the same place still glows from the last shot, that glow lights up again, or rapid fire would pile up
-     * to white. For a beam call it in every frame: its glow follows it. Nothing is drawn before the next call of {@link #place}.
+     * to white. Unless that shot was much stronger: then it would keep glowing as brightly. For a beam call it in every frame: its glow follows it. Nothing is drawn before the next call of {@link #place}.
      *
      * @param source the beam, or null for a shot
      * @return its index in the arrays. The caller fills in the colour
      */
     int add(Object owner, Object source, float shieldRadius, float towards, float spread, float depth, float strength, float seconds) {
-        int i = find(owner, source, towards, 0.4f * spread / shieldRadius);
+        int i = find(owner, source, towards, 0.4f * spread / shieldRadius, 1.5f * spread);
         if (i < 0) {
             i = mostFaded();
             shield[i] = owner;
@@ -82,15 +82,16 @@ public final class ShieldArcs {
         return i;
     }
 
-    /** The glow of this beam, or one of the same kind that is near enough to share. */
-    private int find(Object owner, Object source, float towards, float near) {
+    /** The glow of this beam, or the widest one of the same kind that is near and not too wide to share. */
+    private int find(Object owner, Object source, float towards, float near, float widest) {
         int result = -1;
         for (int i = 0; i < capacity; i++) {
             if (shield[i] == owner && (beam[i] == null) == (source == null)) {
                 if (source != null && beam[i] == source) {
                     return i;
                 }
-                if (progress(i) < 0.6f && Math.abs(Math.IEEEremainder(direction[i] - towards, TURN)) < near) {
+                if (progress(i) < 0.6f && reach[i] <= widest && (result < 0 || reach[i] > reach[result])
+                        && Math.abs(Math.IEEEremainder(direction[i] - towards, TURN)) < near) {
                     result = i;
                 }
             }

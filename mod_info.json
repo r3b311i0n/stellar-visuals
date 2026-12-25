@@ -2,7 +2,7 @@
   "id": "stellar_visuals",
   "name": "Stellar Visuals",
   "author": "TBD",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Improved visual effects for weapons, engines, stars and more. Cosmetic only.",
   "gameVersion": "0.98.5a-RC10",
   "utility": "true",

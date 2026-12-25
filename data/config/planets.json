@@ -66,4 +66,34 @@
 		"starscapeIcon":"graphics/svfx/icons/svfx_black_hole_starscape.png", # Starscape on
 		"iconColor":[255,228,255,255], # vanilla: [100,60,100,255]
 	},
+	# Gas and ice giants, pictures from tools/make_giants.py. This is what the codex and missions show. In a game GiantPainter.java
+	# gives each giant its own look. Change nothing but these fields: the generator works out other colours, tilt and pitch from the
+	# type and saves them with every new planet. A cloudColor must not be one that a hand-made giant already has.
+	# mod_info.json has to load us after Unknown Skies, or its own entries for its types win.
+	"gas_giant":{
+		"texture":"graphics/svfx/planets/svfx_giant_gold.jpg",
+		"cloudTexture":"graphics/svfx/planets/svfx_giant_haze.png",
+		"cloudColor":[252,220,167,255], # vanilla: [220,174,96,200]
+	},
+	"US_gas_giantB":{
+		"texture":"graphics/svfx/planets/svfx_giant_rust.jpg",
+		"cloudTexture":"graphics/svfx/planets/svfx_giant_haze.png",
+		"cloudColor":[188,118,86,255], # Unknown Skies: [150,174,220,100]
+	},
+	"ice_giant":{
+		"texture":"graphics/svfx/planets/svfx_giant_blue.jpg",
+		"cloudTexture":"graphics/svfx/planets/svfx_giant_haze.png",
+		"cloudColor":[96,164,231,255], # vanilla: [83,153,199,150]
+	},
+	"US_gas_giant":{ # called "Ice Giant" in the game
+		"texture":"graphics/svfx/planets/svfx_giant_azure.jpg",
+		"cloudTexture":"graphics/svfx/planets/svfx_giant_haze.png",
+		"cloudColor":[87,172,218,255], # Unknown Skies: [150,174,220,100]
+	},
+	"US_fluorescent":{
+		"texture":"graphics/svfx/planets/svfx_giant_fluorescent.jpg",
+		"glowTexture":"graphics/svfx/planets/svfx_giant_fluorescent.jpg",
+		"cloudTexture":"graphics/svfx/planets/svfx_giant_haze.png",
+		"cloudColor":[150,150,255,255], # Unknown Skies: [107,112,253,100]
+	},
 }

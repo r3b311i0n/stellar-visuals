@@ -1,0 +1,266 @@
+package stellarvisuals;
+
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.LocationAPI;
+import com.fs.starfarer.api.campaign.PlanetAPI;
+import com.fs.starfarer.api.campaign.PlanetSpecAPI;
+import com.fs.starfarer.api.campaign.StarSystemAPI;
+import com.fs.starfarer.api.impl.campaign.ids.Tags;
+
+/**
+ * Decides which picture and which colours a gas or ice giant gets. Always the same for the same planet, worked out from its ID, so
+ * nothing has to be saved. GiantPainter puts it on the planet. Only reads, never changes a planet.
+ */
+public final class GiantLooks {
+
+    static final String FOLDER = "graphics/svfx/planets/svfx_giant_";
+    static final String HAZE = FOLDER + "haze.png";
+
+    /** The pictures of tools/make_giants.py with their average colour. The script reads this list and stops if a colour is off. */
+    public enum Look {
+        CREAM("cream", 207, 179, 148),
+        GOLD("gold", 225, 196, 149),
+        RUST("rust", 168, 105, 77),
+        BROWN("brown", 115, 90, 71),
+        GREY("grey", 177, 174, 171),
+        STORM("storm", 207, 169, 136),
+        BLUE("blue", 86, 146, 206),
+        AZURE("azure", 78, 154, 195),
+        PALE("pale", 174, 221, 229),
+        BALAR("balar", 92, 154, 197),
+        FLUORESCENT("fluorescent", 37, 26, 143);
+
+        final Color average;
+        final String picture;
+        /** Where the air of this picture flows to, see svfx_giant.frag. */
+        final String wind;
+
+        Look(String name, int red, int green, int blue) {
+            average = new Color(red, green, blue);
+            picture = FOLDER + name + ".jpg";
+            wind = FOLDER + name + "_wind.png";
+        }
+
+        /** The look with this picture, or null. */
+        static Look of(String picture) {
+            for (Look look : values()) {
+                if (look.picture.equals(picture)) {
+                    return look;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * What a giant gets.
+     *
+     * @param tint    the picture is multiplied by it
+     * @param edge    the bright band around the planet
+     * @param haze    colour of the thin clouds
+     * @param flipped upside down, so that two planets with the same picture differ
+     */
+    public record Style(Look look, Color tint, Color edge, Color haze, boolean flipped) {
+    }
+
+    /**
+     * The types we give looks to, with the colour players saw on average before: the game's or Unknown Skies' picture under its clouds.
+     * The Fluorescent Giant is not listed, its type has only one picture.
+     */
+    private static final Map<String, Color> SEEN = Map.of(
+            "gas_giant", new Color(214, 161, 73),
+            "US_gas_giantB", new Color(137, 97, 86),
+            "ice_giant", new Color(45, 111, 165),
+            "US_gas_giant", new Color(85, 104, 132));
+    private static final Set<String> GAS = Set.of("gas_giant", "US_gas_giantB");
+
+    // How often each picture is used, in the order in which the next one is tried if a system already has it
+    private static final List<Look> GAS_LOOKS = List.of(Look.CREAM, Look.GOLD, Look.RUST, Look.GREY, Look.BROWN);
+    private static final float[] GAS_SHARES = {0.24f, 0.22f, 0.20f, 0.17f, 0.17f};
+    private static final List<Look> ICE_LOOKS = List.of(Look.BLUE, Look.AZURE, Look.PALE);
+    private static final float[] ICE_SHARES = {0.40f, 0.33f, 0.27f};
+
+    /** StarSystemGenerator builds IDs like this. Every other giant was placed by hand, by the game or a mod. */
+    private static final String GENERATED = ":planet_";
+    private static final String BALAR = "balar";
+
+    private static Map<String, PlanetSpecAPI> types;
+
+    private GiantLooks() {
+    }
+
+    /** False for everything but gas and ice giants, and for giants whose surface or clouds another mod has changed. */
+    static boolean isOurs(PlanetAPI planet) {
+        PlanetSpecAPI spec = planet.getSpec();
+        if (!SEEN.containsKey(spec.getPlanetType())) {
+            return false;
+        }
+        PlanetSpecAPI type = typeOf(spec);
+        return type != null && Look.of(type.getTexture()) != null // otherwise another mod has replaced the whole type
+                && Objects.equals(spec.getTexture(), type.getTexture())
+                && Objects.equals(spec.getCloudTexture(), type.getCloudTexture());
+    }
+
+    private static PlanetSpecAPI typeOf(PlanetSpecAPI spec) {
+        if (types == null) {
+            types = new HashMap<>();
+            for (PlanetSpecAPI type : Global.getSettings().getAllPlanetSpecs()) {
+                types.put(type.getPlanetType(), type);
+            }
+        }
+        return types.get(spec.getPlanetType());
+    }
+
+    /** The IDs of the 1 to 3 giants of this game with a great storm. Only looks at planets made during map generation, so it never changes. */
+    static Set<String> findStorms() {
+        List<String> candidates = new ArrayList<>();
+        for (StarSystemAPI system : Global.getSector().getStarSystems()) {
+            if (!system.isProcgen() || system.hasTag(Tags.SYSTEM_ABYSSAL) || system.hasTag(Tags.THEME_HIDDEN)) {
+                continue;
+            }
+            for (PlanetAPI planet : system.getPlanets()) {
+                if (isOurs(planet) && GAS.contains(planet.getSpec().getPlanetType()) && isGenerated(planet.getId(), planet.getSpec())) {
+                    candidates.add(planet.getId());
+                }
+            }
+        }
+        return StarLooks.chooseGargantuas(candidates, Global.getSector().getSeedString());
+    }
+
+    /**
+     * The looks of all giants in a system, by planet ID.
+     *
+     * @param storms result of findStorms()
+     */
+    static Map<String, Style> choose(LocationAPI location, Set<String> storms) {
+        Map<String, PlanetSpecAPI> giants = new HashMap<>();
+        for (PlanetAPI planet : location.getPlanets()) {
+            if (isOurs(planet)) {
+                giants.put(planet.getId(), planet.getSpec());
+            }
+        }
+        Map<String, Style> styles = new HashMap<>();
+        Map<String, Look> looks = chooseLooks(giants, storms);
+        looks.forEach((id, look) -> styles.put(id, style(id, giants.get(id), typeOf(giants.get(id)), look)));
+        return styles;
+    }
+
+    /** @param giants the values of all giants of one system by planet ID */
+    public static Map<String, Look> chooseLooks(Map<String, PlanetSpecAPI> giants, Set<String> storms) {
+        Map<String, Look> looks = new HashMap<>();
+        List<String> generated = new ArrayList<>();
+        for (Map.Entry<String, PlanetSpecAPI> giant : giants.entrySet()) {
+            String id = giant.getKey();
+            boolean gas = GAS.contains(giant.getValue().getPlanetType());
+            if (storms.contains(id)) {
+                looks.put(id, Look.STORM);
+            } else if (BALAR.equals(id) && !gas) {
+                looks.put(id, Look.BALAR);
+            } else if (isGenerated(id, giant.getValue())) {
+                generated.add(id);
+            } else {
+                looks.put(id, gas ? Look.GOLD : Look.BLUE); // closest to what they looked like before
+            }
+        }
+        generated.sort(Comparator.naturalOrder()); // the order must not depend on the game's list
+        Collection<Look> used = EnumSet.noneOf(Look.class);
+        used.addAll(looks.values());
+        for (String id : generated) {
+            boolean gas = GAS.contains(giants.get(id).getPlanetType());
+            Look look = gas ? pick(id, GAS_LOOKS, GAS_SHARES, used) : pick(id, ICE_LOOKS, ICE_SHARES, used);
+            used.add(look);
+            looks.put(id, look);
+        }
+        return looks;
+    }
+
+    /** By chance, but one that the system doesn't have yet if there is any. */
+    private static Look pick(String id, List<Look> looks, float[] shares, Collection<Look> used) {
+        float chance = StarLooks.seed(id);
+        int first = 0;
+        while (first < looks.size() - 1 && chance >= shares[first]) {
+            chance -= shares[first];
+            first++;
+        }
+        for (int i = 0; i < looks.size(); i++) {
+            Look look = looks.get((first + i) % looks.size());
+            if (!used.contains(look)) {
+                return look;
+            }
+        }
+        return looks.get(first);
+    }
+
+    public static Style style(String id, PlanetSpecAPI spec, PlanetSpecAPI type, Look look) {
+        boolean generated = isGenerated(id, spec);
+        Color tint;
+        if (look == Look.BALAR) {
+            tint = Color.WHITE; // the picture was made for it
+        } else if (generated || (!GAS.contains(spec.getPlanetType()) && isUsual(spec))) {
+            tint = natural(spec.getPlanetColor());
+        } else {
+            tint = familiar(spec, look);
+        }
+        Color seen = multiply(look.average, tint);
+
+        // Edge and clouds that somebody chose for this one planet stay. The generator only mixes the edge from the type's colour and the tint
+        boolean ownEdge = !generated && !Objects.equals(spec.getAtmosphereColor(), type.getAtmosphereColor());
+        boolean ownClouds = !generated && !Objects.equals(spec.getCloudColor(), type.getCloudColor());
+        Color edge = ownEdge ? spec.getAtmosphereColor() : scale(seen, 0.62f, spec.getAtmosphereColor().getAlpha());
+        Color haze = ownClouds ? withAlpha(spec.getCloudColor(), 255) : scale(seen, 1.12f, 255);
+        return new Style(look, tint, edge, haze, generated && look != Look.STORM && StarLooks.seed(id + "flipped") < 0.5f);
+    }
+
+    private static boolean isGenerated(String id, PlanetSpecAPI spec) {
+        return id.contains(GENERATED) && isUsual(spec);
+    }
+
+    /** Whether the game's generator can make this tint. Any other was set on purpose. */
+    private static boolean isUsual(PlanetSpecAPI spec) {
+        Color tint = spec.getPlanetColor();
+        return GAS.contains(spec.getPlanetType())
+                ? tint.getRed() >= 180 && tint.getGreen() >= 160 && tint.getBlue() >= 150
+                : tint.getRed() >= 150 && tint.getGreen() >= 230 && tint.getBlue() >= 230;
+    }
+
+    /** Only warmer or cooler, and half as strong. The game's own random tints make green and pink planets out of natural colours. */
+    private static Color natural(Color tint) {
+        int red = (tint.getRed() + 255) / 2, blue = (tint.getBlue() + 255) / 2;
+        return new Color(red, (red + blue) / 2, blue);
+    }
+
+    /** The tint with which the new picture has the colour this planet had before. */
+    private static Color familiar(PlanetSpecAPI spec, Look look) {
+        Color before = multiply(SEEN.get(spec.getPlanetType()), spec.getPlanetColor());
+        float red = before.getRed() / (float) look.average.getRed();
+        float green = before.getGreen() / (float) look.average.getGreen();
+        float blue = before.getBlue() / (float) look.average.getBlue();
+        float most = Math.max(1f, Math.max(red, Math.max(green, blue))); // a tint can't make the picture brighter
+        return new Color(red / most, green / most, blue / most);
+    }
+
+    private static Color multiply(Color a, Color b) {
+        return new Color(a.getRed() * b.getRed() / 255, a.getGreen() * b.getGreen() / 255, a.getBlue() * b.getBlue() / 255);
+    }
+
+    private static Color scale(Color color, float factor, int alpha) {
+        return new Color(Math.min(255, Math.round(color.getRed() * factor)), Math.min(255, Math.round(color.getGreen() * factor)),
+                Math.min(255, Math.round(color.getBlue() * factor)), alpha);
+    }
+
+    private static Color withAlpha(Color color, int alpha) {
+        return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
+    }
+}

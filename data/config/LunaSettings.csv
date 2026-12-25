@@ -6,6 +6,9 @@ svfx_blackHoleStyle,Black Hole Style,Radio,Mixed,"Mixed, Gargantua, Purple","How
 - Mixed: 1 to 3 black holes per game are Gargantuas, the rest are purple
 - Gargantua: all white-gold, after the film Interstellar
 - Purple: all with a purple swirling disc",,,
+svfx_giantsHeader,Gas and Ice Giants,Header,Gas and Ice Giants,,,,,
+svfx_giantsVaried,Varied Giants,Boolean,true,,"Gives each gas and ice giant one of several looks, and 1 to 3 per game a great storm. Well-known giants keep their familiar colors. Off means one new look for each kind of giant.",,,
+svfx_giantsMoving,Drifting Clouds,Boolean,true,,"Lets the clouds of gas and ice giants on the map drift with the wind, and storms turn. Turn off if the map runs slowly near giants.",,,
 svfx_asteroidsHeader,Asteroids,Header,Asteroids,,,,,
 svfx_asteroidsCampaign,New Asteroids on the Map,Boolean,true,,"Replaces the asteroids in belts and clusters on the campaign map, and adds dust and small rocks to clusters. The bands of rock in belts keep their new look either way.",,,
 svfx_clusterDust,Cluster Dust,Double,1.0,,"Strength of the dust in asteroid clusters. 0 turns it off.",0.0,2.0,

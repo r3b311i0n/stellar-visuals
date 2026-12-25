@@ -1040,8 +1040,10 @@ public class ShaderPreview {
             }
             float tilt = type.tilt, pitch = type.pitch;
             boolean battle = false, bare = false;
+            float live = -1;
             for (String option : options) {
-                if (option.matches("r[0-9.]+")) r = Float.parseFloat(option.substring(1));
+                if (option.matches("live[0-9.]+")) live = Float.parseFloat(option.substring(4));
+                else if (option.matches("r[0-9.]+")) r = Float.parseFloat(option.substring(1));
                 else if (option.matches("R[0-9.]+")) units = Float.parseFloat(option.substring(1));
                 else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
                 else if (option.startsWith("from")) from = Float.parseFloat(option.substring(4));
@@ -1085,6 +1087,7 @@ public class ShaderPreview {
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
+            if (live >= 0) flow(surface, live);
             GL11.glEnable(GL11.GL_LIGHTING);
             smooth(surface);
             material(tint, 1f);
@@ -1109,8 +1112,37 @@ public class ShaderPreview {
             GL11.glDisable(GL11.GL_LIGHT0);
             GL11.glDisable(GL11.GL_CULL_FACE);
             if (!bare) edge(type, r, units, x, y, z, star, strength);
+            if (moving != null) moving.end(); // the next tile may want the still picture
+            moving = null;
             GL11.glColor4f(1, 1, 1, 1);
         }
+
+        static int flowing;
+
+        /** Lets the clouds drift for some seconds, with the class the game uses. Draws into the loaded picture. */
+        static void flow(Path surface, float seconds) throws Exception {
+            if (flowing == 0) {
+                Path shaders = mod.resolve("data/shaders");
+                flowing = program(Files.readString(shaders.resolve("svfx_giant.vert")), Files.readString(shaders.resolve("svfx_giant.frag")), "svfx_giant");
+            }
+            Path wind = surface.resolveSibling(surface.getFileName().toString().replace(".jpg", "_wind.png"));
+            if (!Files.exists(wind)) wind = mod.resolve("graphics/svfx/planets").resolve(wind.getFileName());
+            smooth(wind);
+            smooth(surface);
+            stellarvisuals.GiantFlow flow = new stellarvisuals.GiantFlow(flowing, textures.get(surface), textures.get(wind));
+            int times = Integer.getInteger("measure", 0);
+            if (times > 0) {
+                GL11.glFinish();
+                long start = System.nanoTime();
+                for (int i = 0; i < times; i++) flow.draw(0.1f);
+                GL11.glFinish();
+                System.out.printf("%.3f ms for each new picture%n", (System.nanoTime() - start) / 1e6 / times);
+            }
+            flow.draw(seconds);
+            moving = flow;
+        }
+
+        static stellarvisuals.GiantFlow moving;
 
         /** The bright band around the planet, 64 parts, brightest exactly on the edge */
         static void edge(Type type, float r, float units, float x, float y, float z, Color star, float strength) throws Exception {

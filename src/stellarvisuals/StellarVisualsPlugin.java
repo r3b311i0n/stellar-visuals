@@ -16,17 +16,20 @@ public class StellarVisualsPlugin extends BaseModPlugin {
     public void onApplicationLoad() {
         LOG.info("Stellar Visuals " + Global.getSettings().getModManager().getModSpec(MOD_ID).getVersion() + " loaded");
 
-        // The values that won after all mods merged. A star type whose texture isn't svfx_* was overridden by another mod.
+        // The values that won after all mods merged. A star or giant whose texture isn't svfx_* was overridden by another mod.
         for (PlanetSpecAPI spec : Global.getSettings().getAllPlanetSpecs()) {
             if (spec.isStar() && !spec.isNebulaCenter()) {
                 LOG.info(spec.getPlanetType() + ": texture=" + spec.getTexture()
                         + " corona=" + spec.getCoronaColor() + " alpha=" + spec.getCoronaColor().getAlpha()
                         + " size=" + spec.getCoronaSize());
+            } else if (spec.isGasGiant()) {
+                LOG.info(spec.getPlanetType() + ": texture=" + spec.getTexture() + " clouds=" + spec.getCloudTexture());
             }
         }
 
         RockArt.registerWithGraphicsLib();
         CloudSheets.loadWithMipmaps();
+        CloudSheets.loadGiants();
     }
 
     @Override
@@ -41,6 +44,15 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         }
         if (!LunaCampaignRenderer.hasRendererOfClass(StormRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new StormRenderer());
+        }
+        try {
+            if (!LunaCampaignRenderer.hasRendererOfClass(GiantPainter.class)) {
+                GiantPainter giants = new GiantPainter();
+                giants.start();
+                LunaCampaignRenderer.addTransientRenderer(giants);
+            }
+        } catch (LinkageError e) {
+            LOG.error("Giants keep the look of their type, the game's classes for planets have changed", e);
         }
         try {
             if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {

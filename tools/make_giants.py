@@ -2,6 +2,10 @@
 
 Usage: python tools/make_giants.py [--draft] [--size=4096] [--out=folder] [name ...]     (no names = all, about a minute each)
 --draft makes them half as large and skips supersampling: about 10x faster, for tuning only.
+--wind makes only the wind maps, --check only checks the finished pictures.
+
+svfx_giant_<name>.jpg is the surface, svfx_giant_<name>_wind.png the wind at that moment, which svfx_giant.frag uses to
+let the clouds drift. Both have to come from the same settings, or storms get torn apart.
 
 Nothing is painted on top. Every point of the picture is followed BACKWARDS through a changing wind on the sphere
 (jets, eddies that ride with them, storms) and takes the colour of the place where its air started. That gives
@@ -11,6 +15,7 @@ Every picture is an equirectangular map, north pole on top. Positions are 3D vec
 pinching at the poles. Speeds are in m/s, latitudes in degrees, times in days.
 """
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -25,9 +30,11 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_star_surfaces import hash01, smoothstep  # noqa: E402
 
-OUT = Path(__file__).resolve().parent.parent / "graphics" / "svfx" / "planets"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "graphics" / "svfx" / "planets"
 W, H = 2048, 1024
 SUPERSAMPLE = 2
+WIND_W = 512
 BAND_ROWS, BLOCK = 16, 512  # work in blocks small enough for the CPU cache
 FIELD_W, FIELD_H = 1536, 768  # grid of the eddies, fine enough for their smallest swirls
 LIFE = 4.0  # days an eddy lives
@@ -215,13 +222,18 @@ GIANTS = {
                         bands=[(-90, 0.44), (-60, 0.38), (-44, 0.34), (-37, 0.44), (-33, 0.92), (-26, 0.98), (-21, 0.46), (-12, 0.36), (-8, 0.72), (-4, 0.38),
                                (10, 0.42), (22, 0.48), (30, 0.30), (45, 0.18), (58, 0.34), (90, 0.42)],
                         storms=ovals(102, -15, 5, 1.7, 45, "pale") + ovals(103, 26, 7, 1.5, 45, "pale") + polar(104, 60),
-                        cirrus=[(4, 12, 0.44), (40, 9, 0.40), (-46, 8, 0.40)], cirrus_days=6, cirrus_colour=(108, 58, 178),
+                        cirrus=[(4, 13, 0.54), (40, 10, 0.50), (-46, 9, 0.50)], cirrus_days=6, cirrus_colour=(122, 62, 190),
                         ramp=[(0.0, (18, 7, 82)), (0.25, (28, 16, 116)), (0.5, (35, 27, 148)), (0.75, (44, 40, 212)), (1.0, (56, 56, 255))],
                         blush=(1.25, 1.02, 1.0), haze=(80, 40, 146), hood=0.75),
     # Not a surface: a thin veil the game turns a little faster than the planet. White, only its opacity counts
     "haze": dict(seed=111, jets=JUPITER, bands=[(-90, 0), (90, 0)], days=5, eddies=5.0, storms=[], veil=True,
                  ramp=[(0, (255, 255, 255)), (1, (255, 255, 255))], blush=(1, 1, 1), haze=(255, 255, 255)),
 }
+
+# How much detail each finished picture has: coarse (2 to 31 waves around the planet) and fine (32 to 511), in percent of the brightness
+DETAIL = {"cream": (6.69, 4.02), "gold": (1.3, 0.91), "rust": (10.53, 8.71), "brown": (8.11, 6.57),
+          "grey": (5.15, 4.49), "storm": (7.51, 4.42), "blue": (3.34, 2.36), "azure": (3.07, 2.31),
+          "pale": (0.63, 0.49), "balar": (3.56, 3.29), "fluorescent": (7.47, 4.77)}
 
 
 # ---------------------------------------------------------------- wind
@@ -483,8 +495,25 @@ def rows(name, folder, power, w, h, supersample, first):
     return linear.reshape(linear.shape[0] // s, s, w // s, s, 3).mean((1, 3)).astype(np.float32)
 
 
-def build(names, width, supersample):
-    """Yields name and picture, one after the other."""
+def flow(name, folder, power, w, h, first):
+    """The wind at the end, to the east and north in radians a day. The planet's own turning is left out."""
+    cfg, wind = load_wind(name, folder, power)
+    p = points(w, h, first, min(first + BAND_ROWS, h))
+    v = wind.at(p, float(cfg["days"]))
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]
+    cos = np.sqrt(1 - z * z)
+    return np.stack([(x * v[..., 1] - y * v[..., 0]) / cos, v[..., 2] / cos], -1)
+
+
+def wind_map(speeds):
+    """Red = to the east, green = to the north, grey = calm. The root leaves more steps for slow winds. The fastest one is at the end of the scale."""
+    share = speeds / np.abs(speeds).max()
+    rgb = np.concatenate([np.sign(share) * np.sqrt(np.abs(share)) * 127 + 128, np.full_like(share[..., :1], 128)], -1)
+    return (rgb + 0.5).astype(np.uint8)
+
+
+def build(names, width, supersample, pictures=True):
+    """Yields name, picture (or None) and wind map (or None), one after the other."""
     folder = tempfile.mkdtemp(prefix="svfx_giant_")
     try:
         with ProcessPoolExecutor(max(1, (os.cpu_count() or 2) * 3 // 4)) as pool:
@@ -492,8 +521,13 @@ def build(names, width, supersample):
             w, h = width * supersample, width // 2 * supersample
             for name in names:
                 power = float(np.mean([f.result() for f in powers[name]]))
-                linear = np.concatenate(list(pool.map(partial(rows, name, folder, power, w, h, supersample), range(0, h, BAND_ROWS))))
-                yield name, linear if GIANTS[name].get("veil") else np.clip(linear, 0, 1) ** (1 / 2.2)
+                veil = GIANTS[name].get("veil")
+                speeds = None if veil else np.concatenate(list(pool.map(partial(flow, name, folder, power, WIND_W, WIND_W // 2), range(0, WIND_W // 2, BAND_ROWS))))
+                rgb = None
+                if pictures:
+                    linear = np.concatenate(list(pool.map(partial(rows, name, folder, power, w, h, supersample), range(0, h, BAND_ROWS))))
+                    rgb = linear if veil else np.clip(linear, 0, 1) ** (1 / 2.2)
+                yield name, rgb, None if veil else wind_map(speeds)
     finally:
         shutil.rmtree(folder)
 
@@ -511,9 +545,51 @@ def octaves(rgb):
 
 
 def seam(rgb):
-    """Step between last and first column, compared with the usual step between neighbours."""
-    step = np.abs(np.diff(rgb, axis=1)).mean()
+    """Step between last and first column, compared with the usual step between the 8x8 blocks of a jpg, which is a bit larger than inside them."""
+    step = np.abs(np.diff(rgb, axis=1))[:, 7::8].mean()
     return float(np.abs(rgb[:, 0] - rgb[:, -1]).mean() / step)
+
+
+def picture(name, folder):
+    return folder / f"svfx_giant_{name}.{'png' if GIANTS[name].get('veil') else 'jpg'}"
+
+
+def load(name, folder):
+    rgb = np.asarray(Image.open(picture(name, folder)), np.float32) / 255
+    return np.repeat(rgb[..., 3:], 3, -1) if GIANTS[name].get("veil") else rgb
+
+
+def average(rgb):
+    """As seen on the sphere, where the poles are small. 0 to 255"""
+    h, w = rgb.shape[:2]
+    area = np.sin((np.arange(h) + 0.5) / h * np.pi)[:, None, None]
+    return (rgb * area).sum((0, 1)) / area.sum() / w * 255
+
+
+def known_averages():
+    """GiantLooks.java counts on these colours: it works out edge, haze and the tint of the hand-made giants from them."""
+    code = (ROOT / "src" / "stellarvisuals" / "GiantLooks.java").read_text(encoding="utf-8")
+    return {m[0]: tuple(map(int, m[1:])) for m in re.findall(r'[A-Z]+\("([a-z]+)", (\d+), (\d+), (\d+)\)', code)}
+
+
+def faults(name, rgb):
+    """What is wrong with a finished picture. The detail was chosen by eye beside the giants of the game and of Unknown Skies."""
+    found = []
+    if not 0.8 < seam(rgb) < 1.25:
+        found.append(f"the seam shows ({seam(rgb):.2f})")
+    if GIANTS[name].get("veil"):
+        if not 0.04 < rgb.mean() < 0.09:
+            found.append(f"covers {rgb.mean():.3f} of the planet")
+        return found
+    known = known_averages().get(name)
+    if known is None or np.abs(average(rgb) - known).max() > 3:
+        found.append(f"average colour {np.round(average(rgb)).astype(int)}, but GiantLooks.java says {known}")
+    coarse, fine = DETAIL[name]
+    waves = octaves(rgb)
+    for what, now, wanted in (("coarse", np.hypot.reduce(waves[1:5]), coarse), ("fine", np.hypot.reduce(waves[5:9]), fine)):
+        if abs(now / wanted - 1) > 0.2:
+            found.append(f"{what} detail {now:.2f} instead of {wanted}")
+    return found
 
 
 def main():
@@ -524,18 +600,32 @@ def main():
     names = [a for a in args if not a.startswith("--")] or list(GIANTS)
     out.mkdir(parents=True, exist_ok=True)
     begin = time.time()
-    for name, rgb in build(names, width, supersample):
-        eight = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
-        area = np.sin((np.arange(width // 2) + 0.5) / (width // 2) * np.pi)[:, None, None]
-        mean = (rgb * area).sum((0, 1)) / area.sum() / width * 255
-        if GIANTS[name].get("veil"):
-            path = out / f"svfx_giant_{name}.png"
-            Image.fromarray(np.concatenate([np.full_like(eight, 255), eight[..., :1]], -1), "RGBA").save(path)
-        else:
-            path = out / f"svfx_giant_{name}.jpg"
-            Image.fromarray(eight, "RGB").save(path, quality=94, subsampling=0)
-        print(f"{path.name}  {path.stat().st_size // 1024} KiB  after {time.time() - begin:.0f} s  mean {np.round(mean).astype(int)}  "
-              f"seam {seam(rgb):.2f}  octaves {' '.join(f'{x:.1f}' for x in octaves(rgb))}", flush=True)
+    bad = 0
+    if "--check" in args:
+        done = ((name, load(name, out), None) for name in names)
+    else:
+        done = build(names, width, supersample, "--wind" not in args)
+    for name, rgb, wind in done:
+        if wind is not None:
+            Image.fromarray(wind, "RGB").save(out / f"svfx_giant_{name}_wind.png", optimize=True)
+        if rgb is None:
+            print(f"wind of {name} after {time.time() - begin:.0f} s", flush=True)
+            continue
+        path = picture(name, out)
+        if "--check" not in args:
+            eight = (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
+            if GIANTS[name].get("veil"):
+                Image.fromarray(np.concatenate([np.full_like(eight, 255), eight[..., :1]], -1), "RGBA").save(path)
+            else:
+                Image.fromarray(eight, "RGB").save(path, quality=94, subsampling=0)
+        waves = octaves(rgb)
+        print(f"{path.name}  {path.stat().st_size // 1024} KiB  after {time.time() - begin:.0f} s  average {np.round(average(rgb)).astype(int)}  seam {seam(rgb):.2f}  "
+              f"detail {np.hypot.reduce(waves[1:5]):.2f} {np.hypot.reduce(waves[5:9]):.2f}", flush=True)
+        for fault in faults(name, rgb) if width == W and supersample == SUPERSAMPLE else []:
+            bad += 1
+            print("  WRONG:", fault, flush=True)
+    if bad:
+        sys.exit(f"{bad} faults")
 
 
 if __name__ == "__main__":

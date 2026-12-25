@@ -35,6 +35,7 @@ SHEETS = {
     "hyperspace_glow": ("deep_hyperspace_blue_glow", 256, 8),  # made together with hyperspace: storms flash with the same clouds
 }
 CRACKED = (10, 11, 13, 14, 15)  # nebulas whose jagged cracks become natural gaps, counted from the top left
+SOFT = 1.1  # pixels of the game's sheet by which the white glints of hyperspace are blurred, or they look like stars that sway with the gas
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
@@ -340,21 +341,19 @@ def even(f, inside, n, keep):
 
 
 def specks(rgb0, wide=0):
-    """Splits off the bright grains in the game's clouds. They are single pixels, which the game stretches into a soft glimmer.
+    """The game's cloud without its bright grains. They are single pixels, which the game stretches into a soft glimmer.
 
-    wide: how far the colours of the cloud get blurred later. The soft light around the brightest grains is split off too then,
-    or it would be lost.
+    wide: how far the colours of the cloud get blurred later. The soft light around the brightest grains goes too then, or it would
+    be lost.
     """
     white = np.ones(rgb0.shape[:2], np.float32)
     calm = np.stack([blur(rgb0[..., c], 2.5) / blur(white, 2.5) for c in range(3)], -1)
     base = np.minimum(rgb0, calm + 0.01)
-    grains = rgb0 - base
     if wide:
         far = np.stack([blur(rgb0[..., c], wide) / blur(white, wide) for c in range(3)], -1)
-        near = np.clip(blur((grains @ LUMA > 0.06).astype(np.float32), 3) * 25, 0, 1)[..., None]
-        halo = np.maximum(base - far, 0) * near
-        grains, base = (1 - 0.15 * near) * grains + 0.65 * halo, base - halo  # 0.65: only single pixels need the factor in cloud()
-    return grains, base
+        near = np.clip(blur(((rgb0 - base) @ LUMA > 0.06).astype(np.float32), 3) * 25, 0, 1)[..., None]
+        base = base - np.maximum(base - far, 0) * near
+    return base
 
 
 def cloud(job):
@@ -372,10 +371,15 @@ def cloud(job):
     # ---- the game's cloud, read through the stirring
     spread = 2.0 if kind == "nebula" else 6.0  # the colours of hyperspace hold small lens rings that must go
     glimmer = np.zeros_like(rgb0)
-    if name in ("hyperspace", "nebula_amber"):
-        glimmer, rgb0 = specks(rgb0, spread if kind == "hyperspace" else 0)
-    # not stirred, that would draw scratches. Enlarging flattens single pixels, the factor gives them their brightness back
-    glimmer = look_up(glimmer, gx, gy, False) / (1 - 64 / n) ** 1.5
+    if name == "hyperspace":
+        calm = specks(rgb0, spread)
+        glimmer = np.stack([blur(rgb0[..., c] - calm[..., c], SOFT) for c in range(3)], -1)  # the same light, only spread out
+        rgb0 = calm
+    elif name == "nebula_amber":
+        calm = specks(rgb0)
+        glimmer = (rgb0 - calm) / (1 - 64 / n) ** 1.5  # enlarging flattens single pixels, this gives them their brightness back
+        rgb0 = calm
+    glimmer = look_up(glimmer, gx, gy, False)  # not stirred, that would draw scratches
     cracked = kind == "nebula" and i in CRACKED
     body0 = fill_cracks(alpha0) if cracked else alpha0
     weight = blur(alpha0 ** 1.5, spread) + 1e-4
@@ -484,12 +488,15 @@ def check(name, cells):
         small = a1.reshape(128, n // 128, 128, n // 128).mean((1, 3))
         colours = [(a[..., None] * c).sum((0, 1)) / a.sum() for a, c in ((a0, c0), (a1, c1))]
         edge = margin // 2
+        white = c1.min(-1) * a1  # gas is blue, only the glints raise all three channels
+        points = (white - blur(white, 8)).max() if name == "hyperspace" else 0
         rim = max(a1[:edge].max(), a1[-edge:].max(), a1[:, :edge].max(), a1[:, -edge:].max())
         for what, off, limit in (
                 ("opacity", abs(a1.mean() / a0.mean() - 1), most),
                 ("brightness", abs((a1 * (c1 @ LUMA)).mean() / (a0 * (c0 @ LUMA)).mean() - 1), most),
                 ("colour", np.abs(colours[0] - colours[1]).max() * 255, 7),
                 ("outline", 1 - np.corrcoef(blur(a0, 4).ravel(), blur(small, 4).ravel())[0, 1], 1 - least),
+                ("white points", points, 0.13),
                 ("border", rim, 0)):
             if off > limit:
                 faults.append(f"{name}, cloud {i}: {what} off by {off:.3f}, allowed {limit:.3f}")

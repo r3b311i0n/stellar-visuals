@@ -1,5 +1,5 @@
-"""Measures coronas and solar flares against the game's own, with the preview. A flare damages fleets in its whole arc and over its whole reach from the
-first moment on, so our light has to fill all of that and be at least as bright as the game's.
+"""Measures coronas and solar flares against the game's own, with the preview. A flare damages fleets in its whole arc from the first moment on, so our
+light has to fill all that the game's fills on average, and be at least as bright, while the flare rises and while it goes away again.
 Build first. Usage: python tools/check_flares.py [star ...]     FLARE=file tests another shader
 The game's own light never changes, so it is only measured the first time and then kept in build/. Delete that file after a game update."""
 import os, subprocess, sys, tempfile
@@ -8,7 +8,7 @@ import numpy as np
 
 MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = 520
-STARS = {"yellow": (850, 850, (255, 196, 96)), "askonia": (1000, 1500, (255, 72, 36)), "dwarf": (550, 550, (255, 72, 36)), "blue": (1350, 1500, (120, 180, 255))}
+STARS = {"yellow": (850, 850, (255, 196, 96)), "askonia": (1000, 1500, (255, 72, 36)), "dwarf": (550, 550, (255, 72, 36)), "blue": (1350, 1500, (120, 180, 255)), "white": (550, 550, (225, 236, 255))}
 FLARES = {"small": (15, 1.025, 75), "large": (45, 1.25, 350), "largest": (60, 1.5, 500)}
 TIMES = [i * 20 / 12 for i in range(12)]  # one pulse of the game's strip
 faults = 0
@@ -16,6 +16,8 @@ faults = 0
 
 def render(scenes):
     """The brightness of each picture, red, green and blue together."""
+    if len(scenes) > 300:  # Windows allows no longer command
+        return np.concatenate([render(scenes[:300]), render(scenes[300:])])
     out = os.path.join(tempfile.mkdtemp(), "f.raw")
     run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=dict(os.environ, TILE=str(T)), capture_output=True, text=True)
     if run.returncode:
@@ -59,7 +61,9 @@ def star(name):
     cases = [("calm", 0, 0)] + [(kind, d, s) for kind in FLARES for s in (1, 0.3, 0.05) for d in ([30, 110, 200, 290] if kind == "small" else [30, 200])]
     scene = lambda look, kind, d, s, i, t: f"flare:{name}:{t:.2f}:{look}:{kind}:at{d}:s{s}:seed{(0.13 + 0.17 * i) % 1:.2f}:{rest}"
     game = by_game(name, [scene("vanilla", *case, i, t) for case in cases for i, t in enumerate(TIMES)])
-    all_ours = render([scene("ours", *case, i, t * 7) for case in cases for i, t in enumerate(TIMES)]).reshape(len(cases), len(TIMES), T, T)
+    fading = [k for k, case in enumerate(cases) if 0 < case[2] < 1]  # these look different when the flare goes away. Not in the game
+    all_ours = render([scene("ours", *cases[k], i, t * 7) + way for way, some in (("", range(len(cases))), (":falling", fading)) for k in some
+                       for i, t in enumerate(TIMES)]).reshape(-1, len(TIMES), T, T)
     ours, brightest = all_ours.mean(1, dtype=np.float32), all_ours.max(1)
 
     # The calm corona
@@ -71,23 +75,25 @@ def star(name):
     text += check("calm: light beyond the zone that damages", brightest[0][(r > radius + 1.15 * size)].max(), 0, 1)
 
     for kind, (arc, longer, flat) in FLARES.items():
-        reach = inner + (end - inner) * longer + flat
+        reach = max(end, min(inner + (end - inner) * longer + flat, 0.75 * (end + 1000)))  # FlareRing.shown
         v = (r - radius) / (reach - radius)
-        for strength in (1, 0.3, 0.05):
+        for strength, falling in ((1, False), (0.3, False), (0.05, False), (0.3, True), (0.05, True)):
             which = [k for k, case in enumerate(cases) if case[0] == kind and case[2] == strength]
+            mine = [len(cases) + fading.index(k) if falling else k for k in which]
             sides = [((angle - cases[k][1] + 180) % 360 - 180) / (arc / 2) for k in which]
-            across = lambda light, a, b: np.mean([light[k][(v >= a) & (v < b) & (np.abs(side) < 0.7)].mean() for k, side in zip(which, sides)])
+            across = lambda light, some, a, b: np.mean([light[k][(v >= a) & (v < b) & (np.abs(side) < 0.7)].mean() for k, side in zip(some, sides)])
             steps = [(k / 20, (k + 1) / 20) for k in range(1, 19)]
-            ratios = [across(ours, a, b) / max(across(game, a, b), 1) for a, b in steps]
-            label = f"{kind}, strength {strength}: "
+            ratios = [across(ours, mine, a, b) / max(across(game, which, a, b), 1) for a, b in steps]
+            label = f"{kind}, strength {strength}{' and falling' if falling else ''}: "
             text += "  " + label + "ours / game's from the star outwards " + " ".join(f"{q:.2f}" for q in ratios) + "\n"
-            text += check(label + "the weakest of these", min(ratios), 0.95, 99)
+            text += check(label + "the weakest of these", min(ratios[:-2]), 0.95, 99)
+            text += check(label + "the last tenth", min(ratios[-2:]), 0.4, 99)  # our gas ends there, the end of the game's strip swings out and in
             # Every part of the zone, averaged over time and patterns. The outermost 4% may fade. A natural outline doesn't fill the edge evenly, but
             # bright gas has to come by there now and then
             inside, edge, visits = [], [], []
             for a in np.linspace(0.02, 0.86, 8):
                 for lane in np.linspace(-0.96, 0.72, 8):
-                    masks = [(k, (v >= a) & (v < a + 0.10) & (side >= lane) & (side < lane + 0.24)) for k, side in zip(which, sides)]
+                    masks = [(k, (v >= a) & (v < a + 0.10) & (side >= lane) & (side < lane + 0.24)) for k, side in zip(mine, sides)]
                     light = 100 * np.mean([ours[k][mask].mean() for k, mask in masks]) / full
                     if a < 0.7 and abs(lane + 0.12) < 0.7:
                         inside.append(light)
@@ -97,10 +103,10 @@ def star(name):
             text += check(label + "darkest part of the zone, in % of its colour", min(inside), {1: 9, 0.3: 3.5, 0.05: 1.6}[strength], 99)
             text += check(label + "darkest part of its edge", min(edge), {1: 3, 0.3: 1.2, 0.05: 0.5}[strength], 99)
             text += check(label + "brightest moment of the darkest part of its edge", min(visits), {1: 7, 0.3: 2.8, 0.05: 1.2}[strength], 99)
-            outside = [brightest[k][(v > 1.01) | (np.abs(side) > 1 + 1.2 / (arc / 2)) & (r > radius + 1.15 * size)].max() for k, side in zip(which, sides)]
+            outside = [brightest[k][((v > 1.01) | (np.abs(side) > 1 + 1.2 / (arc / 2))) & (r > radius + 1.15 * size)].max() for k, side in zip(mine, sides)]
             text += check(label + "light outside the zone", max(outside), 0, 1)
             if strength == 1:
-                hot = np.mean([(all_ours[k][:, (v > 0.03) & (v < 1) & (np.abs(side) < 1)] >= 0.985 * full).mean() for k, side in zip(which, sides)])
+                hot = np.mean([(all_ours[k][:, (v > 0.03) & (v < 1) & (np.abs(side) < 1)] >= 0.985 * full).mean() for k, side in zip(mine, sides)])
                 text += check(label + "flat areas at full brightness, in %", 100 * hot, 0, 12)
 
     # Planets

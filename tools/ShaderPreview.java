@@ -1772,7 +1772,7 @@ public class ShaderPreview {
      *   star  = yellow, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
      *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), large (the default), largest, small or calm (no flare), at30 (its direction),
-     *             arc45, s0.3 (how far it has come up, 0 to 1), rise10 (it comes up in 10 seconds, the game takes 10 to 20 for small and 30 to 100 for large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
+     *             arc45, s0.3 (how far it has come up, 0 to 1), falling (it is on its way down again), life20 (it comes up in 20 seconds and goes away in the next 20, the game takes 10 to 20 for each with small and 30 to 100 with large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
      *             given more than once), look0.6 (the middle of the picture lies that far out, from the middle of the star to the end of the
      *             flare. 0.6 is the default, 0 the star), black (no background, no star), hidden (the game's strip as we hide it), x1.5 (strength),
      *             seed0.3
@@ -1803,7 +1803,7 @@ public class ShaderPreview {
             World w = WORLDS.get(name);
             Star star = star(w.star);
             float zoom = 0.33f, direction = 30, arc = 45, longer = 1.25f, flat = 350, strength = 1, middle = 0.6f, bright = 1, seed = 0.37f;
-            boolean calm = false;
+            boolean calm = false, falling = options.contains("falling");
             List<Planet> planets = new ArrayList<>();
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -1813,14 +1813,18 @@ public class ShaderPreview {
                 else if (option.matches("at[0-9.]+")) direction = Float.parseFloat(option.substring(2));
                 else if (option.matches("arc[0-9.]+")) arc = Float.parseFloat(option.substring(3));
                 else if (option.matches("s[0-9.]+")) strength = Float.parseFloat(option.substring(1));
-                else if (option.matches("rise[0-9.]+")) strength = Math.min(1, time / Float.parseFloat(option.substring(4)));
+                else if (option.matches("life[0-9.]+")) {
+                    float age = Math.min(2, time / Float.parseFloat(option.substring(4)));
+                    falling = age > 1;
+                    strength = falling ? 2 - age : age;
+                }
                 else if (option.matches("x[0-9.]+")) bright = Float.parseFloat(option.substring(1));
                 else if (option.matches("seed[0-9.]+")) seed = Float.parseFloat(option.substring(4));
                 else if (option.matches("look[0-9.]+")) middle = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("planet-")) {
                     String[] p = option.split("-");
                     planets.add(new Planet(Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3])));
-                } else if (!List.of("large", "black", "hidden").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+                } else if (!List.of("large", "black", "hidden", "falling").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
             float inner = w.radius + 50, outer = w.radius + w.size, reach = inner + (outer - inner) * longer + flat;
             float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
@@ -1865,9 +1869,8 @@ public class ShaderPreview {
                         + Files.readString(own.isEmpty() ? shaders.resolve("svfx_flare.frag") : Path.of(own)), "svfx_flare");
             }
             var ring = new stellarvisuals.FlareRing(program);
-            boolean shortened = shadows.isAnythingShortened(); // the same rule as in FlareRenderer
-            stellarvisuals.FlareRing.Shadows limits = shortened ? shadows::getCurrMaxAt : null;
-            var ours = flare == null ? null : new stellarvisuals.FlareRing.Flare(direction, arc, strength, shortened ? Math.min(reach, shadows.getMaxRange()) : reach, tint);
+            stellarvisuals.FlareRing.Shadows limits = shadows.isAnythingShortened() ? shadows::getCurrMaxAt : null; // the same rule as in FlareRenderer
+            var ours = flare == null ? null : new stellarvisuals.FlareRing.Flare(direction, arc, strength, falling, stellarvisuals.FlareRing.shown(outer, reach), tint);
             String before = Storms.state();
             ring.draw(0, 0, w.radius, outer, tint, ours, limits, seed, time, 1f / zoom, bright);
             if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());

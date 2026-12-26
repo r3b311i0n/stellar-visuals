@@ -66,15 +66,13 @@ public class FlareRenderer extends StripRenderer {
         return flare == null || flare.fader == null || flare.arc <= 0f ? null : flare;
     }
 
-    /** How far from the star a flare damages, from its first moment on. The same as computeRadiusWithFlare and containsPoint of the game. */
+    /** How far from the star a flare shows. It damages as far as computeRadiusWithFlare of the game says, from its first moment on. */
     private static float reach(StarCoronaTerrainPlugin corona, Flare flare) {
-        float inner = corona.getAuroraInnerRadius();
-        float reach = inner + (corona.getAuroraOuterRadius() - inner) * flare.extraLengthMult + flare.extraLengthFlat;
-        RangeBlockerUtil planets = planets(corona);
-        return planets == null ? reach : Math.min(reach, planets.getMaxRange());
+        float inner = corona.getAuroraInnerRadius(), outer = corona.getAuroraOuterRadius();
+        return FlareRing.shown(outer, inner + (outer - inner) * flare.extraLengthMult + flare.extraLengthFlat);
     }
 
-    /** @return the shadows of planets, or null if there are none. If there are any, the game also cuts off the longest flares everywhere else */
+    /** @return the shadows of planets, or null if there are none */
     private static RangeBlockerUtil planets(StarCoronaTerrainPlugin corona) {
         RangeBlockerUtil planets = corona.getAuroraBlocker();
         return planets != null && planets.wasEverUpdated() && planets.isAnythingShortened() ? planets : null;
@@ -85,8 +83,8 @@ public class FlareRenderer extends StripRenderer {
         for (StarCoronaTerrainPlugin corona : coronas) {
             PlanetAPI star = (PlanetAPI) corona.getParams().relatedEntity;
             Flare flare = flare(corona);
-            FlareRing.Flare drawn = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(), reach(corona, flare),
-                    flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
+            FlareRing.Flare drawn = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(),
+                    flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
             RangeBlockerUtil planets = planets(corona);
             Vector2f center = corona.getAuroraCenterLoc();
             ring.draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), drawn,

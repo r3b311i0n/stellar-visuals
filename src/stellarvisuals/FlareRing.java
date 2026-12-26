@@ -6,8 +6,8 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 
 /**
- * Draws the corona of a star and the flare in it, with svfx_flare.frag. Both damage fleets, so their light has to fill the whole place where
- * they do. The preview uses this class too, so it must not know the game.
+ * Draws the corona of a star and the flare in it, with svfx_flare.frag. Both damage fleets, so their light has to fill the place that the game's
+ * light fills. The preview uses this class too, so it must not know the game.
  */
 public final class FlareRing {
 
@@ -25,13 +25,25 @@ public final class FlareRing {
      * @param direction of its middle, and
      * @param arc       its width, both in degrees
      * @param strength  0 to 1, of the game's fader
-     * @param reach     how far from the middle of the star it damages, in units
+     * @param falling   whether it is getting weaker again. No flare stays at its full strength, each rises and then falls
+     * @param reach     how far from the middle of the star it is shown, in units, see shown()
      */
-    public record Flare(float direction, float arc, float strength, float reach, Color color) {}
+    public record Flare(float direction, float arc, float strength, boolean falling, float reach, Color color) {}
 
     /** How far the corona and flares get in a direction before a planet stops them. */
     public interface Shadows {
         float limit(float degrees);
+    }
+
+    /**
+     * Large flares damage farther out than the game shows them. The user wants them as long as they always looked.
+     *
+     * @param end   how far from the middle of the star the corona damages
+     * @param reach the same for the flare
+     * @return how far out the game shows the flare on average, AuroraRenderer cuts it off there
+     */
+    public static float shown(float end, float reach) {
+        return Math.max(end, Math.min(reach, 0.75f * (end + 1000f)));
     }
 
     /** @return how far from the middle of the star anything is drawn */
@@ -40,7 +52,7 @@ public final class FlareRing {
     }
 
     private final int program;
-    private final int uRadius, uEnd, uReach, uPixel, uTime, uSeed, uTint, uAlpha, uArc, uStrength, uHot;
+    private final int uRadius, uEnd, uReach, uPixel, uTime, uSeed, uTint, uAlpha, uArc, uAge, uHot;
 
     public FlareRing(int program) {
         this.program = program;
@@ -53,7 +65,7 @@ public final class FlareRing {
         uTint = GL20.glGetUniformLocation(program, "tint");
         uAlpha = GL20.glGetUniformLocation(program, "alpha");
         uArc = GL20.glGetUniformLocation(program, "arc");
-        uStrength = GL20.glGetUniformLocation(program, "strength");
+        uAge = GL20.glGetUniformLocation(program, "age");
         uHot = GL20.glGetUniformLocation(program, "hot");
     }
 
@@ -91,7 +103,8 @@ public final class FlareRing {
             }
             GL20.glUniform1f(uReach, reach);
             GL20.glUniform3f(uArc, (float) Math.cos(Math.toRadians(direction)), (float) Math.sin(Math.toRadians(direction)), (float) Math.toRadians(half));
-            GL20.glUniform1f(uStrength, flare == null ? 0f : Math.max(0f, Math.min(1f, flare.strength)));
+            float strength = flare == null ? 0f : Math.max(0f, Math.min(1f, flare.strength));
+            GL20.glUniform1f(uAge, flare != null && flare.falling ? 2f - strength : strength);
 
             float calm = radius + FADE * (end - radius);
             // Spokes at whole degrees, because the game knows the shadows there. Where the flare begins and ends it gets longer within one step

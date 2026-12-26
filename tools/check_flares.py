@@ -1,5 +1,5 @@
-"""Measures coronas and solar flares against the game's own, with the preview. A flare damages fleets in its whole arc from the first moment on, so our
-light has to fill all that the game's fills on average, and be at least as bright, while the flare rises and while it goes away again.
+"""Measures coronas and solar flares beside the game's own, with the preview. Our flares don't have to be as bright as the game's, nor to fill the zone
+in which they do harm (the user, 2026-12-27), but they have to be seen clearly, be about as long, and never end along a circle.
 Build first. Usage: python tools/check_flares.py [star ...]     FLARE=file tests another shader
 The game's own light never changes, so it is only measured the first time and then kept in build/. Delete that file after a game update."""
 import os, subprocess, sys, tempfile
@@ -50,7 +50,7 @@ def star(name):
     radius, size, tint = STARS[name]
     inner, end, full = radius + 50, radius + size, sum(tint)
     far = max(inner + (end - inner) * m + f for a, m, f in FLARES.values())
-    zoom = T / 2 / (1.03 * far)
+    zoom = T / 2 / (1.03 * far)  # the longest strands of the largest flares go beyond the picture
     y, x = np.mgrid[0:T, 0:T]
     X, Y = (x + 0.5 - T / 2) / zoom, (T / 2 - y - 0.5) / zoom
     r, angle = np.hypot(X, Y), np.degrees(np.arctan2(Y, X))
@@ -86,25 +86,18 @@ def star(name):
             ratios = [across(ours, mine, a, b) / max(across(game, which, a, b), 1) for a, b in steps]
             label = f"{kind}, strength {strength}{' and falling' if falling else ''}: "
             text += "  " + label + "ours / game's from the star outwards " + " ".join(f"{q:.2f}" for q in ratios) + "\n"
-            text += check(label + "the weakest of these", min(ratios[:-2]), 0.95, 99)
-            text += check(label + "the last tenth", min(ratios[-2:]), 0.4, 99)  # our gas ends there, the end of the game's strip swings out and in
-            # Every part of the zone, averaged over time and patterns. The outermost 4% may fade. A natural outline doesn't fill the edge evenly, but
-            # bright gas has to come by there now and then
-            inside, edge, visits = [], [], []
-            for a in np.linspace(0.02, 0.86, 8):
-                for lane in np.linspace(-0.96, 0.72, 8):
-                    masks = [(k, (v >= a) & (v < a + 0.10) & (side >= lane) & (side < lane + 0.24)) for k, side in zip(mine, sides)]
-                    light = 100 * np.mean([ours[k][mask].mean() for k, mask in masks]) / full
-                    if a < 0.7 and abs(lane + 0.12) < 0.7:
-                        inside.append(light)
-                    else:
-                        edge.append(light)
-                        visits.append(100 * max(all_ours[k][:, mask].mean(1).max() for k, mask in masks) / full)
-            text += check(label + "darkest part of the zone, in % of its colour", min(inside), {1: 9, 0.3: 3.5, 0.05: 1.6}[strength], 99)
-            text += check(label + "darkest part of its edge", min(edge), {1: 3, 0.3: 1.2, 0.05: 0.5}[strength], 99)
-            text += check(label + "brightest moment of the darkest part of its edge", min(visits), {1: 7, 0.3: 2.8, 0.05: 1.2}[strength], 99)
-            outside = [brightest[k][((v > 1.01) | (np.abs(side) > 1 + 1.2 / (arc / 2))) & (r > radius + 1.15 * size)].max() for k, side in zip(mine, sides)]
-            text += check(label + "light outside the zone", max(outside), 0, 1)
+            text += check(label + "the weakest of these on the inner 60%", min(ratios[:11]), 0.5, 99)
+            # How far out the light goes, in every direction. If that is nearly the same everywhere, or often the farthest that we draw, there is a circle
+            ends, some = [], [(k, d, side) for k, side in zip(mine, sides) for d in np.linspace(-0.6, 0.6, 13)]
+            for k, d, side in some:
+                lane = (np.abs(side - d) < 0.05) & (v > 0.2)
+                far_out = np.where(all_ours[k][:, lane] > 0.10 * full * max(strength, 0.3), v[lane], 0.2)
+                ends += list(np.quantile(far_out, 0.97, axis=1))
+            ends = np.array(ends)
+            text += check(label + "spread of the ends of its strands", ends.std(), 0.10, 1)
+            text += check(label + "strands that end at one distance, in %", 100 * max(np.mean(np.abs(ends - e) < 0.02) for e in np.linspace(0.5, 1.4, 91)), 0, 20)
+            outside = [brightest[k][((v > 1.41) | (np.abs(side) > 1.25 + 1.2 / (arc / 2))) & (r > radius + 1.15 * size)].max() for k, side in zip(mine, sides)]
+            text += check(label + "light where none is drawn", max(outside), 0, 1)
             if strength == 1:
                 hot = np.mean([(all_ours[k][:, (v > 0.03) & (v < 1) & (np.abs(side) < 1)] >= 0.985 * full).mean() for k, side in zip(mine, sides)])
                 text += check(label + "flat areas at full brightness, in %", 100 * hot, 0, 12)

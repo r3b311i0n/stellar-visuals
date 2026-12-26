@@ -35,46 +35,70 @@ struct Cell {
 	vec3 away;  // from the middle of the cell
 };
 
+// Mixes up the whole numbers from 0 to 288, and takes any up to 700. Cells don't use hash3, because pixels on both sides of a grid line have
+// to agree about a cell to the last digit, or a cut shows there. Only whole numbers are that exact on every graphics card
+float shuffled(float n) {
+	return mod((34.0 * n + 10.0) * n, NOISE_PERIOD);
+}
+
+// Width of the grid that cells sit on, measured like the distances in cells(). Narrower ones cut straight sides into the cells
+const float GRID = 1.3;
+
 // Convection cells. Each wells up as a small hot spot, swells, pushes the others aside, cools down from the middle and sinks.
 // p: a place on a sphere, one unit is about as wide as a cell. up: away from the middle of the sphere. sharp: how thin the lanes are.
 // lives: about how many lives a cell has until time wraps. flow: how far cells are carried in one life
+// Most of the shader's time goes into this. So every corner of the grid has one cell, and only the 8 corners around p are looked at
 Cell cells(vec3 p, vec3 up, float sharp, float lives, vec3 flow) {
+	// The grid wanders along a loop, or lanes would come back to the same places again and again. The flow carries every cell the other way,
+	// so that it stays where it is on the star
+	float way = 6.28318531 * time / LOOP_SECONDS;
+	p = p * 1.12 / GRID + lives / 40.0 * vec3(cos(way), sin(way), cos(way + 0.8)); // 1.12, or the wide grid would make cells larger
+	flow += 6.28318531 / 40.0 * GRID * vec3(-sin(way), cos(way), -sin(way + 0.8));
 	vec3 i = floor(p);
 	vec3 f = p - i;
+	i = mod(i, NOISE_PERIOD);
+	// Cells fade out before they are one grid width from their corner, because places farther away don't look at them
+	vec3 nearLow = smoothstep(0.0, 0.25, 1.0 - f);
+	vec3 nearHigh = smoothstep(0.0, 0.25, f);
+	float passed = time / LOOP_SECONDS;
 	// Something between a cell and a lane fills the gaps
 	float sum = 0.7 * exp(-0.85 * sharp);
 	float squares = sum * sum;
 	Cell cell = Cell(0.0, 0.0, 0.0, vec3(0.0));
-	for (int x = -1; x <= 1; x++) {
-		for (int y = -1; y <= 1; y++) {
-			for (int z = -1; z <= 1; z++) {
+	for (int x = 0; x <= 1; x++) {
+		float row = shuffled(i.x + float(x));
+		for (int y = 0; y <= 1; y++) {
+			float column = shuffled(row + i.y + float(y));
+			for (int z = 0; z <= 1; z++) {
 				vec3 at = vec3(float(x), float(y), float(z));
-				vec3 gap = max(abs(f - at - 0.5) - 0.4 - 0.5 * abs(flow), 0.0);
-				if (dot(gap, gap) > 1.0) continue; // too far away, wherever its middle is
-
-				vec3 own = hash3(i + at);
-				float count = floor(lives * (0.75 + 0.5 * own.x)); // a whole number, so that nothing jumps when time wraps
-				float life = time * count / LOOP_SECONDS + own.y;
-				float age = fract(life);
+				float lot = shuffled(column + i.z + at.z); // all random numbers of a cell come from this one
+				// 17 lengths of life, and each of them begins at 17 moments evenly. With other factors nearly all cells were in step for a while,
+				// and the star pulsed. The count is a whole number, so that nothing jumps when time wraps
+				float count = floor(lives * (0.8 + 0.5 * fract(lot * 0.0588 + 0.03)));
+				float life = passed * count + fract(lot * 0.6194);
 				float turn = floor(life);
-				turn -= count * step(count - 0.5, turn);
-				vec3 now = hash3(i + at + turn * vec3(7.0, 13.0, 5.0) + 60.0); // another place in every life
-				vec2 kind = fract(now.xy * 23.0 + now.yz * 41.0); // how large and how hot it gets
+				float age = life - turn;
+				turn *= step(turn, count - 0.5);
+				lot = shuffled(lot + mod(turn, NOISE_PERIOD)); // another place in every life
+				vec3 now = fract(lot * vec3(0.8192, 0.6710, 0.5497)) - 0.5;
+				vec2 kind = fract(lot * vec2(0.4186, 0.4678)); // how large and how hot it gets
 
-				vec3 from = f - at - 0.1 - 0.8 * now - flow * (age - 0.5);
-				float near = 1.0 - smoothstep(0.75, 1.0, length(from)); // farther ones may be missing in the loop
-				// The middle belongs on the surface. Those that are too far above or below it are left out
+				vec3 from = (f - at) * GRID - 0.9 * now - flow * (age - 0.5);
+				// The middle belongs on the surface. Cells too far above or below it don't grow
 				float height = dot(from, up);
-				if (abs(height) > 0.85) continue;
 				from -= up * height;
-				float d = length(from);
-				float grown = smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.6, 1.0, age)) * (1.0 - smoothstep(0.55, 0.85, abs(height)));
+				float square = dot(from, from);
+				float d = sqrt(square);
+				float young = smoothstep(0.0, 0.45, age);
+				float cooled = smoothstep(0.4, 0.9, age);
+				float grown = young * (1.0 - smoothstep(0.6, 1.0, age)) * (1.0 - smoothstep(0.9, 1.2, abs(height)));
 				float far = max(d - 0.55, 0.0); // the larger a cell gets, the harder it grows
-				float w = exp(-sharp * (d + 2.5 * far * far + 0.9 * (1.0 - grown) - 0.5 * kind.x * kind.x * grown)) * near * smoothstep(0.0, 0.1, grown);
+				vec3 near = mix(nearLow, nearHigh, at);
+				float w = near.x * near.y * near.z * min(10.0 * grown, 1.0)
+						* exp(-sharp * (d + 2.5 * far * far + 0.9 - grown * (0.9 + 0.5 * kind.x * kind.x)));
 
-				float hot = exp(-mix(9.0, 2.2, smoothstep(0.0, 0.5, age)) * d * d) * (1.0 - 0.6 * smoothstep(0.35, 0.95, age));
-				vec3 tear = from - 0.35 * (now - 0.5); // the cold spot sits beside the middle, so that the cell breaks open from one side
-				hot -= 0.4 * exp(-6.0 * dot(tear, tear)) * smoothstep(0.45, 0.8, age);
+				vec3 tear = from - 0.35 * now; // the cold spot sits beside the middle, so that the cell breaks open from one side
+				float hot = exp((6.8 * young - 9.0) * square) * (1.0 - 0.6 * cooled) - 0.4 * cooled * exp(-6.0 * dot(tear, tear));
 				sum += w;
 				squares += w * w;
 				cell.heat += w * hot * (0.5 + 0.5 * kind.y);
@@ -83,9 +107,10 @@ Cell cells(vec3 p, vec3 up, float sharp, float lives, vec3 flow) {
 			}
 		}
 	}
-	// Both minus their averages, which were measured, so that the star keeps its colour
-	cell.lane = 1.0 - squares / (sum * sum) - 0.759 + (0.0921 - 0.0031 * sharp) * sharp;
-	cell.heat = cell.heat / sum - 0.168 - (0.0337 - 0.0031 * sharp) * sharp;
+	// Both minus their averages, which were measured all over the star, so that it keeps its colour. Heat keeps about 0.015 of it,
+	// because main() takes that away again when it tames glaring spots
+	cell.lane = 1.0 - squares / (sum * sum) - 0.857 + (0.1530 - 0.0109 * sharp) * sharp;
+	cell.heat = cell.heat / sum - 0.122 - (0.0394 - 0.0042 * sharp) * sharp;
 	cell.old /= sum;
 	cell.away /= sum;
 	return cell;
@@ -183,7 +208,8 @@ void main() {
 
 	// How much the brightness differs
 	float contrast = boils * mix(mix(0.165, 0.135, smoothstep(0.2, 0.6, tint.g)) + 0.03 * full, mix(0.38, 0.25, full), giant)
-			+ shimmers * mix(0.052, 0.085, giant) + cloudy * 0.12;
+			// Nearly white giants can only get darker, and a strong shimmer would look like stains on them
+			+ shimmers * mix(0.052, mix(0.085, 0.030, smoothstep(0.92, 0.98, tint.g)), giant) + cloudy * 0.12;
 	// A little darker towards the edge, so that it looks round, and brighter everywhere to make up for that
 	heat = contrast * (heat + 0.14 - 0.4 * smoothstep(0.45, 0.85, r));
 

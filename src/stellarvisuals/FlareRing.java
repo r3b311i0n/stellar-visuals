@@ -20,6 +20,8 @@ public final class FlareRing {
     /** The calm corona fades out until this many times the width of the zone in which it damages. */
     private static final float FADE = 1.12f;
     private static final float NO_LIMIT = 1e6f;
+    /** Gas flies up to this much farther than the flare is long, and to its sides. The same numbers as in svfx_flare.frag. */
+    private static final float LONGER = 1.4f, WIDER = 1.25f;
 
     /**
      * The game damages fleets twice as much in here, from the first moment on, however weak the flare still looks.
@@ -50,7 +52,7 @@ public final class FlareRing {
 
     /** @return how far from the middle of the star anything is drawn */
     static float radius(float radius, float end, float reach) {
-        return Math.max(radius + FADE * (end - radius), reach);
+        return Math.max(radius + FADE * (end - radius), radius + LONGER * (reach - radius));
     }
 
     private final int program;
@@ -108,16 +110,16 @@ public final class FlareRing {
             float strength = flare == null ? 0f : Math.max(0f, Math.min(1f, flare.strength));
             GL20.glUniform1f(uAge, flare != null && flare.falling ? 2f - strength : strength);
 
-            float calm = radius + FADE * (end - radius);
+            float calm = radius + FADE * (end - radius), widest = Math.max(calm, radius + LONGER * (reach - radius));
             float[] limits = new float[360];
             for (int i = 0; i < 360; i++) {
-                limits[i] = shadows == null ? NO_LIMIT : Math.max(radius, Math.min(shadows.limit(i), Math.max(reach, calm) + 70f));
+                limits[i] = shadows == null ? NO_LIMIT : Math.max(radius, Math.min(shadows.limit(i), widest + 70f));
             }
             // Spokes at whole degrees, because the game knows the shadows there. Where the flare begins and ends it gets longer within one step
             GL11.glBegin(GL11.GL_QUAD_STRIP);
             for (int i = 0; i <= 360; i += STEP) {
                 float beside = Math.abs(((i - direction) % 360f + 540f) % 360f - 180f);
-                float far = beside <= half + STEP ? Math.max(reach, calm) : calm;
+                float far = beside <= WIDER * half + STEP ? widest : calm;
                 float limit = limits[i % 360], near = limit; // the side of a shadow runs almost along the spokes, so it has to fade across them
                 for (int k = -SOFT; k <= SOFT; k++) {
                     near = Math.min(near, limits[(i + k + 360) % 360]);

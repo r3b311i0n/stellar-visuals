@@ -31,8 +31,8 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers BEFORE_PLANETS = CampaignEngineLayers.TERRAIN_2;
     /** Frames after which all systems are looked at again. Some only appear during a game, for example in the Abyss. */
     private static final int REPAINT = 60;
-    /** How far a star leans to a side and towards the viewer at most, in degrees. */
-    private static final float LEAN = 25f, NOD = 15f;
+    /** How far a star leans to a side and towards the viewer at most, in degrees. Nodding further shows the pole, where the game's coarse sphere tears the picture. */
+    private static final float LEAN = 25f, NOD = 8f;
 
     private static final String FOLDER = "graphics/svfx/stars/svfx_star_";
     /** All with the same average colour within a type, see tools/make_star_surfaces.py. The first one is also the picture of the type. */

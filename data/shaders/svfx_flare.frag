@@ -73,9 +73,14 @@ vec3 curl(vec2 p, float key, float bottom, float top, vec2 tip, float roll) {
 	return way;
 }
 
+// Gas may fly this much farther than the flare is long, and to its sides. The same numbers as in FlareRing. If all of it ended where the harm
+// ends, a circle would show there
+const float LONGER = 1.4, WIDER = 1.25;
+
 // Light (x) and heat (y, down to -1 for gas that has cooled) of the flare, angle radians beside its middle. rays are the threads of the corona
 vec2 flare(float angle, float h, float r, float rays) {
 	float beside = abs(angle) / arc.z, v = h / (reach - radius);
+	if (beside > 1.1 && v > 0.55) return vec2(0.0); // always dark, see where light meets fibres near the end
 	float wide = smoothstep(0.13, 0.35, arc.z); // 0 for small flares, which are a single jet
 	vec3 key = vec3(seed * 97.0 + arc.x * 41.0, arc.y * 37.0 + 5.0, seed * 31.0);
 	vec3 dice = fract(hash(key) * vec3(1.0, 47.0, 613.0)); // no two flares live alike
@@ -83,9 +88,12 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float slow = time * 0.05, flow = time * (small ? 0.15 : 0.10); // small ones are over sooner
 
 	// Its life. The front of the gas gets as far as climb (in lengths of the flare), slowly at first, then faster. Late no more gas follows, and the
-	// end of the gas climbs to tail. Nothing has a corner at age 1, so nobody sees the flare turn
+	// end of the gas climbs to tail. The cloud flies off and grows until the end, its last shreds dissolve far out. Only dimming it where it is
+	// looked like a lamp that is turned down. Nothing has a corner at age 1, so nobody sees the flare turn
 	float climb = min((mix(3.0, 3.8, wide) + 1.4 * dice.x) * pow(age, 1.55), 3.0), early = 1.0 - smoothstep(0.35, 0.75, age);
-	float tail = 1.15 * (age - 1.0) - 0.33 - 0.08 * dice.y, late = smoothstep(1.0, 2.0, age), cooling = smoothstep(1.0, 1.5, age);
+	float old = clamp(age - 1.0, 0.0, 1.0), late = smoothstep(1.0, 2.0, age), cooling = smoothstep(1.0, 1.5, age);
+	float tail = 1.15 * (age - 1.0) + 0.15 * old * old - 0.33 - 0.08 * dice.y;
+	float grow = 1.0 - 0.38 * late; // the noise is asked for closer and closer places, so all structures get larger
 	float strength = age * (2.0 - age);
 	float supply = early * smoothstep(0.05, 0.3, climb) * (1.0 - smoothstep(0.3, 1.1, v / max(climb, 0.1))); // fills up the way to the front
 
@@ -94,10 +102,11 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float cell = min(clamp(0.8 * arc.z, 0.12, 0.30), 270.0 / radius);
 	float height = log(reach / radius) / cell;
 	float spread = mix(mix(0.40, 0.55, wide), 1.0, smoothstep(0.0, mix(0.8, 0.5, wide), v));
-	vec2 p = vec2(angle / spread, log(r / radius)) / cell;
-	p.y = p.y * (mix(0.70, 0.55, wide) + mix(0.25, 0.45, wide) * p.y / height) * (1.0 - 0.25 * late); // late, the cloud stretches
-	// The gas is thrown out with the front, fast at first, and less far at the sides. That depends on the age, so it fits flares of any duration
-	float thrown = 0.50 * height * (1.2 * age * age / (age * age + 0.1) + 0.3 * age);
+	vec2 p = vec2(angle / spread * grow, log(r / radius)) / cell;
+	p.y = p.y * (mix(0.70, 0.55, wide) + mix(0.25, 0.45, wide) * p.y / height) * grow;
+	// The gas is thrown out with the front, fast at first, and less far at the sides. That depends on the age, so it fits flares of any duration. Late
+	// nothing holds it back any more
+	float thrown = height * (0.50 * (1.2 * age * age / (age * age + 0.1) + 0.3 * age) + mix(0.35, 0.20, wide) * old * old);
 	float up = p.y;
 	p.y -= flow + thrown * (1.0 - 0.15 * wide * beside * beside);
 	flow += thrown;
@@ -111,7 +120,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float drift = noise(vec3(across, 0.5 * p.y, slow) + key.zxy), quick = noise(vec3(across, p.y, slow) + key.yzx);
 	float swing = sin(6.2832 * (97.0 / 578.0 * p.y + 0.35 * drift + seed * 7.0)) * (0.35 + 0.3 * quick);
 	float sway = mix((0.4 + smoothstep(0.1, 0.8, age)) * arc.z / cell * (swing + 0.4 * (drift - 0.5)),
-			1.8 * (mix(quick, drift, 0.8) - 0.5), wide) * smoothstep(0.0, 0.5, v / grown);
+			1.8 * (mix(quick, drift, 0.8) - 0.5), wide) * smoothstep(0.0, 0.5, v / grown) * grow;
 	vec3 bend = whirl(vec3(0.8 * p.x, 0.5 * p.y, slow) + key);
 	vec2 way = 0.16 * loose * bend.xy + vec2(sway, 0.0);
 	vec3 curls = mix(0.30, 1.0, wide) * curl(p + way + key.xy, key.z, key.y - flow, key.y - flow + 0.8 * height,
@@ -121,12 +130,16 @@ vec2 flare(float angle, float h, float r, float rays) {
 	a += 0.04 * loose * whirl(vec3(2.0 * a, slow) + key.yzx).xy;
 	a += 0.014 * smoothstep(0.0, 0.3, v) * whirl(vec3(6.0 * a.x, 3.0 * a.y, 2.0 * slow) + key.zxy).xy;
 
-	vec2 moved = (a - p) * cell;
+	vec2 moved = (a - p) * cell / grow;
 	a.y -= 0.45 * noise(vec3(1.2 * a.x, 0.5 * a.y, 2.0 * slow) + key.zyx + 71.9); // strands side by side differ in speed
 
 	// Where there may be gas: less and less towards the sides and the end. It is asked for the place the gas comes from, and each side has lobes
 	// and bays of its own that move with the gas. The end reaches out in strands of different length
-	float place = angle / spread + moved.x, apart = abs(place) / cell, trail = a.y + 0.6 * apart; // the sides lag behind the middle
+	float place = angle / spread + moved.x, apart = abs(place) / cell * grow, trail = a.y + 0.6 * apart; // the sides lag behind the middle
+	// Every strand has a length of its own. Nothing shines beyond both its gas and its rays, so all the rest can be left out there
+	float tongue = smoothstep(0.2, 0.8, noise(vec3(mix(1.3, 2.2, wide) * place / cell, 1.7, 2.0 * slow) + key.zyx + 5.5));
+	float paces = min(0.85 + 0.4 * tongue + 0.7 * (rays - 0.45), LONGER);
+	if (v > max(0.905 + 0.75 * tongue - 0.22 * beside * beside, paces)) return vec2(0.0);
 	float other = place < 0.0 ? 31.0 : 0.0;
 	float lobe = 0.65 * noise(vec3(0.8 * apart + other, trail, slow) + key.xzy) + 0.35 * noise(vec3(1.9 * apart + other, 2.0 * trail, slow) + key.zxy);
 	lobe = mix(0.5, smoothstep(0.22, 0.78, lobe), smoothstep(0.0, 0.25, abs(place) / arc.z)); // no seam in the middle
@@ -135,8 +148,9 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float tip = noise(vec3(mix(2.0, 1.5, wide) * a.x, 0.5 * a.y, slow) + key.yxz + 7.7);
 	float ragged = 0.5 * moved.y + 0.40 * smoothstep(0.2, 0.8, tip) - 0.24, gone = v + ragged;
 
+	float away = 0.45 * old * old; // the thickest part of the cloud flies off, too
 	float front = 1.0 - 0.8 * smoothstep(mix(0.10, 0.35, wide), 1.2, abs(place) / width) - (0.7 - 0.6 * lobe) * (1.0 - 0.4 * v) * rim
-			- mix(0.45, 0.55, wide) * smoothstep(mix(0.45, 0.30, wide), 1.1, gone)
+			- mix(0.45, 0.55, wide) * smoothstep(mix(0.45, 0.30, wide) + away, 1.1 + 0.5 * away, gone)
 			+ mix(0.08, 0.20, wide) * supply + 0.35 * (quick - 0.5);
 	float side = abs(angle + 0.5 * moved.x) / arc.z;
 	float back = 1.0 - 0.6 * smoothstep(0.30, 1.1, side) - 0.45 * rim - 0.5 * smoothstep(0.30, 1.0, v);
@@ -148,10 +162,10 @@ vec2 flare(float angle, float h, float r, float rays) {
 	cloud = smoothstep(0.22, 0.78, cloud);
 
 	// Streams in front, and the fibres in them. They are slanted against each other, so they look twisted. Some places have many sharp ones,
-	// in others they melt into a soft sheet. Sheets fall apart into strands as they cool
+	// in others they melt into a soft sheet. Sheets fall apart into strands as they cool, and those get softer until they are gone
 	q = vec3(2.0 * a.x + 0.5 * a.y, a.y, slow) + key.yxz;
 	float gas = 0.78 * noise(q) + 0.47 * noise(vec3(2.0 * q.x + q.y, 2.0 * q.yz) + 5.1) - 0.125;
-	float sharp = max(smoothstep(0.25, 0.70, noise(vec3(1.5 * b.x, b.y, slow) + key.zxy + 3.3)), 0.8 * cooling);
+	float sharp = max(smoothstep(0.25, 0.70, noise(vec3(1.5 * b.x, b.y, slow) + key.zxy + 3.3)), 0.8 * cooling) * (1.0 - 0.25 * late);
 	float stretch = 0.5 * (curls.z + sqrt(curls.z * curls.z + 4.0));
 	// Where curls squeeze the fibres, they melt together, or there would be nested lines
 	float free = 1.0 - 0.75 * smoothstep(1.1, 2.0, stretch);
@@ -167,7 +181,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float flakes = 0.55 * grain(vec3(4.0 * q.x + (small ? 1.0 : 3.0) * q.y, (small ? 3.0 : 7.0) * q.y, 2.0 * q.z) + 63.8, 5.0 * pace)
 			+ 0.45 * grain(vec3(10.0 * f.x - (small ? 3.0 : 7.0) * f.y, (small ? 6.0 : 18.0) * f.y, 2.0 * q.z) + 87.5, 12.0 * pace);
 	float fine = mix(strands, flakes, 0.35 + (0.50 - 0.30 * early) * smoothstep(0.30, 0.65, bend.z + 0.35 * (v - 0.4)));
-	fine = mix(0.5, fine, free * (0.45 + 0.65 * sharp));
+	fine = mix(0.5, fine, free * (0.45 + 0.65 * sharp) * (1.0 - 0.3 * late * late));
 	float broad = 0.57 * noise(q) + 0.43 * grain(vec3(2.0 * q.x + q.y, 2.0 * q.yz) + 13.7, 2.0 * pace);
 	float fibres = 0.56 * mix(0.5, broad, free) + 0.44 * fine;
 	float bright = smoothstep(mix(0.15, 0.32, sharp), mix(0.90, 0.78, sharp), fibres);
@@ -184,25 +198,31 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float ahead = v + ragged * min(0.25 + climb, 1.0) - climb * (1.0 - 0.21 * smoothstep(0.0, 1.0, abs(place) / width))
 			+ (0.55 * (0.6 - billow) + mix(0.5, 0.25, wide) * (0.5 - fine)) * min(0.15 + climb, 1.0);
 	float crest = smoothstep(-0.50, -0.15, ahead) * (1.0 - smoothstep(-0.10, 0.25, ahead)) * early; // the gas right behind it
-	// Late, the gas tears off at the star, thin strands first
-	float torn_off = smoothstep(-0.10, 0.25, tail - gone - 0.35 * (gas - 0.5) - 0.6 * (fibres - 0.5));
-	front -= smoothstep(mix(-0.45, -0.25, wide), mix(0.45, 0.35, wide), ahead) + 0.8 * torn_off
+	// Late, the gas tears off at the star, thin strands first, and its end gets softer and softer. All of it gets thinner (0.30), so holes open in it
+	float torn_off = smoothstep(-0.10 - 0.10 * late, 0.25 + 0.25 * late, tail - gone - 0.35 * (gas - 0.5) - 0.6 * (fibres - 0.5));
+	// Every strand has a length of its own, those at the sides are shorter, and each gets thinner on its last third. If all of them filled the
+	// zone to its end, the flare would be cut off along a circle
+	float empty = 0.9 * max(torn_off, smoothstep(-0.2, 0.4, ahead)); // where no gas has come yet, or where it is gone
+	float ends = min(0.78 + 0.75 * tongue - 0.22 * beside * beside + 0.25 * (fibres - 0.5), LONGER);
+	float left = 1.0 - smoothstep(-0.6, 0.0, v - ends);
+	front -= smoothstep(mix(-0.45, -0.25, wide), mix(0.45, 0.35, wide), ahead) + 0.8 * torn_off + 0.30 * old * old + 0.4 * (1.0 - left)
 			+ 0.4 * (1.0 - free) * max(early, cooling); // or squeezed gas would be a smooth lump
+
+	// The rays fade all along their way, each at its own pace. With an end like that of the gas they look like torn flags
+	float faded = 1.0 - smoothstep(0.12, 1.0, v / paces);
+	left = mix(left, faded, empty);
 
 	// The haze
 	float light = 0.20 * exp(-3.5 * side * side) * (1.0 - smoothstep(0.1, 1.0, v)); // a glow around everything
 	light += 0.40 * smoothstep(0.0, 1.0, cloud + back - 0.8) * (0.2 + 0.8 * cloud) * (0.5 + 1.2 * bright);
 	// Torn wisps everywhere, also far out, where they get fainter and softer. Each lies in a haze of its own
-	float torn = mix(bright, 0.40, max(0.6 * v, torn_off));
+	float torn = mix(bright, 0.40, max(max(0.6 * v, 0.2 * late), torn_off));
 	light += (1.3 - 0.6 * v) * smoothstep(0.25, 0.95, cloud) * (0.1 + 0.9 * torn) * torn + 0.22 * smoothstep(0.15, 0.85, cloud);
-	// The outer corners would be dark for too long otherwise
-	light += mix(1.0, 2.8, wide) * v * v * v * beside * beside * smoothstep(0.15, 1.0, cloud) * (0.1 + 1.7 * bright);
-	// Where no gas has come yet, or where it has torn off, there is little more than the rays of the corona, only brighter. They fade towards the
-	// edges, or the zone would show
-	float empty = 0.9 * max(torn_off, smoothstep(-0.2, 0.4, ahead));
-	float inside = smoothstep(0.0, 0.6, min(1.0 - beside, 1.2 * (1.0 - v)) + 0.4 * (rays - 0.4));
-	light = mix(light, mix(0.5, 0.85, wide) * (0.08 + 0.12 * cloud + 0.40 * rays)
-			* mix(0.45, 1.0, inside) * (1.0 + 0.5 * smoothstep(0.1, 0.5, v)), empty);
+	// There (empty) is little more than the rays of the corona, only brighter. They fade towards the
+	// sides. Late they give way to a haze that drifts away with the cloud, or a bright brush would be left of the flare
+	float inside = smoothstep(0.0, 0.6, WIDER - beside + 0.4 * (rays - 0.4) * (1.0 - 0.7 * late));
+	light = mix(light, mix(0.5, 0.85, wide) * (0.08 + 0.12 * cloud + 0.40 * mix(rays, 0.10 + 0.80 * cloud, (0.75 + 0.15 * beside) * late))
+			* mix(0.45, 1.0, inside) * (1.0 + (0.5 - 0.5 * late) * smoothstep(0.1, 0.5, v)), empty);
 	// White gas that is too bright loses all its detail. So large white flares get more of their light from the haze, and less from the gas
 	float pale = smoothstep(0.5, 0.9, min(hot.r, min(hot.g, hot.b)));
 	light *= 1.0 + 0.90 * pale * wide * strength;
@@ -212,14 +232,13 @@ vec2 flare(float angle, float h, float r, float rays) {
 			+ smoothstep(0.08, 0.70, 0.6 * gas + 0.4 * fibres + front - 1.0) * (0.10 + 3.0 * bright * bright + 0.8 * thin);
 	// Knots overtake the rest
 	float knots = smoothstep(0.55, 0.90, noise(vec3(5.0 * a.x, 1.5 * a.y - flow, slow) + key.xzy + 41.0));
-	jet *= (0.88 + 0.8 * knots) * (1.0 + mix(0.2, 0.4, wide) * max(crest, 0.5 * supply))
+	jet *= (0.88 + 0.8 * knots * (1.0 - late)) * (1.0 + mix(0.2, 0.4, wide) * max(crest, 0.5 * supply))
 			* (1.0 - smoothstep(mix(-0.30, -0.05, wide), mix(0.50, 0.40, wide), ahead));
 	// It begins with a white-hot fire at the edge of the star
 	float flash = smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.12, 0.50, age)) * exp(-v / (0.02 + 0.10 * gas))
 			* (1.0 - smoothstep(0.25, 0.85, beside + 0.5 * (lobe - 0.5)));
 	jet += 5.0 * flash * (0.1 + 1.5 * bright * bright);
-	float old = max(age - 1.0, 0.0);
-	jet *= pow(1.0 - old * old, 3.0) * (1.0 - (0.40 + 0.25 * smoothstep(0.40, 0.75, v)) * pale * wide);
+	jet *= pow(1.0 - old * old, 2.5) * (1.0 - (0.40 + 0.25 * smoothstep(0.40, 0.75, v)) * pale * wide);
 	light += jet;
 
 	// The rays have no fibres and no lanes
@@ -232,29 +251,31 @@ vec2 flare(float angle, float h, float r, float rays) {
 	light *= mix(1.0, mix(1.95, 1.6, wide), smoothstep(0.05, 0.25, v)) * mix(1.0, mix(0.75, 0.65, wide), smoothstep(mix(0.6, 0.35, wide), 0.85, v))
 			* clamp(pow(850.0 / radius, 0.7), mix(0.9, 0.8, wide), 1.4);
 	light *= 1.0 - mix(0.55, mix(0.15, -0.12, wide), smoothstep(0.05, 0.25, v)) * pale;
-	// Nothing may shine outside the zone. This is ragged, too
+	light *= 1.0 + 0.3 * smoothstep(0.35, 0.85, v); // what is left out there makes up for the gaps
+	// The sides are ragged, too
 	float bay = smoothstep(0.30, 0.75, noise(vec3(4.0 * a.x - 0.5 * a.y, 1.5 * a.y, slow) + key.zyx + 11.9)) + 0.2 * (1.0 - cloud);
-	// The rays end at different distances, in a long, soft fade. Bites like those of the gas would look cut out of them
-	bay *= 1.0 - 0.85 * even;
-	float shorter = smoothstep(0.25, 0.8, 0.6 * noise(vec3(3.0 * angle / cell, 0.5 * p.y, slow) + key.zyx + 5.5) + 0.4 * (1.0 - min(rays, 1.0)));
-	light *= mix(1.0, mix(0.2, 1.0, smoothstep(0.0, 0.35, 1.0 - v - 0.26 * shorter) * smoothstep(0.0, 0.45, 1.0 - beside - 0.25 * shorter)), even * wide);
-	light *= smoothstep(0.0, 0.25, 1.0 - beside - 0.19 * bay * smoothstep(0.0, 0.3, v))
-			* smoothstep(0.0, mix(0.08, 0.12, wide), 1.0 - v - mix(0.03, 0.08, wide) * bay);
-
-	float heat = smoothstep(0.7, 5.0, light) * (0.6 + 0.8 * fine) + 0.4 * crest * share * fibres * fibres + flash;
+	bay *= 1.0 - 0.85 * even; // rays would look bitten off
+	// While the cloud grows it gets to the sides, and bright rays end there, too. So the sides are softer for as long as there is much light left
+	float mid = 4.0 * late * (1.0 - late);
+	light *= smoothstep(0.0, 0.25 + 0.10 * mid, WIDER - beside - (0.45 + 0.08 * mid) * bay * smoothstep(0.0, 0.3, v));
+	light *= 1.0 - smoothstep(0.45, 0.95, beside + 0.3 * (fibres - 0.5)) * smoothstep(0.15, 0.55, v); // or loose clumps float beside it
+	float heat = smoothstep(0.7, 5.0, light * left) * (0.6 + 0.8 * fine) + 0.4 * crest * share * fibres * fibres + flash;
 	// The brightest gas has fibres and lanes, too
 	light = (1.0 - exp(-light)) * (0.6 + 0.4 * lane) * (0.56 - 0.16 * pale + (0.34 + 0.05 * pale) * smoothstep(0.20, 0.80, fine)
 			+ (0.32 + 0.10 * pale) * smoothstep(0.20, 0.75, fibres));
 	// Soft sheets are so dense while they climb that they would be flat patches without strands in them
 	float relief = mix(1.0, smoothstep(0.38, 0.62, strands), early * share * (1.0 - 0.8 * sharp));
-	light = min(light, 1.0) * mix(0.75, 1.0, relief);
-	// The haze comes and goes slowly, the gas is bright as soon as it comes. It gets redder as it cools, thin gas first
-	float haze = 1.2 * strength / (strength + 0.2) * mix(0.6, 1.0, smoothstep(0.1, 0.8, age)) * (1.0 - 0.3 * late);
+	light = min(light, 1.0) * mix(0.75, 1.0, relief) * left;
+	// The haze comes slowly, the gas is bright as soon as it comes. It gets redder as it cools, thin gas first. From the moment the flare turns, the
+	// haze ebbs without a halt until the very end, first at the star, last at the corners, which are dark enough. It must not get darker than the
+	// game's flare, because the harm lasts as long
+	float ebb = 1.0 - pow(old, 1.75 + 1.5 * pale * (1.0 - smoothstep(0.05, 0.45, v)) + v * (1.0 + 1.3 * v * v + 4.0 * beside * beside));
+	float haze = age < 1.0 ? 1.2 * strength / (strength + 0.2) * mix(0.6, 1.0, smoothstep(0.1, 0.8, age)) : ebb * (1.0 - 0.4 * late);
 	heat = min(heat, 1.0) * mix(0.15, 1.0, relief) * (1.0 - 0.7 * late) - 1.2 * late * (1.0 - even) * (1.0 - bright);
 	// Its radiation is there long before the gas, so the rays in the whole zone light up at once, from the star outwards. Large flares do harm for up to
-	// 40 seconds before their gas has reached the end, and only this light shows where. Late it is weaker, or nobody would see the gas tear off
-	float lit = smoothstep(0.0, 1.0, mix(18.0, 60.0, wide) * age - v) * (1.0 - smoothstep(1.85, 2.0, age));
-	haze = mix(haze, max(haze, (1.35 - 0.35 * pale) * (1.0 - 0.5 * late)), lit * empty);
+	// 40 seconds before their gas has reached the end, and only this light shows where
+	float lit = smoothstep(0.0, 1.0, mix(18.0, 60.0, wide) * age - v);
+	haze = mix(haze, max(haze, (1.0 - 0.26 * pale) * ebb), lit * empty);
 	return vec2(light * mix(haze, smoothstep(0.0, 0.10, age), share), heat);
 }
 
@@ -268,7 +289,7 @@ void main() {
 
 	// No seam from the angle, that would be on the other side of the star
 	float angle = atan(arc.x * dir.y - arc.y * dir.x, dot(dir, arc.xy));
-	if (abs(angle) < arc.z && r < reach) {
+	if (abs(angle) < WIDER * arc.z && r < radius + LONGER * (reach - radius)) {
 		vec2 own = flare(angle, h, r, rays) * vec2(1.0 - light, 1.0);
 		light += own.x;
 		vec3 gas = mix(pow(hot, vec3(1.1 - 0.5 * min(own.y, 0.0))), pow(hot, vec3(0.45)), max(own.y, 0.0));

@@ -1970,7 +1970,8 @@ public class ShaderPreview {
 
     /**
      * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
-     *   hull = file name in data/hulls, for ships of mods with the folder in front ("Some Mod-1.0/some_hull"). They can't have ":" in it
+     *   hull = file name in data/hulls, for ships of mods with the folder in front ("Some Mod-1.0/some_hull"). They can't have ":" in it.
+     *          "whole/" and a name from tools/assemble_ships.py (run that first) for a ship with all its sections
      *                                       look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
      *                                       break (its wreck breaks in two)
      *   options = bright (in front of a nebula), white (the game's white screen flash), module (as one that goes up together
@@ -2018,16 +2019,16 @@ public class ShaderPreview {
         }
 
         /** Time per frame while some ships of this kind go up at the same moment, spread over the view. */
-        static void measure(Hull hull, float zoom, int times) throws Exception {
-            for (int count : new int[]{1, 5, 10}) {
-                double[] moved = new double[150], drawn = new double[150];
+        static void measure(List<Part> parts, float zoom, int times) throws Exception {
+            for (int count : parts.size() > 1 ? new int[]{1, 2} : new int[]{1, 5, 10}) {
+                double[] moved = new double[parts.size() > 1 ? 300 : 150], drawn = new double[moved.length];
                 var out = System.out;
                 String used = "";
                 for (int n = -3; n < times; n++) {
                     var fx = stellarvisuals.ExplosionFx.forShips(new Random(n), STRENGTH);
                     for (int i = 0; i < count; i++) {
                         float x = ((i % 5 + 0.5f) / 5 - 0.5f) * TILE / zoom, y = ((i / 5 + 0.5f) / 2 - 0.5f) * TILE / zoom;
-                        fx.ship(x, y, 0, 0, 0, hull.height() / 2, hull.width() / 2, hull.ours(), true, true);
+                        explode(fx, parts, parts.size() > 1 ? 0f : x, parts.size() > 1 ? 0f : y, false);
                     }
                     for (int frame = 0; frame < moved.length; frame++) {
                         long start = System.nanoTime();
@@ -2053,8 +2054,59 @@ public class ShaderPreview {
             }
         }
 
+        /** A section of a ship. All places are in pixels from the middle of the main section, with the bow up. */
+        record Part(Hull hull, float x, float y, float pictureX, float pictureY, float turn) {
+        }
+
+        /** The main section comes first. */
+        static List<Part> parts(String name) throws Exception {
+            if (!name.startsWith("whole/")) {
+                return List.of(new Part(hull(name), 0f, 0f, 0f, 0f, 0f));
+            }
+            List<Part> parts = new ArrayList<>();
+            for (String line : Files.readAllLines(mod.resolve("build/ships.tsv"))) {
+                String[] t = line.split("\t");
+                if (t[0].equals(name.substring(6))) {
+                    float[] n = new float[8];
+                    for (int i = 0; i < n.length; i++) n[i] = Float.parseFloat(t[i + 3]);
+                    parts.add(new Part(new Hull(Path.of(t[1]), n[0], n[1], n[2], t[2], new Color(255, 165, 90), new Color(255, 125, 50)),
+                            n[3], n[4], n[5], n[6], n[7]));
+                }
+            }
+            return parts;
+        }
+
+        /** The same as DeathWatch does. Ships with several sections and those larger than the game's are one event. */
+        static void explode(stellarvisuals.ExplosionFx fx, List<Part> parts, float x, float y, boolean module) {
+            Hull hull = parts.get(0).hull();
+            float left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
+            List<stellarvisuals.GiantFx.Section> sections = new ArrayList<>();
+            for (Part part : parts) {
+                double turn = Math.toRadians(part.turn());
+                float w = part.hull().width() / 2, h = part.hull().height() / 2;
+                float reachX = (float) (Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn)));
+                float reachY = (float) (Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn)));
+                left = Math.min(left, part.pictureX() - reachX);
+                right = Math.max(right, part.pictureX() + reachX);
+                bottom = Math.min(bottom, part.pictureY() - reachY);
+                top = Math.max(top, part.pictureY() + reachY);
+                sections.add(new stellarvisuals.GiantFx.Section(x + part.x(), y + part.y(), (float) (Math.PI / 2 + turn), h, w, part.hull().ours()));
+            }
+            float grandeur = stellarvisuals.GiantFx.grandeur(top - bottom, right - left);
+            if (grandeur > 0f && !module) {
+                fx.giant(x + (left + right) / 2, y + (bottom + top) / 2, 0, 0, (float) Math.PI / 2, top - bottom, right - left, grandeur, sections);
+                return;
+            }
+            for (int i = sections.size() - 1; i >= 0; i--) { // the game destroys the main section last
+                var s = sections.get(i);
+                boolean light = i == 0 && !module;
+                fx.ship(s.x(), s.y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light, light && hull.scale() > 1f);
+            }
+        }
+
         static void draw(String name, float time, String look, List<String> options) throws Exception {
-            Hull hull = hull(name);
+            List<Part> parts = parts(name);
+            Hull hull = parts.get(0).hull();
             float zoom = TILE / (1.25f * hull.boom());
             boolean bright = false, white = false, module = false;
             int seed = name.hashCode();
@@ -2071,30 +2123,35 @@ public class ShaderPreview {
             }
             if (Integer.getInteger("measure", 0) > 0) {
                 Rocks.view(zoom);
-                measure(hull, zoom, Integer.getInteger("measure"));
+                measure(parts, zoom, Integer.getInteger("measure"));
             }
             backdrop(zoom, bright);
             float grey = 1f - Math.min(1f, Math.max(0f, time) / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
-            Rocks.picture(hull.sprite(), 0, 0, hull.width(), hull.height(), 0, new Color(grey, grey, grey), 1f, false);
-
+            for (Part part : parts) {
+                Rocks.picture(part.hull().sprite(), part.pictureX(), part.pictureY(), part.hull().width(), part.hull().height(), part.turn(),
+                        new Color(grey, grey, grey), 1f, false);
+            }
             if (time < 0f) {
                 return; // still alive
             }
             Random random = new Random(seed);
             switch (look) {
-                case "vanilla" -> vanilla(hull, time, random);
-                case "today" -> {
-                    vanilla(hull, time, random);
-                    float r = (hull.width() + hull.height()) / 4f * 1.5f;
-                    glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
+                case "vanilla", "today" -> {
+                    for (Part part : parts) {
+                        GL11.glPushMatrix();
+                        GL11.glTranslatef(part.x(), part.y(), 0f);
+                        vanilla(part.hull(), time, random);
+                        float r = (part.hull().width() + part.hull().height()) / 4f * 1.5f;
+                        if (look.equals("today")) glow(10f * r, 0.75f * (1f - time / (r / 50f)), Color.WHITE);
+                        GL11.glPopMatrix();
+                    }
                 }
                 case "ours", "plain" -> {
                     var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
                     if (hull.fighter()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
-                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.ours(), !module,
-                                !module && hull.scale() > 1f);
+                        explode(fx, parts, 0f, 0f, module);
                     }
                     smoke(fx, time);
                     fire(fx, true, look.equals("plain"));

@@ -1,5 +1,6 @@
 package stellarvisuals;
 
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -180,6 +181,12 @@ public final class ExplosionFx {
         }
     }
 
+    /** A ship larger than those of the game goes up, with all of its sections. See GiantFx for the parameters. */
+    public void giant(float x, float y, float driftX, float driftY, float facing, float length, float width, float grandeur,
+                      List<GiantFx.Section> sections) {
+        GiantFx.explode(this, random, x, y, driftX, driftY, facing, length, width, grandeur, sections);
+    }
+
     /**
      * The fire and smoke of a ship. All about its shape is left to chance, so no two ships go up alike: in how many parts, where
      * and when each of them goes up, how it is drawn out, how fine its fire is, and how many tongues shoot out. That is only
@@ -279,12 +286,12 @@ public final class ExplosionFx {
     }
 
     /** Even in the largest battle something of each explosion has to be seen. */
-    private float room() {
+    float room() {
         return Math.min(smoke.room(0.33f), fire.room(0.33f));
     }
 
     /** Puffs of fire that are thrown outward and pile up around the centre. */
-    private void ball(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
+    void ball(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
                       int puffs, float heat, float alpha, float red, float green, float blue, Shape shape) {
         for (int i = 0; i < puffs; i++) {
             float direction = TURN * (i + random.nextFloat()) / puffs;
@@ -297,7 +304,7 @@ public final class ExplosionFx {
     /**
      * @param reach how far it flies in this direction, besides what all of its shape does
      */
-    private void puff(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
+    void puff(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
                       float heat, float alpha, float red, float green, float blue, float direction, float reach,
                       Shape shape) {
         int p = fire.add(FxTiles.fire(random.nextInt(FxTiles.FIRE_PUFFS)), x, y, driftX, driftY,
@@ -348,7 +355,7 @@ public final class ExplosionFx {
         return fire.size[p] + fire.growth[p] / fire.drag[p];
     }
 
-    private void smoke(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float alpha,
+    void smoke(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float alpha,
                        Tint tint, Shape shape) {
         for (int i = 0; i < puffs; i++) {
             float direction = TURN * (i + random.nextFloat()) / puffs;
@@ -368,7 +375,7 @@ public final class ExplosionFx {
         }
     }
 
-    private void embers(float x, float y, float driftX, float driftY, float delay, float size, float pace, int handfuls, int streaks) {
+    void embers(float x, float y, float driftX, float driftY, float delay, float size, float pace, int handfuls, int streaks) {
         for (int i = 0; i < handfuls + streaks; i++) {
             boolean streak = i >= handfuls;
             float direction = between(0f, TURN);
@@ -396,7 +403,7 @@ public final class ExplosionFx {
         }
     }
 
-    private static void paint(FxPool pool, int p, Tint tint) {
+    static void paint(FxPool pool, int p, Tint tint) {
         pool.colour(p, tint.red, tint.green, tint.blue);
         pool.colourAtEnd(p, tint.endRed, tint.endGreen, tint.endBlue);
     }
@@ -407,7 +414,7 @@ public final class ExplosionFx {
      * @param rise in seconds
      * @param hold share of its life that it stays at full strength
      */
-    private int pulse(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float rise,
+    int pulse(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float rise,
                        float life, float hold, Tint tint) {
         float seconds = life * (0.7f + 0.3f * strength);
         int p = light(tile, x, y, driftX, driftY, delay, size, alpha, seconds, tint.red, tint.green, tint.blue);
@@ -418,7 +425,7 @@ public final class ExplosionFx {
     }
 
     /** One picture that only fades. */
-    private int light(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float life,
+    int light(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float life,
                       float red, float green, float blue) {
         int p = light.add(tile, x, y, driftX, driftY, delay, life);
         light.size[p] = size;
@@ -428,7 +435,7 @@ public final class ExplosionFx {
         return p;
     }
 
-    private void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life,
+    void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life,
                       float red, float green, float blue) {
         int p = light(FxTiles.RING, x, y, driftX, driftY, 0f, from, alpha, life, red, green, blue);
         light.drag[p] = 2.2f / life;
@@ -443,11 +450,11 @@ public final class ExplosionFx {
     }
 
     /** At least one. */
-    private static int count(float full, float room) {
+    static int count(float full, float room) {
         return Math.max(1, Math.round(full * room));
     }
 
-    private float between(float low, float high) {
+    float between(float low, float high) {
         return low + (high - low) * random.nextFloat();
     }
 }

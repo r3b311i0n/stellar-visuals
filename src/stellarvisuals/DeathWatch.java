@@ -17,6 +17,7 @@ import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.listeners.ApplyDamageResultAPI;
 import com.fs.starfarer.api.combat.listeners.DamageListener;
 import com.fs.starfarer.api.combat.listeners.HullDamageAboutToBeTakenListener;
+import com.fs.starfarer.api.graphics.SpriteAPI;
 import org.apache.log4j.Logger;
 import org.dark.graphics.plugins.ShipDestructionEffects;
 import org.lwjgl.util.vector.Vector2f;
@@ -48,6 +49,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     private final ExplosionFx fx;
     /** Ships in the middle of a deadly hit. More than one, because the modules of a ship die within the hit that kills it. */
     private final Map<ShipAPI, Death> pending = new IdentityHashMap<>();
+    /** Ships of which a section has gone up with all of its light in this frame. */
+    private final Set<ShipAPI> flashed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<ShipAPI> pieces = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Those that appeared in the last frame. */
     private final List<ShipAPI> newPieces = new ArrayList<>();
@@ -64,10 +67,12 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final boolean wreck;
         /** Already destroyed. The game removes such ships only when all hits of a frame are done, so more can follow. */
         final boolean gone;
-        /** With all of its light. A wreck has little left to burn, and modules that die with their ship would add up to white. */
-        final boolean bright;
-        /** With the line across. The game has it for the same ships. */
-        final boolean flare;
+        /** If it is a section of a larger ship. */
+        final ShipAPI parent;
+        /** Not null if the ship with all of its sections is larger than the game's own ships. */
+        final Giant giant;
+        /** With all of its light. A wreck has little left to burn, and sections that go up together would add up to white. */
+        boolean bright;
         final ShipAPI.HullSize hullSize;
         final float scale;
         final Vector2f location, velocity;
@@ -75,13 +80,11 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         /** Width of the fireball, as the game would draw it. Smaller for wrecks, and if the ship's radius is far too large. */
         final float size;
 
-        /** @param withShip it is a module, and its ship dies at the same moment */
-        Death(ShipAPI ship, boolean gone, boolean withShip) {
+        Death(ShipAPI ship, boolean gone) {
             this.gone = gone;
             wreck = ship.isHulk();
-            bright = !wreck && !withShip;
+            parent = ship.getParentStation();
             hullSize = ship.getHullSize();
-            flare = bright && !ship.isStationModule() && hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal();
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
             location = new Vector2f(wreck || ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
@@ -91,7 +94,66 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             // They also keep the picture of the whole ship
             halfLength = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getHeight() / 2f;
             halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getWidth() / 2f;
-            size = wreck ? 0.7f * fireball(ship) : ExplosionFx.limited(fireball(ship), length(ship));
+            size = wreck ? 0.7f * fireball(ship) : ExplosionFx.limited(fireball(ship), visibleLength(ship));
+            giant = wreck || parent != null || ship.isFighter() ? null : Giant.of(ship);
+        }
+
+        /** The game has the line across for the same ships. */
+        boolean flare() {
+            return bright && parent == null && hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal();
+        }
+    }
+
+    /**
+     * A ship that is larger than those of the game, together with the sections it still has. The game destroys them all within
+     * the same hit, and they are part of one explosion.
+     *
+     * @param middle of the whole ship
+     */
+    record Giant(Vector2f middle, float length, float width, float grandeur, List<GiantFx.Section> sections) {
+
+        /** @return null if it isn't that large */
+        static Giant of(ShipAPI ship) {
+            List<GiantFx.Section> sections = new ArrayList<>();
+            float[] box = {Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE};
+            add(ship, ship, box, sections);
+            if (ship.getChildModulesCopy() != null) {
+                for (ShipAPI module : ship.getChildModulesCopy()) {
+                    if (module.isAlive() && module.getStationSlot() != null && !hasOwnExplosion(module)) {
+                        add(module, ship, box, sections);
+                    }
+                }
+            }
+            float length = box[1] - box[0], width = box[3] - box[2], grandeur = GiantFx.grandeur(length, width);
+            if (grandeur <= 0f) {
+                return null;
+            }
+            float facing = (float) Math.toRadians(ship.getFacing()), cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
+            float ahead = 0.5f * (box[0] + box[1]), aside = 0.5f * (box[2] + box[3]);
+            Vector2f middle = new Vector2f(ship.getLocation().x + ahead * cos - aside * sin, ship.getLocation().y + ahead * sin + aside * cos);
+            return new Giant(middle, length, width, grandeur, sections);
+        }
+
+        /** @param box how far the ship reaches back, ahead, to the right and to the left */
+        private static void add(ShipAPI part, ShipAPI ship, float[] box, List<GiantFx.Section> sections) {
+            SpriteAPI picture = part.getSpriteAPI();
+            float halfLength = 0.5f * picture.getHeight(), halfWidth = 0.5f * picture.getWidth();
+            Vector2f at = part.getLocation();
+            sections.add(new GiantFx.Section(at.x, at.y, (float) Math.toRadians(part.getFacing()), halfLength, halfWidth,
+                    ExplosionFx.limited(fireball(part), visibleLength(part))));
+
+            float facing = (float) Math.toRadians(ship.getFacing()), cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
+            float turn = (float) Math.toRadians(part.getFacing()) - facing, turnCos = (float) Math.cos(turn), turnSin = (float) Math.sin(turn);
+            float dx = at.x - ship.getLocation().x, dy = at.y - ship.getLocation().y;
+            // The middle of the picture is rarely the middle of the ship
+            float along = halfLength - picture.getCenterY(), across = picture.getCenterX() - halfWidth;
+            float ahead = dx * cos + dy * sin + along * turnCos - across * turnSin, aside = dy * cos - dx * sin + along * turnSin + across * turnCos;
+            float reachAhead = Math.abs(halfLength * turnCos) + Math.abs(halfWidth * turnSin);
+            float reachAside = Math.abs(halfLength * turnSin) + Math.abs(halfWidth * turnCos);
+            box[0] = Math.min(box[0], ahead - reachAhead);
+            box[1] = Math.max(box[1], ahead + reachAhead);
+            box[2] = Math.min(box[2], aside - reachAside);
+            box[3] = Math.max(box[3], aside + reachAside);
         }
     }
 
@@ -113,7 +175,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     }
 
     /** Of what can be seen of it. The outline is too short for mechs, whose limbs are weapons, and some pictures are empty. */
-    private static float length(ShipAPI ship) {
+    private static float visibleLength(ShipAPI ship) {
         float left = 0f, right = 0f, bottom = 0f, top = 0f;
         if (ship.getExactBounds() != null) {
             for (BoundsAPI.SegmentAPI side : ship.getExactBounds().getOrigSegments()) {
@@ -126,18 +188,30 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         return Math.max(Math.max(right - left, top - bottom), Math.max(ship.getSpriteAPI().getWidth(), ship.getSpriteAPI().getHeight()));
     }
 
-    /** The game destroys the modules of a ship while it is dealing with the hit that kills the ship itself. */
-    private boolean diesWithShip(ShipAPI ship) {
-        ShipAPI parent = ship.getParentStation();
-        // Ships with an explosion of their own are never pending
-        return parent != null && (pending.containsKey(parent) || parent.isHulk() || parent.getHitpoints() <= 0f);
+    /**
+     * The game destroys all sections of a ship within the hit that kills the ship. A section that breaks off also takes the armour
+     * plates in front of it along. Of those that go up together only one may have all of its light.
+     */
+    private boolean isBright(Death death) {
+        if (death.wreck || death.parent == null) {
+            return !death.wreck;
+        }
+        if (death.parent.isHulk()) {
+            return false;
+        }
+        for (Death other : pending.values()) {
+            if (other.parent == death.parent) {
+                return false; // that one pulls this one with it, and explodes last
+            }
+        }
+        return flashed.add(death.parent);
     }
 
     @Override
     public boolean notifyAboutToTakeHullDamage(Object param, ShipAPI ship, Vector2f point, float damageAmount) {
         if (!broken && canBeDeadly(ship, damageAmount) && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
             try {
-                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship), diesWithShip(ship)));
+                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship)));
                 ship.setExplosionScale(HIDDEN);
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
@@ -192,24 +266,36 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     }
 
     private void explode(ShipAPI ship, Death death) {
+        Death whole = death.parent == null ? null : pending.get(death.parent);
+        if (whole != null && whole.giant != null) {
+            return; // part of that explosion
+        }
+        death.bright = isBright(death);
         if (!ship.isFighter()) {
             Shockwave.add(death, fx.strength()); // reaches much further than the fire
         }
-        if (!engine.getViewport().isNearViewport(death.location, death.size * 1.2f)) {
+        Vector2f at = death.location, drift = death.velocity;
+        Giant giant = death.giant;
+        if (giant != null) {
+            // Also outside the view. It lasts so long that the view can get there
+            fx.giant(giant.middle.x, giant.middle.y, drift.x, drift.y, death.facing, giant.length, giant.width, giant.grandeur, giant.sections);
+            return;
+        }
+        if (!engine.getViewport().isNearViewport(at, death.size * 1.2f)) {
             return; // even the edge of the light is outside
         }
-        Vector2f at = death.location, drift = death.velocity;
         if (ship.isFighter()) {
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
             fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.size, death.bright, death.flare);
+                    death.size, death.bright, death.flare());
         }
     }
 
     /** Has to run before GraphicsLib's part of the frame, so call it from a layered plugin. */
     void advance(float amount) {
         time += amount;
+        flashed.clear();
         if (!pending.isEmpty()) {
             late += pending.size(); // should never happen
             restoreAll();

@@ -18,8 +18,10 @@ public final class ExplosionFx {
      * @param axis     direction in which it reaches furthest, in radians
      * @param squeeze  width divided by length
      * @param lopsided how much further it reaches forward than backward, from 0 to 1
+     * @param grain    1 for puffs of the usual size, less for finer fire
+     * @param awayX    how far all of it flies from the place where it went up
      */
-    private record Shape(float axis, float squeeze, float lopsided) {
+    private record Shape(float axis, float squeeze, float lopsided, float grain, float awayX, float awayY) {
 
         float reach(float direction) {
             if (this == ROUND) {
@@ -30,7 +32,7 @@ public final class ExplosionFx {
         }
     }
 
-    private static final Shape ROUND = new Shape(0f, 1f, 0f);
+    private static final Shape ROUND = new Shape(0f, 1f, 0f, 1f, 0f, 0f);
 
     /** Fire of ships at medium heat. Hotter fire is paler, colder fire darker and more red. */
     private static final float SHIP_HEAT = 1.33f, SHIP_GREEN = 0.64f, SHIP_BLUE = 0.20f;
@@ -53,6 +55,21 @@ public final class ExplosionFx {
     /** Of blasts. They burn in front of the game's own white flash, so only colour makes them visible. */
     private static final float BLAST_HEAT = 0.56f;
 
+    /** How much of a puff is thick enough to be seen as fire, from its middle, counted in its width. */
+    private static final float DENSE = 0.35f;
+
+    /**
+     * The white light of larger explosions than this grows more slowly than their fire, or the capital ships of some mods would
+     * turn the whole screen white. The game's own capital ships are smaller.
+     */
+    private static final float LARGE = 1800f;
+
+    /** The widest fireball, counted in lengths of the ship. In the game itself it is at most 13, with the mechs of some mods 16. */
+    private static final float WIDEST = 16f;
+
+    /** The line across may not last longer than this, in seconds. */
+    private static final float LONGEST_FLARE = 0.6f;
+
     /** Width of the picture of a ring with radius 1, see make_effects.py. */
     private static final float RING_WIDTH = 2.39f;
 
@@ -64,6 +81,9 @@ public final class ExplosionFx {
     private static final float PALE = 0.04f;
 
     private final Random random;
+    /** The puffs of the ship that is just blowing up. */
+    private final int[] body = new int[64];
+    private int bodySize = 0;
     /** How hot fire is, and how bright or thick everything else. 1 is the intended look. */
     private final float strength;
 
@@ -84,6 +104,21 @@ public final class ExplosionFx {
         return new ExplosionFx(random, strength, 48, 160, 32);
     }
 
+    /**
+     * The game takes the width of a fireball from the radius for collisions. That fits nearly every ship, but some modules of
+     * mods that carry a shield are 50 pixels long and have a radius of 1500.
+     *
+     * @param size   as the game has it
+     * @param length of the ship
+     */
+    public static float limited(float size, float length) {
+        return Math.min(size, WIDEST * Math.max(20f, length));
+    }
+
+    public float strength() {
+        return strength;
+    }
+
     public void advance(float amount) {
         smoke.advance(amount);
         fire.advance(amount);
@@ -96,20 +131,21 @@ public final class ExplosionFx {
      * @param facing     direction of the bow in radians
      * @param halfLength of the hull, along that direction
      * @param size       width of the fireball the game would draw
-     * @param bright     with the white core and the wide light. Not for wrecks, and not for the modules of a station: they go
-     *                   up together, and their light would add up to a white screen
+     * @param bright     with the white core and the wide light. Not for wrecks, and not for modules that go up together with
+     *                   their ship: their light would add up to a white screen
      * @param flare      with a thin line across, as the game has it for destroyers and larger
      */
     public void ship(float x, float y, float driftX, float driftY, float facing, float halfLength, float halfWidth, float size,
                      boolean bright, boolean flare) {
         float pace = 0.28f + 0.023f * (float) Math.sqrt(size); // large explosions take longer
         float room = room();
+        float glare = Math.min(size, LARGE + 0.4f * (size - LARGE));
 
         if (bright) {
             // One quick rise and one long fall, so that it doesn't flicker
-            pulse(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.6f, 1f, 0.04f, 0.42f * pace, 0.15f, CORE);
-            pulse(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 1.4f, 0.80f, 0.04f, 0.75f * pace, 0.15f, CORE);
-            pulse(FxTiles.HALO, x, y, driftX, driftY, 0f, size * 3.4f, 0.80f, 0.04f, 1.8f * pace, 0.1f, WIDE);
+            pulse(FxTiles.FLASH, x, y, driftX, driftY, 0f, glare * 1.6f, 1f, 0.04f, 0.42f * pace, 0.15f, CORE);
+            pulse(FxTiles.GLOW, x, y, driftX, driftY, 0f, glare * 1.4f, 0.80f, 0.04f, 0.75f * pace, 0.15f, CORE);
+            pulse(FxTiles.HALO, x, y, driftX, driftY, 0f, glare * 3.4f, 0.80f, 0.04f, 1.8f * pace, 0.1f, WIDE);
             // As long as the fire burns, or its edge would look cut out
             pulse(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 1.9f, 0.55f, 0.1f, 2f * pace, 0.3f, GLOW);
         } else {
@@ -131,15 +167,16 @@ public final class ExplosionFx {
             // They swell instead of flashing: several flashes within a second would be hard on the eyes
             pulse(FxTiles.GLOW, atX, atY, driftX, driftY, delay, part * 1.3f, 0.7f, 0.08f, 0.8f * pace, 0.1f, EMBERS);
             ball(atX, atY, driftX, driftY, delay, part, pace * 0.85f, LASTING, count(4, room), 0.95f * SHIP_HEAT,
-                    1f, 1f, SHIP_GREEN, SHIP_BLUE, 1f, ROUND);
+                    1f, 1f, SHIP_GREEN, SHIP_BLUE, ROUND);
             smoke(atX, atY, driftX, driftY, delay + 0.49f * pace, part * 1.2f, pace * 0.9f, 1, 1f, SHIP_SMOKE, ROUND);
             embers(atX, atY, driftX, driftY, delay, part * 1.3f, pace * 0.9f, 1, 0);
         }
         if (flare) {
             // Belongs to the white flash and goes with it. Over the fire alone it looks out of place
-            int p = pulse(FxTiles.FLARE, x, y, driftX, driftY, 0f, size * 3.2f, 0.9f, 0.04f, 0.5f * pace, 0.1f, CORE);
+            int p = pulse(FxTiles.FLARE, x, y, driftX, driftY, 0f, glare * 3.2f, 0.9f, 0.04f, 0.5f * pace, 0.1f, CORE);
             light.angle[p] = 0f; // always level, like a line in a camera
             light.stretch[p] = 0.22f;
+            light.life[p] = Math.min(light.life[p], LONGEST_FLARE);
         }
     }
 
@@ -149,41 +186,51 @@ public final class ExplosionFx {
      * decided once, and the number of puffs stays about the same, so it costs nothing.
      */
     private void body(float x, float y, float driftX, float driftY, float size, float pace, float room) {
+        bodySize = 0;
         float luck = random.nextFloat();
         int parts = luck < 0.45f ? 1 : luck < 0.85f ? 2 : 3;
-        float[] share = new float[parts], atX = new float[parts], atY = new float[parts];
+        float[] share = new float[parts], delay = new float[parts], width = new float[parts];
         float sum = 0f;
         for (int i = 0; i < parts; i++) {
-            sum += share[i] = between(0.4f, 1f);
+            sum += share[i] = i == 0 ? 1f : between(0.4f, 1f); // the first is the largest, and stays on the ship
         }
-        float axis = between(0f, TURN), apart = between(0.14f, 0.32f) * size, grain = between(0.75f, 1.3f);
+        Shape[] shape = new Shape[parts];
+        float axis = between(0f, TURN), grain = between(0.75f, 1.3f);
         for (int i = 0; i < parts; i++) {
             share[i] /= sum;
-            float direction = axis + TURN * (i + between(-0.15f, 0.15f)) / parts;
-            atX[i] = x + (1f - share[i]) * apart * (float) Math.cos(direction); // the largest stays closest to the ship
-            atY[i] = y + (1f - share[i]) * apart * (float) Math.sin(direction);
-            float delay = i == 0 ? 0f : between(0f, 0.22f), width = size * (float) Math.sqrt(share[i]);
+            width[i] = size * (float) Math.sqrt(share[i]);
+            // The others start on the ship too, and fly off. Fire that appears beside a small ship looks odd
+            delay[i] = i == 0 ? 0f : between(0f, 0.22f);
+            float direction = axis + TURN * (i + between(-0.15f, 0.15f)) / parts, away = i == 0 ? 0f : between(0.16f, 0.34f) * size;
             float squeeze = between(0.45f, 1f);
-            Shape shape = new Shape(between(0f, TURN), squeeze, between(0f, 0.4f) * squeeze); // both at once would tear puffs off
-            ball(atX[i], atY[i], driftX, driftY, delay, width, pace, LASTING, count(14f * share[i] / grain, room), SHIP_HEAT,
-                    1f, 1f, SHIP_GREEN, SHIP_BLUE, grain, shape);
-            smoke(atX[i], atY[i], driftX, driftY, delay + 0.42f * pace, width, pace, count(9f * share[i], room), 1f, SHIP_SMOKE, shape);
+            shape[i] = new Shape(between(0f, TURN), squeeze, between(0f, 0.4f) * squeeze, grain,
+                    away * (float) Math.cos(direction), away * (float) Math.sin(direction));
+            ball(x, y, driftX, driftY, delay[i], width[i], pace, LASTING, count(Math.max(4f, 14f * share[i] / grain), room), SHIP_HEAT,
+                    1f, 1f, SHIP_GREEN, SHIP_BLUE, shape[i]);
+            smoke(x + shape[i].awayX, y + shape[i].awayY, driftX, driftY, delay[i] + 0.42f * pace, width[i], pace,
+                    count(9f * share[i], room), 1f, SHIP_SMOKE, shape[i]);
         }
         float direction = between(0f, TURN);
         for (int i = (int) (5f * random.nextFloat() * random.nextFloat()); i > 0; i--) { // up to four, but often none
             int from = random.nextInt(parts);
-            tongue(atX[from], atY[from], driftX, driftY, size * between(0.75f, 1.05f), pace, direction, between(0.6f, 1.25f),
-                    count(2f + random.nextInt(3), room));
+            tongue(x, y, driftX, driftY, delay[from], size * between(0.75f, 1.05f), 0.28f * width[from], pace, direction,
+                    between(0.6f, 1.25f), count(2f + random.nextInt(3), room), shape[from]);
             direction += between(0.6f, 2.6f); // never evenly spread, or it looks like a star
         }
     }
 
-    /** Shoots out of the ball and gets thinner towards its end. */
-    private void tongue(float x, float y, float driftX, float driftY, float size, float pace, float direction, float length, int puffs) {
+    /**
+     * Shoots out of a ball of fire and gets much thinner towards its end. A long one with a thick end looks like a column.
+     *
+     * @param start how far from the middle of that ball it begins
+     * @param shape of that ball
+     */
+    private void tongue(float x, float y, float driftX, float driftY, float delay, float size, float start, float pace,
+                        float direction, float length, int puffs, Shape shape) {
         float bend = between(-0.2f, 0.2f);
         for (int i = 0; i < puffs; i++) {
-            puff(x, y, driftX, driftY, 0f, size * (0.88f - 0.14f * i), pace, LASTING, SHIP_HEAT, 1f, 1f, SHIP_GREEN, SHIP_BLUE, 1f,
-                    direction + bend * i, (0.24f + 0.08f * i) * length * size);
+            puff(x, y, driftX, driftY, delay, size * (0.80f - 0.19f * i), pace, LASTING, SHIP_HEAT, 1f, 1f, SHIP_GREEN, SHIP_BLUE,
+                    direction + bend * i, start + 0.07f * i * length * size, shape);
         }
     }
 
@@ -192,7 +239,7 @@ public final class ExplosionFx {
         float pace = 0.5f;
         light(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.6f, 1f, 0.16f, 1f, 0.93f, 0.80f);
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.2f, 0.5f, 0.7f, 1f, 0.62f, 0.32f);
-        ball(x, y, driftX, driftY, 0f, size * 1.65f, pace, 1f, 3, FIGHTER_HEAT, 1f, 1f, FIGHTER_GREEN, FIGHTER_BLUE, 1f, ROUND);
+        ball(x, y, driftX, driftY, 0f, size * 1.65f, pace, 1f, 3, FIGHTER_HEAT, 1f, 1f, FIGHTER_GREEN, FIGHTER_BLUE, ROUND);
         smoke(x, y, driftX, driftY, 0.15f, size, pace, 1, 1f, SHIP_SMOKE, ROUND);
         embers(x, y, driftX, driftY, 0f, size * 1.4f, pace, 1, 1);
     }
@@ -225,7 +272,7 @@ public final class ExplosionFx {
                 life * 0.6f, (1f + red) / 2f, (1f + green) / 2f, (1f + blue) / 2f);
         int puffs = Math.min(12, 3 + Math.round(radius / 20f));
         ball(x, y, 0f, 0f, 0f, radius * 2.3f, life * 0.75f, 1f, count(rapid ? puffs / 3 : puffs, room), BLAST_HEAT, brightness,
-                Math.max(PALE, red), Math.max(PALE, green), Math.max(PALE, blue), 1f, ROUND);
+                Math.max(PALE, red), Math.max(PALE, green), Math.max(PALE, blue), ROUND);
         if (!rapid) {
             smoke(x, y, 0f, 0f, 0.2f, radius * 1.6f, 0.8f * life, count(puffs / 4, room), brightness, BLAST_SMOKE, ROUND);
         }
@@ -238,28 +285,29 @@ public final class ExplosionFx {
 
     /** Puffs of fire that are thrown outward and pile up around the centre. */
     private void ball(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
-                      int puffs, float heat, float alpha, float red, float green, float blue, float grain,
-                      Shape shape) {
+                      int puffs, float heat, float alpha, float red, float green, float blue, Shape shape) {
         for (int i = 0; i < puffs; i++) {
             float direction = TURN * (i + random.nextFloat()) / puffs;
             float reach = i < 2 ? 0.04f * size : between(0.12f, 0.27f) * Math.min(1f, puffs / 6f) * size;
-            puff(x, y, driftX, driftY, delay, size, pace, lasting, heat, alpha, red, green, blue, grain, direction,
-                    reach * shape.reach(direction));
+            puff(x, y, driftX, driftY, delay, size, pace, lasting, heat, alpha, red, green, blue, direction,
+                    reach * shape.reach(direction), shape);
         }
     }
 
     /**
-     * @param grain 1 for the usual size, less for finer fire
-     * @param reach how far it flies
+     * @param reach how far it flies in this direction, besides what all of its shape does
      */
     private void puff(float x, float y, float driftX, float driftY, float delay, float size, float pace, float lasting,
-                      float heat, float alpha, float red, float green, float blue, float grain, float direction, float reach) {
+                      float heat, float alpha, float red, float green, float blue, float direction, float reach,
+                      Shape shape) {
         int p = fire.add(FxTiles.fire(random.nextInt(FxTiles.FIRE_PUFFS)), x, y, driftX, driftY,
                 delay + between(0f, 0.07f), pace * lasting * between(1.3f, 2.3f));
         float slowdown = 5.4f / pace;
         fire.push(p, direction, reach * slowdown, slowdown);
-        fire.size[p] = size * between(0.10f, 0.16f) * grain;
-        fire.growth[p] = size * between(0.18f, 0.30f) * slowdown * grain;
+        fire.speedX[p] += shape.awayX * slowdown;
+        fire.speedY[p] += shape.awayY * slowdown;
+        fire.size[p] = size * between(0.10f, 0.16f) * shape.grain;
+        fire.growth[p] = size * between(0.18f, 0.30f) * slowdown * shape.grain;
         fire.angle[p] = between(0f, 360f);
         fire.spin[p] = between(-40f, 40f);
         fire.rise[p] = 0.03f;
@@ -268,6 +316,36 @@ public final class ExplosionFx {
         fire.heat[p] = heat * between(0.95f, 1.25f) * (0.4f + 0.6f * strength);
         fire.alpha[p] = 0.95f * alpha;
         fire.colour(p, red, green, blue);
+        if (shape != ROUND) {
+            attach(p);
+        }
+    }
+
+    /** Pulls a puff closer if it would touch none of those before it. Otherwise a clump of fire hangs loose beside the ship now and then. */
+    private void attach(int p) {
+        float x = fire.speedX[p] / fire.drag[p], y = fire.speedY[p] / fire.drag[p]; // where it comes to rest
+        float gap = Float.MAX_VALUE, towardsX = 0f, towardsY = 0f;
+        for (int i = 0; i < bodySize; i++) {
+            int other = body[i];
+            float dx = fire.speedX[other] / fire.drag[other] - x, dy = fire.speedY[other] / fire.drag[other] - y;
+            float distance = (float) Math.sqrt(dx * dx + dy * dy), between = distance - DENSE * (fullWidth(p) + fullWidth(other));
+            if (between < gap) {
+                gap = between;
+                towardsX = dx / Math.max(1f, distance);
+                towardsY = dy / Math.max(1f, distance);
+            }
+        }
+        if (bodySize > 0 && gap > 0f) {
+            fire.speedX[p] += gap * towardsX * fire.drag[p];
+            fire.speedY[p] += gap * towardsY * fire.drag[p];
+        }
+        if (bodySize < body.length) {
+            body[bodySize++] = p;
+        }
+    }
+
+    private float fullWidth(int p) {
+        return fire.size[p] + fire.growth[p] / fire.drag[p];
     }
 
     private void smoke(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float alpha,

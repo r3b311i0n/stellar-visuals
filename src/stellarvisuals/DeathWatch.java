@@ -10,6 +10,7 @@ import java.util.Queue;
 import java.util.Set;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.combat.BoundsAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
@@ -63,20 +64,24 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final boolean wreck;
         /** Already destroyed. The game removes such ships only when all hits of a frame are done, so more can follow. */
         final boolean gone;
-        /** With all of its light. A wreck has little left to burn, and the modules of a station go up together. */
+        /** With all of its light. A wreck has little left to burn, and modules that die with their ship would add up to white. */
         final boolean bright;
+        /** With the line across. The game has it for the same ships. */
+        final boolean flare;
         final ShipAPI.HullSize hullSize;
         final float scale;
         final Vector2f location, velocity;
         final float facing, halfLength, halfWidth;
-        /** Width of the fireball the game would draw. */
+        /** Width of the fireball, as the game would draw it. Smaller for wrecks, and if the ship's radius is far too large. */
         final float size;
 
-        Death(ShipAPI ship, boolean gone) {
+        /** @param withShip it is a module, and its ship dies at the same moment */
+        Death(ShipAPI ship, boolean gone, boolean withShip) {
             this.gone = gone;
             wreck = ship.isHulk();
-            bright = !wreck && !ship.isStationModule();
+            bright = !wreck && !withShip;
             hullSize = ship.getHullSize();
+            flare = bright && !ship.isStationModule() && hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal();
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
             location = new Vector2f(wreck || ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
@@ -86,7 +91,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             // They also keep the picture of the whole ship
             halfLength = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getHeight() / 2f;
             halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getWidth() / 2f;
-            size = fireball(ship);
+            size = wreck ? 0.7f * fireball(ship) : ExplosionFx.limited(fireball(ship), length(ship));
         }
     }
 
@@ -107,11 +112,32 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         return ship.isStation() ? size * 1.5f : size;
     }
 
+    /** Of what can be seen of it. The outline is too short for mechs, whose limbs are weapons, and some pictures are empty. */
+    private static float length(ShipAPI ship) {
+        float left = 0f, right = 0f, bottom = 0f, top = 0f;
+        if (ship.getExactBounds() != null) {
+            for (BoundsAPI.SegmentAPI side : ship.getExactBounds().getOrigSegments()) {
+                left = Math.min(left, side.getP1().x);
+                right = Math.max(right, side.getP1().x);
+                bottom = Math.min(bottom, side.getP1().y);
+                top = Math.max(top, side.getP1().y);
+            }
+        }
+        return Math.max(Math.max(right - left, top - bottom), Math.max(ship.getSpriteAPI().getWidth(), ship.getSpriteAPI().getHeight()));
+    }
+
+    /** The game destroys the modules of a ship while it is dealing with the hit that kills the ship itself. */
+    private boolean diesWithShip(ShipAPI ship) {
+        ShipAPI parent = ship.getParentStation();
+        // Ships with an explosion of their own are never pending
+        return parent != null && (pending.containsKey(parent) || parent.isHulk() || parent.getHitpoints() <= 0f);
+    }
+
     @Override
     public boolean notifyAboutToTakeHullDamage(Object param, ShipAPI ship, Vector2f point, float damageAmount) {
         if (!broken && canBeDeadly(ship, damageAmount) && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
             try {
-                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship)));
+                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship), diesWithShip(ship)));
                 ship.setExplosionScale(HIDDEN);
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
@@ -167,7 +193,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     private void explode(ShipAPI ship, Death death) {
         if (!ship.isFighter()) {
-            Shockwave.add(death); // reaches much further than the fire
+            Shockwave.add(death, fx.strength()); // reaches much further than the fire
         }
         if (!engine.getViewport().isNearViewport(death.location, death.size * 1.2f)) {
             return; // even the edge of the light is outside
@@ -177,8 +203,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
             fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.wreck ? 0.7f * death.size : death.size, death.bright,
-                    death.bright && death.hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal());
+                    death.size, death.bright, death.flare);
         }
     }
 

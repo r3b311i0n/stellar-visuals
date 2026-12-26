@@ -23,7 +23,8 @@ final class Shockwave {
     private Shockwave() {
     }
 
-    static void add(DeathWatch.Death death) {
+    /** @param strength the player's setting for explosions. What GraphicsLib would add itself follows its own settings instead */
+    static void add(DeathWatch.Death death, float strength) {
         float radius = (death.halfLength + death.halfWidth) * 0.75f * death.scale;
         float part = switch (death.hullSize) {
             case FRIGATE -> 0.75f;
@@ -45,7 +46,8 @@ final class Shockwave {
             float seconds = 2f * part - 1f, size = radius * part * 4f, intensity = 0.5f + part;
             light(death, size, intensity, seconds, seconds + 0.5f, LIGHT);
             if (death.bright) {
-                light(death, size * 1.3f, intensity * 1.5f, 0.1f, 0.6f * part, FLASH);
+                // The game's largest ships have a radius of about 300 here. With those of some mods all of the battle would flash
+                light(death, Math.min(radius, 300f) * part * 5.2f, intensity * 1.5f * Math.min(1f, strength), 0.1f, 0.6f * part, FLASH);
             }
         }
     }

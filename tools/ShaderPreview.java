@@ -1970,10 +1970,11 @@ public class ShaderPreview {
 
     /**
      * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
-     *   hull = file name in data/hulls      look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
+     *   hull = file name in data/hulls, for ships of mods with the folder in front ("Some Mod-1.0/some_hull"). They can't have ":" in it
+     *                                       look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
      *                                       break (its wreck breaks in two)
-     *   options = bright (in front of a nebula), white (the game's white screen flash), module (as the module of a station or a
-     *             wreck: without the white core), seed3 (another one), a number (pixels per unit)
+     *   options = bright (in front of a nebula), white (the game's white screen flash), module (as one that goes up together
+     *             with its ship: without the white core), seed3 (another one), a number (pixels per unit)
      * "film3" instead of the seconds makes three seconds with 30 pictures each, see tools/film.sh. MEASURE=10 in front prints the
      * time per frame for 1, 5 and 10 ships that go up together, on average over 10 tries.
      * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly. Ours comes from the
@@ -2005,6 +2006,11 @@ public class ShaderPreview {
                 return switch (size) { case "CAPITAL_SHIP" -> 1.7f; case "CRUISER", "DESTROYER" -> 1.5f; default -> 1f; };
             }
 
+            /** Width of our fireball. */
+            float ours() {
+                return stellarvisuals.ExplosionFx.limited(boom(), Math.max(width, height));
+            }
+
             /** Width of the game's fireball. */
             float boom() {
                 return (float) Math.sqrt(radius) * (fighter() ? 15f * 1.75f : 60f) * scale();
@@ -2021,7 +2027,7 @@ public class ShaderPreview {
                     var fx = stellarvisuals.ExplosionFx.forShips(new Random(n), STRENGTH);
                     for (int i = 0; i < count; i++) {
                         float x = ((i % 5 + 0.5f) / 5 - 0.5f) * TILE / zoom, y = ((i / 5 + 0.5f) / 2 - 0.5f) * TILE / zoom;
-                        fx.ship(x, y, 0, 0, 0, hull.height() / 2, hull.width() / 2, hull.boom(), true, true);
+                        fx.ship(x, y, 0, 0, 0, hull.height() / 2, hull.width() / 2, hull.ours(), true, true);
                     }
                     for (int frame = 0; frame < moved.length; frame++) {
                         long start = System.nanoTime();
@@ -2064,6 +2070,7 @@ public class ShaderPreview {
                 }
             }
             if (Integer.getInteger("measure", 0) > 0) {
+                Rocks.view(zoom);
                 measure(hull, zoom, Integer.getInteger("measure"));
             }
             backdrop(zoom, bright);
@@ -2086,7 +2093,7 @@ public class ShaderPreview {
                     if (hull.fighter()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
-                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom(), !module,
+                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.ours(), !module,
                                 !module && hull.scale() > 1f);
                     }
                     smoke(fx, time);
@@ -2204,6 +2211,20 @@ public class ShaderPreview {
         }
 
         static Hull hull(String name) throws Exception {
+            return name.contains("/") ? modHull(name.substring(0, name.indexOf('/')), name.substring(name.indexOf('/') + 1)) : coreHull(name);
+        }
+
+        /** Mods write their files in many ways, so the size comes from the picture and the colours are those of low tech ships. */
+        static Hull modHull(String folder, String name) throws Exception {
+            Path root = mod.resolveSibling(folder);
+            String json = Files.readString(root.resolve("data/hulls/" + name + ".ship")).replaceAll("#[^\\n]*", "");
+            Path sprite = root.resolve(find(json, "\"spriteName\"\\s*:\\s*\"([^\"]+)\""));
+            var picture = javax.imageio.ImageIO.read(sprite.toFile());
+            return new Hull(sprite, picture.getWidth(), picture.getHeight(), Float.parseFloat(find(json, "\"collisionRadius\"\\s*:\\s*([0-9.]+)")),
+                    find(json, "\"hullSize\"\\s*:\\s*\"(\\w+)\""), new Color(255, 165, 90), new Color(255, 125, 50));
+        }
+
+        static Hull coreHull(String name) throws Exception {
             String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
             String size = find(json, "\"hullSize\":\\s*\"(\\w+)\"");
             // The hull's own style and size stand at the top level, which is indented less than those of its parts

@@ -65,8 +65,20 @@ public final class ExplosionFx {
      */
     private static final float LARGE = 1800f;
 
-    /** The widest fireball, counted in lengths of the ship. In the game itself it is at most 13, with the mechs of some mods 16. */
-    private static final float WIDEST = 16f;
+    /**
+     * How wide the game's fireballs are for ships of these lengths, fitted to 105 of its ships. Destroyers get far wider ones than
+     * frigates, so there is a steep part between 115 and 140. A smooth curve made those of destroyers a fifth too small.
+     */
+    private static final float[] LENGTHS = {48f, 115f, 140f, 230f, 440f}, WIDTHS = {420f, 540f, 922f, 1157f, 1899f};
+
+    /**
+     * Length of the smallest frigate, destroyer and cruiser of the game, and of its largest cruiser for capital ships. A ship of
+     * a class is never treated as smaller: the pictures of mechs only show their body, and those of some large ships only a part.
+     */
+    private static final float[] SHORTEST = {0f, 0f, 48f, 136f, 194f, 284f};
+
+    /** The game has a thin line across for destroyers and larger. Here it fades in between these lengths of a ship. */
+    private static final float FLARE_FROM = 115f, FLARE_FULL = 165f;
 
     /** The line across may not last longer than this, in seconds. */
     private static final float LONGEST_FLARE = 0.6f;
@@ -106,14 +118,29 @@ public final class ExplosionFx {
     }
 
     /**
-     * The game takes the width of a fireball from the radius for collisions. That fits nearly every ship, but some modules of
-     * mods that carry a shield are 50 pixels long and have a radius of 1500.
-     *
-     * @param size   as the game has it
-     * @param length of the ship
+     * Width of the fireball for a ship of this length. The game takes it from the radius for collisions and the class instead, and
+     * for most of its own ships this is within a few percent of that. But in mods the class says little about the size, a section as
+     * long as a capital ship can be a frigate, and the radius can be anything.
      */
-    public static float limited(float size, float length) {
-        return Math.min(size, WIDEST * Math.max(20f, length));
+    public static float fireball(float length) {
+        int last = LENGTHS.length - 1;
+        if (length <= LENGTHS[0] || length >= LENGTHS[last]) {
+            int end = length <= LENGTHS[0] ? 0 : last;
+            return WIDTHS[end] * (float) Math.pow(length / LENGTHS[end], 0.81f);
+        }
+        int i = 1;
+        while (length > LENGTHS[i]) {
+            i++;
+        }
+        return WIDTHS[i - 1] + (WIDTHS[i] - WIDTHS[i - 1]) * (length - LENGTHS[i - 1]) / (LENGTHS[i] - LENGTHS[i - 1]);
+    }
+
+    /**
+     * @param visible   as far as it can be seen
+     * @param sizeClass ordinal of its HullSize
+     */
+    public static float length(float visible, int sizeClass) {
+        return Math.max(visible, SHORTEST[sizeClass]);
     }
 
     public float strength() {
@@ -131,13 +158,12 @@ public final class ExplosionFx {
      *
      * @param facing     direction of the bow in radians
      * @param halfLength of the hull, along that direction
-     * @param size       width of the fireball the game would draw
-     * @param bright     with the white core and the wide light. Not for wrecks, and not for modules that go up together with
-     *                   their ship: their light would add up to a white screen
-     * @param flare      with a thin line across, as the game has it for destroyers and larger
+     * @param size       width of the fireball
+     * @param bright     with the white core, the wide light and the line across. Not for wrecks, and not for modules that go up
+     *                   together with their ship: their light would add up to a white screen
      */
     public void ship(float x, float y, float driftX, float driftY, float facing, float halfLength, float halfWidth, float size,
-                     boolean bright, boolean flare) {
+                     boolean bright) {
         float pace = 0.28f + 0.023f * (float) Math.sqrt(size); // large explosions take longer
         float room = room();
         float glare = Math.min(size, LARGE + 0.4f * (size - LARGE));
@@ -172,9 +198,10 @@ public final class ExplosionFx {
             smoke(atX, atY, driftX, driftY, delay + 0.49f * pace, part * 1.2f, pace * 0.9f, 1, 1f, SHIP_SMOKE, ROUND);
             embers(atX, atY, driftX, driftY, delay, part * 1.3f, pace * 0.9f, 1, 0);
         }
-        if (flare) {
+        float line = bright ? (size - fireball(FLARE_FROM)) / (fireball(FLARE_FULL) - fireball(FLARE_FROM)) : 0f;
+        if (line > 0f) {
             // Belongs to the white flash and goes with it. Over the fire alone it looks out of place
-            int p = pulse(FxTiles.FLARE, x, y, driftX, driftY, 0f, glare * 3.2f, 0.9f, 0.04f, 0.5f * pace, 0.1f, CORE);
+            int p = pulse(FxTiles.FLARE, x, y, driftX, driftY, 0f, glare * 3.2f, 0.9f * Math.min(1f, line), 0.04f, 0.5f * pace, 0.1f, CORE);
             light.angle[p] = 0f; // always level, like a line in a camera
             light.stretch[p] = 0.22f;
             light.life[p] = Math.min(light.life[p], LONGEST_FLARE);

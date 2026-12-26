@@ -2009,7 +2009,8 @@ public class ShaderPreview {
 
             /** Width of our fireball. */
             float ours() {
-                return stellarvisuals.ExplosionFx.limited(boom(), Math.max(width, height));
+                float length = stellarvisuals.ExplosionFx.length(Math.max(width, height), com.fs.starfarer.api.combat.ShipAPI.HullSize.valueOf(size).ordinal());
+                return fighter() ? boom() : stellarvisuals.ExplosionFx.fireball(length);
             }
 
             /** Width of the game's fireball. */
@@ -2092,7 +2093,7 @@ public class ShaderPreview {
                 top = Math.max(top, part.pictureY() + reachY);
                 sections.add(new stellarvisuals.GiantFx.Section(x + part.x(), y + part.y(), (float) (Math.PI / 2 + turn), h, w, part.hull().ours()));
             }
-            float grandeur = stellarvisuals.GiantFx.grandeur(top - bottom, right - left);
+            float grandeur = stellarvisuals.GiantFx.grandeur(Math.max(top - bottom, right - left));
             if (grandeur > 0f && !module) {
                 fx.giant(x + (left + right) / 2, y + (bottom + top) / 2, 0, 0, (float) Math.PI / 2, top - bottom, right - left, grandeur, sections);
                 return;
@@ -2100,7 +2101,7 @@ public class ShaderPreview {
             for (int i = sections.size() - 1; i >= 0; i--) { // the game destroys the main section last
                 var s = sections.get(i);
                 boolean light = i == 0 && !module;
-                fx.ship(s.x(), s.y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light, light && hull.scale() > 1f);
+                fx.ship(s.x(), s.y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light);
             }
         }
 
@@ -2149,7 +2150,7 @@ public class ShaderPreview {
                 case "ours", "plain" -> {
                     var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
                     if (hull.fighter()) {
-                        fx.fighter(0, 0, 0, 0, hull.boom());
+                        fx.fighter(0, 0, 0, 0, hull.ours());
                     } else {
                         explode(fx, parts, 0f, 0f, module);
                     }

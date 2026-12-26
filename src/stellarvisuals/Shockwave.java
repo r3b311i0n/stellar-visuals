@@ -20,18 +20,17 @@ final class Shockwave {
     /** The ring of ExplosionFx is this much faster than GraphicsLib's ripple, and they should look like one. */
     private static final float PACE = 0.6f;
 
+    /** Usual lengths of frigates, destroyers, cruisers and capital ships, and that of a super-capital. */
+    private static final float[] LENGTHS = {92f, 164f, 226f, 364f, 800f}, PARTS = {0.75f, 1f, 1.25f, 1.5f, 2f};
+
     private Shockwave() {
     }
 
     /** @param strength the player's setting for explosions. What GraphicsLib would add itself follows its own settings instead */
     static void add(DeathWatch.Death death, float strength) {
-        float radius = (death.halfLength + death.halfWidth) * 0.75f * death.scale;
-        float part = switch (death.hullSize) {
-            case FRIGATE -> 0.75f;
-            case CRUISER -> 1.25f;
-            case CAPITAL_SHIP -> 1.5f;
-            default -> 1f;
-        };
+        DeathWatch.Giant giant = death.giant;
+        float radius = (giant == null ? 2f * (death.halfLength + death.halfWidth) : giant.length() + giant.width()) * 0.375f * death.scale;
+        float part = part(giant == null ? death.length : Math.max(giant.length(), giant.width()));
         if (!death.wreck && GraphicsLibSettings.enableExplosionShockwave()) {
             RippleDistortion ripple = new RippleDistortion(death.location, death.velocity);
             ripple.setSize(radius * 4.5f);
@@ -50,6 +49,16 @@ final class Shockwave {
                 light(death, Math.min(radius, 300f) * part * 5.2f, intensity * 1.5f * Math.min(1f, strength), 0.1f, 0.6f * part, FLASH);
             }
         }
+    }
+
+    /** GraphicsLib has one number for each class. Here it follows from the length, and grows further for ships beyond the game's. */
+    private static float part(float length) {
+        for (int i = 1; i < LENGTHS.length; i++) {
+            if (length < LENGTHS[i]) {
+                return PARTS[i - 1] + (PARTS[i] - PARTS[i - 1]) * Math.max(0f, length - LENGTHS[i - 1]) / (LENGTHS[i] - LENGTHS[i - 1]);
+            }
+        }
+        return PARTS[PARTS.length - 1];
     }
 
     private static void light(DeathWatch.Death death, float size, float intensity, float seconds, float fade, Color colour) {

@@ -42,6 +42,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     /** Wrecks with a larger radius break in two when they are shot, smaller ones blow up. */
     private static final float SMALL_WRECK = 75f;
+    /** Longer than any fighter of the game. */
+    private static final float LARGE_FIGHTER = 75f;
     /** Seconds after which the wreck of a fighter has stopped burning. The game removes it after 10. */
     private static final float BURNT_OUT = 6f;
 
@@ -73,18 +75,20 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final Giant giant;
         /** With all of its light. A wreck has little left to burn, and sections that go up together would add up to white. */
         boolean bright;
-        final ShipAPI.HullSize hullSize;
+        /** A quick pop is enough for it. */
+        final boolean small;
         final float scale;
         final Vector2f location, velocity;
         final float facing, halfLength, halfWidth;
-        /** Width of the fireball, as the game would draw it. Smaller for wrecks, and if the ship's radius is far too large. */
+        /** Of the ship, or of what is left of it. */
+        final float length;
+        /** Width of the fireball. */
         final float size;
 
         Death(ShipAPI ship, boolean gone) {
             this.gone = gone;
             wreck = ship.isHulk();
             parent = ship.getParentStation();
-            hullSize = ship.getHullSize();
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
             location = new Vector2f(wreck || ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
@@ -94,13 +98,11 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             // They also keep the picture of the whole ship
             halfLength = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getHeight() / 2f;
             halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getWidth() / 2f;
-            size = wreck ? 0.7f * fireball(ship) : ExplosionFx.limited(fireball(ship), visibleLength(ship));
-            giant = wreck || parent != null || ship.isFighter() ? null : Giant.of(ship);
-        }
-
-        /** The game has the line across for the same ships. */
-        boolean flare() {
-            return bright && parent == null && hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal();
+            small = isSmall(ship);
+            // For their length, ships of the game have a radius 0.7 times as large
+            length = wreck ? 1.4f * ship.getCollisionRadius() : lengthOf(ship);
+            size = small ? pop(ship) : ExplosionFx.fireball(length) * scale * (wreck ? 0.7f : 1f);
+            giant = wreck || parent != null || small ? null : Giant.of(ship);
         }
     }
 
@@ -124,7 +126,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
                     }
                 }
             }
-            float length = box[1] - box[0], width = box[3] - box[2], grandeur = GiantFx.grandeur(length, width);
+            float length = box[1] - box[0], width = box[3] - box[2], grandeur = GiantFx.grandeur(Math.max(length, width));
             if (grandeur <= 0f) {
                 return null;
             }
@@ -140,7 +142,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             float halfLength = 0.5f * picture.getHeight(), halfWidth = 0.5f * picture.getWidth();
             Vector2f at = part.getLocation();
             sections.add(new GiantFx.Section(at.x, at.y, (float) Math.toRadians(part.getFacing()), halfLength, halfWidth,
-                    ExplosionFx.limited(fireball(part), visibleLength(part))));
+                    ExplosionFx.fireball(lengthOf(part)) * part.getExplosionScale()));
 
             float facing = (float) Math.toRadians(ship.getFacing()), cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
             float turn = (float) Math.toRadians(part.getFacing()) - facing, turnCos = (float) Math.cos(turn), turnSin = (float) Math.sin(turn);
@@ -162,19 +164,22 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         this.fx = fx;
     }
 
-    /** Same as in the game, see ExplosionParticleSystem.getExplosionSizeForCollidable. */
-    private static float fireball(ShipAPI ship) {
-        float size = (float) Math.sqrt(ship.getCollisionRadius()) * ship.getExplosionScale();
-        size *= switch (ship.getHullSize()) {
-            case FIGHTER -> 15f * 1.75f;
-            case DESTROYER, CRUISER -> 60f * 1.5f;
-            case CAPITAL_SHIP -> 60f * 1.7f;
-            default -> 60f;
-        };
-        return ship.isStation() ? size * 1.5f : size;
+    /** Fighters are, except for those of some mods that are as large as frigates. Their pictures can have wide empty margins. */
+    private static boolean isSmall(ShipAPI ship) {
+        return ship.isFighter() && Math.min(visibleLength(ship), 2f * ship.getCollisionRadius()) < LARGE_FIGHTER;
     }
 
-    /** Of what can be seen of it. The outline is too short for mechs, whose limbs are weapons, and some pictures are empty. */
+    /** Width of the game's own fireball for a fighter, see ExplosionParticleSystem.getExplosionSizeForCollidable. */
+    private static float pop(ShipAPI fighter) {
+        return (float) Math.sqrt(fighter.getCollisionRadius()) * fighter.getExplosionScale() * 15f * 1.75f;
+    }
+
+    /** Size decides, the class only sets a minimum. Not for sections, whose class often has nothing to do with their size. */
+    private static float lengthOf(ShipAPI ship) {
+        return ship.getParentStation() != null ? visibleLength(ship) : ExplosionFx.length(visibleLength(ship), ship.getHullSize().ordinal());
+    }
+
+    /** Of its outline or its picture, whichever is longer: some pictures are empty. At least 20. */
     private static float visibleLength(ShipAPI ship) {
         float left = 0f, right = 0f, bottom = 0f, top = 0f;
         if (ship.getExactBounds() != null) {
@@ -185,7 +190,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
                 top = Math.max(top, side.getP1().y);
             }
         }
-        return Math.max(Math.max(right - left, top - bottom), Math.max(ship.getSpriteAPI().getWidth(), ship.getSpriteAPI().getHeight()));
+        return Math.max(20f, Math.max(Math.max(right - left, top - bottom),
+                Math.max(ship.getSpriteAPI().getWidth(), ship.getSpriteAPI().getHeight())));
     }
 
     /**
@@ -228,9 +234,9 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         return ship.isHulk() ? ship.getCollisionRadius() <= SMALL_WRECK : damageAmount >= ship.getHitpoints();
     }
 
-    /** Some ships are meant to vanish without one, and scripts give others a special one. */
+    /** Some ships are meant to vanish without one, and scripts give others a special one. The Dwellers aren't ships at all. */
     private static boolean hasOwnExplosion(ShipAPI ship) {
-        return ship.getExplosionScale() <= SILENT || ship.getExplosionFlashColorOverride() != null;
+        return ship.getExplosionScale() <= SILENT || ship.getExplosionFlashColorOverride() != null || "DWELLER".equals(ship.getHullStyleId());
     }
 
     @Override
@@ -271,7 +277,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             return; // part of that explosion
         }
         death.bright = isBright(death);
-        if (!ship.isFighter()) {
+        if (!death.small) {
             Shockwave.add(death, fx.strength()); // reaches much further than the fire
         }
         Vector2f at = death.location, drift = death.velocity;
@@ -284,11 +290,11 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         if (!engine.getViewport().isNearViewport(at, death.size * 1.2f)) {
             return; // even the edge of the light is outside
         }
-        if (ship.isFighter()) {
+        if (death.small) {
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
             fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.size, death.bright, death.flare());
+                    death.size, death.bright);
         }
     }
 

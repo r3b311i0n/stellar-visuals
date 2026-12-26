@@ -24,8 +24,10 @@ import com.fs.starfarer.api.combat.ShipEngineControllerAPI;
 import com.fs.starfarer.api.combat.ShipEngineControllerAPI.ShipEngineAPI;
 import com.fs.starfarer.api.combat.ShipHullSpecAPI;
 import com.fs.starfarer.api.combat.ShipSystemAPI;
+import com.fs.starfarer.api.combat.ShipSystemSpecAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.combat.listeners.ShipRenderListener;
+import com.fs.starfarer.api.impl.campaign.ids.HullMods;
 import com.fs.starfarer.api.util.ColorShifterAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
@@ -89,11 +91,13 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         final float[] seeds, angles;
         final FlameShape.Kind kind;
         final FighterThrust thrust = new FighterThrust();
+        final FlameTint tint;
         /** null if the ship keeps the game's flames. */
         FlameState state;
 
         Engines(ShipAPI ship, Random random) {
             kind = ship.isFighter() ? FlameShape.Kind.FIGHTER : FlameShape.Kind.SHIP;
+            tint = new FlameTint(ship.getVariant().hasHullMod(HullMods.SAFETYOVERRIDES));
             engines = ship.getEngineController().getShipEngines().toArray(new ShipEngineAPI[0]);
             slots = new EngineSlotAPI[engines.length];
             seeds = new float[engines.length];
@@ -317,10 +321,11 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 brakes = engines.thrust.brakes();
             }
         }
-        ShipSystemAPI system = ship.getSystem();
+        Color colour = engines.slots[0].getColor();
+        engines.tint.advance(seconds, tintLevel(ship), controls.getFlameColorShifter().getCurrForBase(colour) != colour);
         engines.state.advance(seconds, forward && !ship.isStation(),
                 brakes && !ship.isDoNotFlareEnginesWhenStrafingOrDecelerating(), ship.getFluxTracker().isEngineBoostActive(),
-                system != null && system.isActive() && system.getSpecAPI().isEngineActivateHiddenNozzles());
+                lightsHiddenEngines(ship.getSystem()));
         boolean flamedOut = controls.isFlamedOut();
         for (int i = 0; i < engines.engines.length; i++) {
             if (engines.engines[i].isActive()) {
@@ -329,6 +334,38 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 engines.state.cut(i);
             }
         }
+    }
+
+    /** Same rule as in the game: hidden engines need a system that also makes flames longer, wider or brighter. */
+    private static boolean lightsHiddenEngines(ShipSystemAPI system) {
+        if (system == null || !system.isActive()) {
+            return false;
+        }
+        ShipSystemSpecAPI spec = system.getSpecAPI();
+        return spec.isEngineActivateHiddenNozzles()
+                && (spec.getEngineGlowLengthMult() != 1f || spec.getEngineGlowWidthMult() != 1f || spec.getEngineGlowGlowMult() != 1f);
+    }
+
+    /** How far the system that tints the flames is switched on, see {@link FlameTint}. Below 0 if none does, or none we know. */
+    private static float tintLevel(ShipAPI ship) {
+        for (ShipSystemAPI system : new ShipSystemAPI[]{ship.getPhaseCloak(), ship.getTravelDrive(), ship.getSystem()}) {
+            if (system == null || !system.isActive()) {
+                continue;
+            }
+            float level = system.getEffectLevel();
+            if (system.getSpecAPI().getEngineGlowColor() != null) {
+                return level;
+            }
+            // These two do it in their script
+            String script = system.getSpecAPI().getStatsScriptClassName();
+            if (script != null && script.endsWith(".PlasmaJetsStats")) {
+                return level;
+            }
+            if (script != null && script.endsWith(".TemporalShellStats")) {
+                return level * level;
+            }
+        }
+        return -1f;
     }
 
     /** Same rule as in the game: a returning fighter thrusts until it is close to its bay, or as long as its carrier does. */
@@ -415,11 +452,25 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 Vector2f at = slot.computePosition(new Vector2f(), facing);
                 Color glow = slot.getGlowAlternateColor() != null ? slot.getGlowAlternateColor() : slot.getColor();
                 batch.flame(shape, at.x, at.y, slot.computeMidArcAngle(facing), ship.getAngularVelocity(),
-                        colours.getCurrForBase(slot.getColor()), colours.getCurrForBase(glow), alpha, state.time(), engines.seeds[i]);
+                        tinted(slot.getColor(), colours, engines.tint.share()), tinted(glow, colours, engines.tint.share()), alpha,
+                        state.time(), engines.seeds[i]);
             }
         } finally {
             batch.end();
         }
+    }
+
+    private static Color tinted(Color own, ColorShifterAPI colours, float share) {
+        Color full = colours.getCurrForBase(own);
+        if (full == own || share >= 1f) {
+            return full;
+        }
+        return new Color(mix(own.getRed(), full.getRed(), share), mix(own.getGreen(), full.getGreen(), share),
+                mix(own.getBlue(), full.getBlue(), share), mix(own.getAlpha(), full.getAlpha(), share));
+    }
+
+    private static int mix(int from, int to, float share) {
+        return Math.round(from + (to - from) * share);
     }
 
     @Override

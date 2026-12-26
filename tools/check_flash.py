@@ -1,59 +1,83 @@
-"""Measures how much exploding ships flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene.
+"""Measures how much exploding ships flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene, giants
+a minute.
 Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ...     (hull:look[:option...], as in boom: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
-Each scene is measured as a screen of 1080 lines at zoom 1 and zoomed in to 2, with six different explosions. At zoom 2 the area is
-larger than the screen, because ships don't always explode in the middle of it. Ships named whole/... burn much longer than others, so they
-are measured for 8 seconds instead of 2 (a minute and a half per scene)."""
+Each scene is measured at zoom 1 and at 2, the closest the game allows, with six different explosions. The window may lie anywhere in the
+fire, because ships don't always explode in the middle of the screen. The fire of giants (ships larger than those of the game) is up to
+3000 units wide and flashes most at its rim, so there a much larger area is measured, and for longer. STRENGTH=1.5 in front measures the
+player's setting."""
 import os, subprocess, sys, tempfile
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from PIL import Image
 
 MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCREEN, FPS, COLS = 270, 30, 10  # a quarter of the screen's size, which only blurs single pixels
+SCREEN, FPS = 270, 30  # a quarter of the screen's size, which only blurs single pixels
 
 
-def frames(hull, look, options, zoom, seeds, seconds=2):
-    """One film for each seed, all from one run, because starting Java takes long."""
-    T = SCREEN * zoom
-    out = os.path.join(tempfile.mkdtemp(), "f.png")
-    scenes = [":".join([f"boom:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds]
-    run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=dict(os.environ, TILE=str(T), COLS=str(COLS)),
+def preview(size, out, *scenes):
+    run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=dict(os.environ, TILE=str(size)),
                          capture_output=True, text=True)
     if run.returncode:
         sys.exit(run.stdout + run.stderr)
-    sheet = np.asarray(Image.open(out).convert("RGB"))
-    os.remove(out)
-    tiles = [sheet[i // COLS * T:(i // COLS + 1) * T, i % COLS * T:(i % COLS + 1) * T] for i in range(len(seeds) * seconds * FPS)]
-    return [tiles[i:i + seconds * FPS] for i in range(0, len(tiles), seconds * FPS)]
+    return run.stdout
 
 
-def lasts(hull):
-    return 8 if hull.startswith("whole/") else 2
+def is_giant(scene):
+    hull, look, *options = scene
+    with tempfile.TemporaryDirectory() as folder:
+        return "a giant" in preview(64, os.path.join(folder, "f.png"), ":".join([f"boom:{hull}:0.1:ours", *options]))
+
+
+def films(scene, giant, zoom, seeds):
+    """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
+    hull, look, *options = scene
+    size, seconds = (900 if giant else SCREEN) * zoom, 4 if giant else 3
+    with tempfile.TemporaryDirectory() as folder:
+        out = os.path.join(folder, "f.raw")
+        preview(size, out, *(":".join([f"boom:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
+        with open(out, "rb") as file:
+            for _ in seeds:
+                yield (np.frombuffer(file.read(size * size * 3), np.uint8).reshape(size, size, 3) for _ in range(seconds * FPS))
+
+
+VALUES = np.arange(256) / 255
+LINEAR = np.where(VALUES <= 0.04045, VALUES / 12.92, ((VALUES + 0.055) / 1.055) ** 2.4)
+RED, GREEN, BLUE = (np.float32(LINEAR * share) for share in (0.2126, 0.7152, 0.0722))
 
 
 def luminance(tile):
-    c = tile.astype(np.float32) / 255
-    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-    return c @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    return RED[tile[..., 0]] + GREEN[tile[..., 1]] + BLUE[tile[..., 2]]
 
 
-def count(light):
-    """Largest number of flashes within one second, for every pixel. A change counts once it is a tenth away from the last extreme."""
-    extreme, way, turns = light[0].copy(), np.zeros(light[0].shape, np.int8), []
-    for now in light[1:]:
-        darker = np.minimum(extreme, now)
-        turned = (np.abs(now - extreme) >= 0.1) & (darker < 0.8) & (np.sign(now - extreme) != way)
-        turns.append(turned)
-        way = np.where(turned, np.sign(now - extreme), way).astype(np.int8)
-        further = (way != 0) & (np.sign(now - extreme) == way)
+def count(tiles):
+    """Largest number of flashes within one second, for every pixel, and the largest white share of the screen in the middle.
+    A change counts once it is a tenth away from the last extreme."""
+    extreme = None
+    white, latest = 0.0, deque()
+    for tile in tiles:
+        edge = (len(tile) - SCREEN) // 2
+        middle = tile[edge:edge + SCREEN, edge:edge + SCREEN] if edge > 0 else tile
+        white = max(white, (middle.min(-1) > 235).mean())
+        now = luminance(tile)
+        if extreme is None:
+            extreme, way = now, np.zeros(now.shape, np.int8)
+            turns, most = np.zeros(now.shape, np.int8), np.zeros(now.shape, np.int8)
+            continue
+        change = now - extreme
+        sign = (change > 0).astype(np.int8) - (change < 0)
+        turned = (np.abs(change) >= 0.1) & (np.minimum(extreme, now) < 0.8) & (sign != way)
+        way = np.where(turned, sign, way)
+        further = (way != 0) & (sign == way)
         extreme = np.where(turned | further, now, extreme)
-    turns = np.cumsum(np.array(turns, np.int16), 0)
-    turns = np.concatenate([np.zeros_like(turns[:1]), turns])
-    second = min(FPS, len(turns) - 1)
-    return np.max([turns[i + second] - turns[i] for i in range(len(turns) - second)], 0) // 2
+        latest.append(turned)
+        turns += turned
+        if len(latest) > FPS:
+            turns -= latest.popleft()
+        np.maximum(most, turns, out=most)
+    return most // 2, white
 
 
 def worst_window(mask):
@@ -63,27 +87,24 @@ def worst_window(mask):
 
 
 def measure(job):
-    (hull, look, *options), zoom, seeds = job
-    edge, found = SCREEN * (zoom - 1) // 2, []
-    for tiles in frames(hull, look, options, zoom, seeds, lasts(hull)):
-        most = count([luminance(t) for t in tiles])
-        found.append((worst_window(most > 3), worst_window(most > 2), max((t[edge:edge + SCREEN, edge:edge + SCREEN].min(-1) > 235).mean() for t in tiles)))
+    scene, giant, zoom, seeds = job
+    found = []
+    for film in films(scene, giant, zoom, seeds):
+        most, white = count(film)
+        found.append((worst_window(most > 3), worst_window(most > 2), white))
     return np.max(found, 0)
 
 
-def parts(hull):
-    """The six explosions in portions, all at once need too much memory."""
-    return [[seed] for seed in range(6)] if lasts(hull) > 2 else [range(3), range(3, 6)]
-
-
 if __name__ == "__main__":
-    scenes = [a.split(":") for a in sys.argv[1:]] or [["onslaught", "ours"]]
-    jobs = [(s, zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in parts(s[0])]
+    scenes = [tuple(a.split(":")) for a in sys.argv[1:]] or [("onslaught", "ours")]
+    with ThreadPoolExecutor(6) as pool:
+        giants = dict(zip(scenes, pool.map(is_giant, scenes)))
+    jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]
     bad = False
-    with ThreadPoolExecutor(4 if any(lasts(s[0]) > 2 for s in scenes) else 6) as pool:
+    with ThreadPoolExecutor(3 if any(giants.values()) else 6) as pool:
         results = list(pool.map(measure, jobs))
     for scene, zoom in [(s, zoom) for s in scenes for zoom in (1, 2)]:
-        many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] is scene and job[1] == zoom], 0)
+        many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] == scene and job[2] == zoom], 0)
         bad |= bool(many > 0.25)
         print(f"{':'.join(scene):28} zoom {zoom}: more than 3 flashes a second on {many:4.0%} of the worst window, 3 on {three:4.0%}, "
               f"at most {white:4.0%} of the screen white{'  <-- too much' if many > 0.25 else ''}")

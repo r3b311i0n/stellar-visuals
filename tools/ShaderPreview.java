@@ -120,7 +120,9 @@ public class ShaderPreview {
                 }""", "band");
         int halo = texture(core.resolve("graphics/fx/star_halo.png"));
 
-        BufferedImage sheet = new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage sheet = args[0].endsWith(".raw") ? null : new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
+        var raw = args[0].endsWith(".raw") ? new java.io.FileOutputStream(args[0]).getChannel() : null;
+        ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
             if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "hurt").contains(t[0])) {
@@ -144,6 +146,15 @@ public class ShaderPreview {
                 }
                 int err = GL11.glGetError();
                 if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
+                if (raw != null) {
+                    GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                    GL11.glReadPixels(0, 0, TILE, TILE, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
+                    while (pixels.hasRemaining()) {
+                        raw.write(pixels);
+                    }
+                    pixels.clear();
+                    continue;
+                }
                 read(sheet, (i % cols) * TILE, (i / cols) * TILE);
                 continue;
             }
@@ -201,6 +212,10 @@ public class ShaderPreview {
             int err = GL11.glGetError();
             if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
             read(sheet, (i % cols) * TILE, (i / cols) * TILE);
+        }
+        if (raw != null) {
+            raw.close();
+            return;
         }
         ImageIO.write(sheet, "png", new File(args[0]));
         System.out.println("Wrote " + args[0]);
@@ -1974,12 +1989,14 @@ public class ShaderPreview {
      *          "whole/" and a name from tools/assemble_ships.py (run that first) for a ship with all its sections
      *                                       look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
      *                                       break (its wreck breaks in two)
-     *   options = bright (in front of a nebula), white (the game's white screen flash), module (as one that goes up together
-     *             with its ship: without the white core), seed3 (another one), a number (pixels per unit)
+     *   options = bright (in front of a nebula), white (the game's white screen flash), module (as one that goes up after
+     *             its ship: without a flash), seed3 (another one), spin5 (turns by 5 degrees per second), a number (pixels per unit)
      * "film3" instead of the seconds makes three seconds with 30 pictures each, see tools/film.sh. MEASURE=10 in front prints the
      * time per frame for 1, 5 and 10 ships that go up together, on average over 10 tries.
      * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly. Ours comes from the
      * classes in the jar, so build first. Prints how many quads are drawn.
+     * An output file that ends in .raw gets the plain pixels of these scenes, three bytes each, one picture after the other and upside
+     * down, for films that are too large for a sheet.
      */
     static class Booms {
         static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
@@ -2034,7 +2051,7 @@ public class ShaderPreview {
                     var fx = stellarvisuals.ExplosionFx.forShips(new Random(n), STRENGTH);
                     for (int i = 0; i < count; i++) {
                         float x = ((i % 5 + 0.5f) / 5 - 0.5f) * TILE / zoom, y = ((i / 5 + 0.5f) / 2 - 0.5f) * TILE / zoom;
-                        explode(fx, parts, parts.size() > 1 ? 0f : x, parts.size() > 1 ? 0f : y, false);
+                        explode(fx, parts, parts.size() > 1 ? 0f : x, parts.size() > 1 ? 0f : y, 0f, false);
                     }
                     for (int frame = 0; frame < moved.length; frame++) {
                         long start = System.nanoTime();
@@ -2043,7 +2060,7 @@ public class ShaderPreview {
                         GL11.glFinish();
                         long before = System.nanoTime();
                         System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
-                        smoke(fx, 0f);
+                        smoke(fx, 0f, false);
                         fire(fx, true, false);
                         System.setOut(out);
                         GL11.glFinish();
@@ -2082,22 +2099,27 @@ public class ShaderPreview {
             return parts;
         }
 
-        /** The same as DeathWatch does. Ships with several sections and those larger than the game's are one event. */
-        static void explode(stellarvisuals.ExplosionFx fx, List<Part> parts, float x, float y, boolean module) {
+        static stellarvisuals.ShipSize.Whole whole(List<Part> parts, float x, float y) {
             var whole = new stellarvisuals.ShipSize.Whole(x, y, (float) Math.PI / 2);
             for (Part part : parts) {
                 whole.add(part.hull().seen(), x + part.x(), y + part.y(), (float) (Math.PI / 2 + Math.toRadians(part.turn())));
             }
+            return whole;
+        }
+
+        /** The same as DeathWatch does. Ships with several sections and those larger than the game's are one event. */
+        static void explode(stellarvisuals.ExplosionFx fx, List<Part> parts, float x, float y, float spin, boolean module) {
+            var whole = whole(parts, x, y);
             float grandeur = stellarvisuals.ShipFire.grandeur(whole.extent());
             if (grandeur > 0f && !module) {
-                fx.giant(whole.middleX(), whole.middleY(), 0, 0, whole.extent(), grandeur, whole.sections);
+                fx.giant(whole.middleX(), whole.middleY(), 0, 0, (float) Math.toRadians(spin), whole.extent(), grandeur, whole.sections);
                 return;
             }
             for (int i = parts.size() - 1; i >= 0; i--) { // the game destroys the main section last
                 var s = whole.sections.get(i);
-                boolean light = i == 0 && !module;
+                var flash = module ? stellarvisuals.ExplosionFx.Flash.NONE : i == 0 ? stellarvisuals.ExplosionFx.Flash.OWN : stellarvisuals.ExplosionFx.Flash.SHARED;
                 fx.ship(x + parts.get(i).x(), y + parts.get(i).y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(),
-                        parts.get(i).hull().ours(module || i > 0), light);
+                        parts.get(i).hull().ours(module || i > 0), flash);
             }
         }
 
@@ -2106,6 +2128,7 @@ public class ShaderPreview {
             Hull hull = parts.get(0).hull();
             float zoom = TILE / (1.25f * hull.boom());
             boolean bright = false, white = false, module = false;
+            float spin = 0f;
             int seed = name.hashCode();
             for (String option : options) {
                 switch (option) {
@@ -2114,6 +2137,7 @@ public class ShaderPreview {
                     case "module" -> module = true;
                     default -> {
                         if (option.startsWith("seed")) seed = option.hashCode() * 0x9E3779B9; // or they would resemble each other
+                        else if (option.startsWith("spin")) spin = Float.parseFloat(option.substring(4));
                         else zoom = Float.parseFloat(option);
                     }
                 }
@@ -2124,10 +2148,13 @@ public class ShaderPreview {
             }
             backdrop(zoom, bright);
             float grey = 1f - Math.min(1f, Math.max(0f, time) / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
+            GL11.glPushMatrix();
+            GL11.glRotatef(spin * Math.max(0f, time), 0f, 0f, 1f);
             for (Part part : parts) {
                 Rocks.picture(part.hull().sprite(), part.pictureX(), part.pictureY(), part.hull().width(), part.hull().height(), part.turn(),
                         new Color(grey, grey, grey), 1f, false);
             }
+            GL11.glPopMatrix();
             if (time < 0f) {
                 return; // still alive
             }
@@ -2148,15 +2175,17 @@ public class ShaderPreview {
                     if (hull.small()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
-                        explode(fx, parts, 0f, 0f, module);
+                        float extent = whole(parts, 0f, 0f).extent();
+                        System.out.printf("Size %.0f%s. ", extent, stellarvisuals.ShipFire.grandeur(extent) > 0f && !module ? ", a giant" : "");
+                        explode(fx, parts, 0f, 0f, spin, module);
                     }
-                    smoke(fx, time);
+                    smoke(fx, time, look.equals("plain"));
                     fire(fx, true, look.equals("plain"));
                 }
                 case "break" -> {
                     var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
                     fx.breakUp(0, 0, 0, 0, hull.radius() * 0.6f);
-                    smoke(fx, time);
+                    smoke(fx, time, false);
                     fire(fx, true, false);
                 }
                 default -> throw new IllegalArgumentException("Unknown look " + look);
@@ -2176,31 +2205,32 @@ public class ShaderPreview {
             Rocks.picture(core.resolve("graphics/backgrounds/background" + (bright ? 3 : 4) + ".jpg"), 0, 0, back, back, 0, Color.WHITE, 1f, false);
         }
 
-        /** Moves on in steps, like the game does, and draws the smoke. */
-        static void smoke(stellarvisuals.ExplosionFx fx, float time) throws Exception {
+        /** Moves on in steps, like the game does, and draws smoke and the fire of ships, which lie below missiles and shots. */
+        static void smoke(stellarvisuals.ExplosionFx fx, float time, boolean plain) throws Exception {
             for (float t = 0; t < time; t += 1 / 60f) {
                 fx.advance(1 / 60f);
-            }
-            int smoke = sheet("smoke");
-            var batch = new stellarvisuals.FxBatch();
-            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
-            batch.drawSmoke(fx.smoke, smoke);
-            batch.end();
-            System.out.printf("%.2f s: %d smoke", time, batch.drawn());
-        }
-
-        /** The rest, in the same order as ExplosionRenderer. The game draws its own particles before this. */
-        static void fire(stellarvisuals.ExplosionFx fx, boolean covers, boolean plain) throws Exception {
-            if (fire == 0) {
-                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
             }
             if (blaze == 0) {
                 blaze = program(Files.readString(mod.resolve("data/shaders/svfx_blaze.vert")), Files.readString(mod.resolve("data/shaders/svfx_blaze.frag")), "blaze");
             }
-            int flames = sheet("fire"), light = sheet("light"), large = sheet("blaze"), debris = sheet("pieces"), boil = sheet("boil");
+            int smoke = sheet("smoke"), light = sheet("light"), large = sheet("blaze"), debris = sheet("pieces"), boil = sheet("boil");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawSmoke(fx.smoke, smoke);
+            int puffs = batch.drawn();
             batch.drawBlaze(fx.blaze, large, boil, light, debris, plain ? 0 : blaze);
+            batch.end();
+            System.out.printf("%.2f s: %d smoke, %d fire of ships", time, puffs, batch.drawn() - puffs);
+        }
+
+        /** The rest, in the same order as ExplosionRenderer. The game draws missiles, shots and its own particles before this. */
+        static void fire(stellarvisuals.ExplosionFx fx, boolean covers, boolean plain) throws Exception {
+            if (fire == 0) {
+                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
+            }
+            int flames = sheet("fire"), light = sheet("light");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
             batch.drawFire(fx.fire, flames, covers, plain ? 0 : fire);
             batch.drawLight(fx.light, light);
             batch.drawFlash(fx.blaze, light);
@@ -2348,7 +2378,7 @@ public class ShaderPreview {
             var fx = stellarvisuals.ExplosionFx.forBlasts(random, Booms.STRENGTH);
             fx.blast(0, 0, radius, colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 1f, options.contains("rapid"));
             if (!look.equals("vanilla")) {
-                Booms.smoke(fx, time);
+                Booms.smoke(fx, time, false);
             }
             vanilla(json, spec, radius, colour, time, random);
             if (!look.equals("vanilla")) {
@@ -2972,7 +3002,7 @@ public class ShaderPreview {
             GL11.glPushMatrix();
             GL11.glTranslatef(x, y, 0f);
             if (look.equals("ours") || look.equals("blast")) {
-                Booms.smoke(fire, time);
+                Booms.smoke(fire, time, false);
             }
             if (!look.equals("only")) {
                 Blasts.vanilla(json, spec, radius, colour, time, random);

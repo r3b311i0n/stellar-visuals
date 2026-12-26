@@ -11,10 +11,10 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 /** Moves and draws all explosions of a battle. */
 final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
 
-    /** Above ships, but below missiles and shots, so the fight can still be read. */
-    private static final CombatEngineLayers SMOKE = CombatEngineLayers.BELOW_INDICATORS_LAYER;
-    /** Where the game draws the flares of its own ship explosions. */
-    private static final CombatEngineLayers FIRE = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
+    /** Above ships, but below missiles and shots, so the fight can still be read. For smoke and the dense fire of ships. */
+    private static final CombatEngineLayers DENSE = CombatEngineLayers.BELOW_INDICATORS_LAYER;
+    /** Where the game draws the flares of its own ship explosions. For flashes, sparks and the quick fire of blasts. */
+    private static final CombatEngineLayers LIGHT = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
 
     private final ExplosionFx ships, blasts;
     private final DeathWatch deathWatch;
@@ -42,7 +42,7 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
 
     @Override
     public EnumSet<CombatEngineLayers> getActiveLayers() {
-        return EnumSet.of(SMOKE, FIRE);
+        return EnumSet.of(DENSE, LIGHT);
     }
 
     @Override
@@ -60,7 +60,7 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
-        if (layer == SMOKE) {
+        if (layer == DENSE) {
             blastWatch.lookForNew(viewport);
         }
         int program = FireShader.FIRE.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
@@ -68,11 +68,11 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {
-            if (layer == SMOKE) {
+            if (layer == DENSE) {
                 batch.drawSmoke(ships.smoke, smokeTexture);
                 batch.drawSmoke(blasts.smoke, smokeTexture);
-            } else {
                 batch.drawBlaze(ships.blaze, blazeTexture, boilTexture, lightTexture, piecesTexture, blaze);
+            } else {
                 batch.drawFire(ships.fire, fireTexture, true, program);
                 batch.drawFire(blasts.fire, fireTexture, false, program); // the game draws a flash of its own
                 batch.drawLight(ships.light, lightTexture);

@@ -32,6 +32,8 @@ public final class ShipSize {
     final float length, width;
     /** Of the hull, in square pixels. */
     final float area;
+    /** Null if it says little about the hull. */
+    private final float[] outline;
 
     /**
      * @param centerX,centerY the ship's centre in its picture, from the lower left corner
@@ -55,12 +57,30 @@ public final class ShipSize {
             aside = (right + left) / 2;
             length = Math.max(20f, Math.max(outlineLength, Math.min(pictureLength, STICKS_OUT * outlineLength)));
             width = Math.max(20f, Math.max(outlineWidth, Math.min(pictureWidth, STICKS_OUT * outlineWidth)));
+            this.outline = outline;
         } else {
             ahead = pictureLength / 2 - centerY;
             aside = centerX - pictureWidth / 2;
             length = Math.max(20f, Math.max(outlineLength, pictureLength));
             width = Math.max(20f, Math.max(outlineWidth, pictureWidth));
+            this.outline = null;
         }
+    }
+
+    /** If there is hull at this place, seen from the middle of what can be seen: so far towards the bow and to the left. */
+    boolean isHull(float along, float across) {
+        if (outline == null) {
+            return true;
+        }
+        float x = ahead + along, y = aside + across;
+        boolean inside = false;
+        for (int i = 0; i + 1 < outline.length; i += 2) {
+            float x1 = outline[i], y1 = outline[i + 1], x2 = outline[(i + 2) % outline.length], y2 = outline[(i + 3) % outline.length];
+            if (y1 > y != y2 > y && x < x1 + (x2 - x1) * (y - y1) / (y2 - y1)) {
+                inside = !inside;
+            }
+        }
+        return inside;
     }
 
     /** See the other method. */
@@ -111,7 +131,7 @@ public final class ShipSize {
         public void add(ShipSize part, float partX, float partY, float partFacing) {
             float partCos = (float) Math.cos(partFacing), partSin = (float) Math.sin(partFacing);
             float middleX = partX + part.ahead * partCos - part.aside * partSin, middleY = partY + part.ahead * partSin + part.aside * partCos;
-            sections.add(new ShipFire.Section(middleX, middleY, partFacing, part.length / 2, part.width / 2));
+            sections.add(new ShipFire.Section(middleX, middleY, partFacing, part.length / 2, part.width / 2, part));
             float dx = middleX - x, dy = middleY - y, ahead = dx * cos + dy * sin, aside = dy * cos - dx * sin;
             float turnCos = (float) Math.abs(Math.cos(partFacing - facing)), turnSin = (float) Math.abs(Math.sin(partFacing - facing));
             float reachAhead = (part.length * turnCos + part.width * turnSin) / 2, reachAside = (part.length * turnSin + part.width * turnCos) / 2;

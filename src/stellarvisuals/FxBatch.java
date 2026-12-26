@@ -135,8 +135,8 @@ public final class FxBatch {
         if (blaze.isEmpty()) {
             return;
         }
-        drawLight(blaze.shine, light);
         drawSmoke(blaze.glow, light); // covers instead of adding up, see drawFlash
+        drawLight(blaze.shine, light);
         boolean plain = program == 0;
         if (!plain) {
             prepare(program, boil);

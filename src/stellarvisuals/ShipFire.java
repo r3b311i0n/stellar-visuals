@@ -21,15 +21,19 @@ public final class ShipFire {
      *
      * @param x      middle of what can be seen of it
      * @param facing direction of its bow in radians
+     * @param hull   null if it doesn't matter where exactly there is hull
      */
-    public record Section(float x, float y, float facing, float halfLength, float halfWidth) {
+    public record Section(float x, float y, float facing, float halfLength, float halfWidth, ShipSize hull) {
+    }
+
+    private record Spot(float x, float y) {
     }
 
     /** A bulge of fire. Lengths in radiuses of the whole fire, direction in radians, both from its middle. */
     private record Dome(float direction, float away, float wide, float heat) {
     }
 
-    /** A puff of the first burst. The highest one is closest to the viewer. */
+    /** A puff of the first burst, with its place in the finished fire. The highest one is closest to the viewer. */
     private record Puff(Dome dome, float x, float y, float height, float size, float heat, boolean large) {
     }
 
@@ -39,10 +43,20 @@ public final class ShipFire {
      */
     private static final float LARGEST = 445f, FULL = 620f;
 
+    /**
+     * White fire without a flash around it would look cut out. So without one it is so many seconds older from the start, see
+     * {@link Blaze#heat}.
+     */
+    private static final float NO_FLASH = 0.45f;
+    /** The fire of ordinary ships stays white for so many seconds longer. */
+    private static final float WHITE_HOT = 0.08f;
+
     /** How long the heart of the fire burns, in seconds, and how much sooner its rim goes out. */
     private static final float LASTING = 5.0f, SOONER = 0.38f;
 
     private static final float TURN = 2f * (float) Math.PI;
+    /** Billows are dense up to this share of their radius. Where they only touch further out there seems to be a gap. */
+    private static final float TOUCHING = 0.55f;
     /** Between two neighbours, so that they fill a circle evenly, whatever their number. */
     private static final float GOLDEN = 2.39996f;
 
@@ -95,9 +109,10 @@ public final class ShipFire {
         this.reach = reach;
         this.flash = flash;
         this.pace = pace;
-        this.plenty = plenty * blaze.puffs.room(0.33f);
         this.grandeur = grandeur;
-        coarse = Math.min(1.45f, (float) Math.pow(plenty, -0.28));
+        float room = blaze.puffs.room(0.33f);
+        this.plenty = plenty * room;
+        coarse = Math.min(1.45f, (float) Math.pow(plenty, -0.28)) * (float) Math.pow(room, -0.28);
         float free = 1f - Math.min(1f, 2f * grandeur); // giants have to be full on all sides, the others may be of any shape
         axis = between(0f, TURN);
         squeeze = 1f - free * between(0f, 0.45f);
@@ -109,7 +124,8 @@ public final class ShipFire {
         blaze.ships.reach[ship] = reach;
         blaze.ships.pace[ship] = pace;
         blaze.ships.cools[ship] = 1f - 0.28f * free; // short fires would hardly be bright otherwise
-        blaze.ships.cooled[ship] = 0f;
+        // The setting makes the flash fainter. The light of ordinary ships lies behind the fire, that of giants in front of it
+        blaze.ships.cooled[ship] = NO_FLASH * (1f - Math.min(1f, fx.strength())) - WHITE_HOT * free;
     }
 
     /**
@@ -132,11 +148,12 @@ public final class ShipFire {
 
     /**
      * @param x        middle of the whole ship
+     * @param spin     how fast its wreck turns, in radians per second
      * @param extent   its size, see {@link ShipSize}
      * @param grandeur above 0, up to 1
      */
-    static void giant(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, float extent, float grandeur,
-                      List<Section> sections) {
+    static void giant(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, float spin, float extent,
+                      float grandeur, List<Section> sections) {
         ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, reach(extent, grandeur),
                 2600f + 3200f * grandeur + 3.4f * Math.max(0f, extent - FULL), pace(grandeur), 0.32f + 0.68f * grandeur, grandeur, sections);
         fire.light();
@@ -145,23 +162,24 @@ public final class ShipFire {
         fire.body();
         fire.smoke();
         fire.embers();
-        fire.lastFires();
+        fire.lastFires(spin);
     }
 
     /**
      * Only the fire of a ship as large as those of the game, with its smoke and pieces.
      *
      * @param size   width of the fireball the game would draw
-     * @param bright it has a white flash and loses pieces of its hull
      */
-    static void ordinary(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, Section hull, float size, boolean bright) {
+    static void ordinary(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, Section hull, float size,
+                         ExplosionFx.Flash flash) {
         float share = Math.min(1f, size / 1940f);
         ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, 0.305f * size, 0f, 0.13f + 0.011f * (float) Math.sqrt(size),
                 0.10f + 0.22f * share, 0f, List.of(hull));
-        if (bright) {
+        if (flash == ExplosionFx.Flash.OWN) {
             fire.fewPieces(Math.round(1f + 8f * share));
-        } else {
-            fx.blaze.ships.cooled[fire.ship] = 0.45f; // white fire without the flash around it would look cut out
+        }
+        if (flash == ExplosionFx.Flash.NONE) {
+            fx.blaze.ships.cooled[fire.ship] = NO_FLASH;
         }
         fire.body();
         fire.smoke();
@@ -178,15 +196,16 @@ public final class ShipFire {
 
     private void light() {
         // Around the fire. It stays bright until the fire itself is as large as the flash was
-        shine(blaze.glow, FxTiles.HALO, 7.5f * reach, 1f, 0f, 0.05f, 1.1f, AMBER);
-        shine(blaze.glow, FxTiles.HALO, 5.6f * reach, 0.85f, 0f, 0.10f, 2.1f, AMBER);
-        shine(blaze.glow, FxTiles.HALO, 4.6f * reach, 1f, 0f, 0.12f, 3.0f, GOLD);
+        // The smallest giants still have most of the light of ordinary ships instead (ExplosionFx.giant), or it would be a leap
+        float wide = Math.min(1f, 2f * grandeur), full = wide * wide;
+        shine(blaze.glow, FxTiles.HALO, 7.5f * reach, wide, 0f, 0.05f, 1.1f, AMBER);
+        shine(blaze.glow, FxTiles.HALO, 5.6f * reach, 0.85f * wide, 0f, 0.10f, 2.1f, AMBER);
+        shine(blaze.glow, FxTiles.HALO, 4.6f * reach, wide, 0f, 0.12f, 3.0f, GOLD);
         // Behind the fire, so that no gap in it shows the ship. And at the end the heat that shines through the smoke
-        shine(blaze.glow, FxTiles.HALO, 2.9f * reach, 1f, 0f, 0.55f, 4.6f, GROUND);
+        shine(blaze.glow, FxTiles.HALO, 2.9f * reach, 0.3f + 0.7f * wide, 0f, 0.55f, 4.6f, GROUND);
         shine(blaze.glow, FxTiles.HALO, 3.2f * reach, 0.52f, 0.4f, 0.55f, 7.2f, DUSK);
         // The flash. Without a rise, because the game plays its sound at this very moment. Several on top of each other are white
-        // over a wide disc instead of only in the middle. The smallest giants still have most of the light of ordinary ships
-        float full = Math.min(1f, 0.25f + 1.5f * grandeur);
+        // over a wide disc instead of only in the middle
         shine(blaze.flash, FxTiles.HALO, 1.3f * flash, 0.9f * full, 0f, 0f, 0.26f, GOLD);
         shine(blaze.flash, FxTiles.FLASH, 1.4f * flash, full, 0f, 0.10f, 0.28f, GOLD);
         for (int i = 0; i < 5; i++) {
@@ -199,12 +218,12 @@ public final class ShipFire {
 
     /** @param hold share of its life that it stays at full strength */
     private int shine(FxPool pool, int tile, float size, float alpha, float rise, float hold, float seconds, ExplosionFx.Tint tint) {
-        return shine(pool, x, y, 0f, tile, size, alpha, rise, hold, seconds, tint);
+        return shine(pool, x, y, driftX, driftY, 0f, tile, size, alpha, rise, hold, seconds, tint);
     }
 
-    private int shine(FxPool pool, float atX, float atY, float delay, int tile, float size, float alpha, float rise, float hold, float seconds,
-                      ExplosionFx.Tint tint) {
-        int p = pool.add(tile, atX, atY, driftX, driftY, delay * pace, seconds * pace);
+    private int shine(FxPool pool, float atX, float atY, float speedX, float speedY, float delay, int tile, float size, float alpha, float rise,
+                      float hold, float seconds, ExplosionFx.Tint tint) {
+        int p = pool.add(tile, atX, atY, speedX, speedY, delay * pace, seconds * pace);
         pool.size[p] = size;
         pool.alpha[p] = Math.min(1f, alpha * fx.strength());
         pool.rise[p] = rise * pace;
@@ -222,7 +241,7 @@ public final class ShipFire {
         rings.to[wall] = reach * 1.85f;
         rings.drag[wall] = 1.9f / pace;
         rings.deep[wall] = reach * 0.90f;
-        rings.heat[wall] = 1.15f * (0.4f + 0.6f * fx.strength());
+        rings.heat[wall] = 1.15f * (0.4f + 0.6f * Math.min(1f, fx.strength())); // hotter, it flashes too much, see tools/check_flash.py
         rings.alpha[wall] = Math.min(1f, 3f * grandeur);
         front(0.8f, 3.4f, 1.2f, 1f);
         front(0.6f, 2.3f, 2.4f, 0.45f);
@@ -329,7 +348,7 @@ public final class ShipFire {
             fill(puffs, dome, number(230f * dome.wide * dome.wide), 0f);
         }
         puffs.sort(Comparator.comparingDouble(Puff::height)); // or the dome drawn last would look like a disc on top of the others
-        for (Puff puff : puffs) {
+        for (Puff puff : attach(puffs)) {
             burst(puff);
         }
         well(domes, start);
@@ -351,20 +370,84 @@ public final class ShipFire {
         }
     }
 
+    /**
+     * Moves billows that would hang loose beside the fire towards the others, together with the rest of their dome. Starts in the
+     * middle and always looks at the closest one next.
+     */
+    private List<Puff> attach(List<Puff> puffs) {
+        int count = puffs.size(), next = 0;
+        float[] x = new float[count], y = new float[count], radius = new float[count], gap = new float[count];
+        int[] closest = new int[count];
+        boolean[] attached = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            Spot spot = stretched(puffs.get(i).x, puffs.get(i).y);
+            x[i] = spot.x;
+            y[i] = spot.y;
+            radius[i] = 0.5f * TOUCHING * puffs.get(i).size;
+            gap[i] = Float.MAX_VALUE;
+            next = x[i] * x[i] + y[i] * y[i] < x[next] * x[next] + y[next] * y[next] ? i : next;
+        }
+        for (int done = 1; done < count; done++) {
+            attached[next] = true;
+            int last = next;
+            next = -1;
+            for (int i = 0; i < count; i++) {
+                if (!attached[i]) {
+                    float between = gap(x, y, radius, i, last);
+                    if (between < gap[i]) {
+                        gap[i] = between;
+                        closest[i] = last;
+                    }
+                    next = next < 0 || gap[i] < gap[next] ? i : next;
+                }
+            }
+            if (gap[next] <= 0f) {
+                continue;
+            }
+            int to = closest[next];
+            float share = gap[next] / (gap[next] + radius[next] + radius[to]), moveX = share * (x[to] - x[next]), moveY = share * (y[to] - y[next]);
+            for (int i = 0; i < count; i++) {
+                if (!attached[i] && puffs.get(i).dome == puffs.get(next).dome) {
+                    x[i] += moveX;
+                    y[i] += moveY;
+                    gap[i] = Float.MAX_VALUE;
+                    for (int other = 0; other < count; other++) {
+                        float between = attached[other] ? gap(x, y, radius, i, other) : Float.MAX_VALUE;
+                        if (between < gap[i]) {
+                            gap[i] = between;
+                            closest[i] = other;
+                        }
+                    }
+                }
+            }
+        }
+        List<Puff> result = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            Puff puff = puffs.get(i);
+            result.add(new Puff(puff.dome, x[i], y[i], puff.height, puff.size, puff.heat, puff.large));
+        }
+        return result;
+    }
+
+    /** Between two circles, below 0 if they overlap. */
+    private static float gap(float[] x, float[] y, float[] radius, int i, int k) {
+        float dx = x[i] - x[k], dy = y[i] - y[k];
+        return (float) Math.sqrt(dx * dx + dy * dy) - radius[i] - radius[k];
+    }
+
     /** One billow of the first burst, which comes out of all of the hull at once. */
     private void burst(Puff puff) {
         Section from = sections.get(random.nextInt(sections.size()));
-        float along = between(-0.8f, 0.8f) * from.halfLength(), across = between(-0.6f, 0.6f) * from.halfWidth();
-        float cos = (float) Math.cos(from.facing()), sin = (float) Math.sin(from.facing());
+        Spot start = place(from, between(-0.8f, 0.8f) * from.halfLength, between(-0.6f, 0.6f) * from.halfWidth);
         float away = (float) Math.hypot(puff.x, puff.y);
         int p = billow(puff.large, 0f, ends(away) + between(-0.35f, 0.15f), puff.heat);
         blaze.burst[p] = true;
-        path(p, from.x() - x + along * cos - across * sin, from.y() - y + along * sin + across * cos, puff.x * reach, puff.y * reach);
+        way(p, start.x - x, start.y - y, puff.x * reach, puff.y * reach);
         blaze.narrow[p] = 0.40f * puff.size * reach;
         blaze.wide[p] = puff.size * reach;
         // Each dome boils out of its own middle
-        float x = puff.x - puff.dome.away * (float) Math.cos(puff.dome.direction), y = puff.y - puff.dome.away * (float) Math.sin(puff.dome.direction);
-        roll(p, x + 0.4f * puff.x, y + 0.4f * puff.y, puff.size);
+        Spot middle = stretched(puff.dome.away * (float) Math.cos(puff.dome.direction), puff.dome.away * (float) Math.sin(puff.dome.direction));
+        roll(p, 1.4f * puff.x - middle.x, 1.4f * puff.y - middle.y, puff.size);
     }
 
     /** Fresh fire wells up in the middle of the domes and slides over them to their rims, above what came before. So it keeps boiling. */
@@ -388,7 +471,8 @@ public final class ShipFire {
                 continue; // too short to be more than a loose clump
             }
             int p = billow(large, delay, life, dome.heat * (1.10f - 0.40f * share * share));
-            path(p, reach * (middleX + 0.15f * far * cos), reach * (middleY + 0.15f * far * sin), reach * toX, reach * toY);
+            Spot spot = stretched(toX, toY);
+            way(p, reach * (middleX + 0.15f * far * cos), reach * (middleY + 0.15f * far * sin), reach * spot.x, reach * spot.y);
             blaze.narrow[p] = 0.45f * size * reach;
             blaze.wide[p] = size * reach;
             blaze.puffs.rise[p] = 1.6f * pace;
@@ -401,13 +485,19 @@ public final class ShipFire {
         return LASTING * (1.05f - SOONER * Math.min(1f, away));
     }
 
-    private void path(int p, float fromX, float fromY, float toX, float toY) {
+    /** Where a place in a round fire lies in this one, which is drawn out. */
+    private Spot stretched(float atX, float atY) {
+        float cos = (float) Math.cos(axis), sin = (float) Math.sin(axis), longer = 1f / (float) Math.sqrt(squeeze);
+        float along = (atX * cos + atY * sin) * longer, across = (atY * cos - atX * sin) / longer;
+        return new Spot(along * cos - across * sin, along * sin + across * cos);
+    }
+
+    /** All as seen from the middle of the fire. */
+    private void way(int p, float fromX, float fromY, float toX, float toY) {
         blaze.fromX[p] = fromX;
         blaze.fromY[p] = fromY;
-        float cos = (float) Math.cos(axis), sin = (float) Math.sin(axis), longer = 1f / (float) Math.sqrt(squeeze);
-        float along = (toX * cos + toY * sin) * longer, across = (toY * cos - toX * sin) / longer;
-        blaze.toX[p] = along * cos - across * sin;
-        blaze.toY[p] = along * sin + across * cos;
+        blaze.toX[p] = toX;
+        blaze.toY[p] = toY;
     }
 
     /** Small billows turn faster than large ones, which is what shows how large they are. */
@@ -428,23 +518,28 @@ public final class ShipFire {
         pool.spin[p] = between(-9f, 9f);
         pool.stretch[p] = random.nextBoolean() ? 1f : -1f; // a mirror image, for more variety
         pool.solid[p] = 0.7f * pool.life[p];
-        pool.heat[p] = heat * between(0.94f, 1.06f) * (0.75f + 0.25f * fx.strength()); // colder still, it would look like soot
+        float hotter = grandeur > 0f ? Math.min(1f, fx.strength()) : fx.strength(); // giants would flash too much
+        pool.heat[p] = heat * between(0.94f, 1.06f) * (0.75f + 0.25f * hotter); // colder still, it would look like soot
         return p;
     }
 
     /** It is there before the fire is gone, and still lit by it. */
     private void smoke() {
         FxPool smoke = fx.smoke;
-        int puffs = number(110f);
+        int puffs = number(110f * smoke.room(0.33f));
+        float full = Math.min(1f, puffs / 36f), start = between(0f, TURN); // a few puffs have to be closer together and larger
         for (int i = 0; i < puffs; i++) {
-            float share = (float) Math.sqrt((i + random.nextFloat()) / puffs), direction = i * GOLDEN;
-            float end = share * reach * 1.08f * outline(direction), slowdown = 1.3f / pace;
+            float share = (float) Math.sqrt((i + random.nextFloat()) / puffs), towards = start + i * GOLDEN + between(-0.3f, 0.3f);
+            float away = share * reach * 1.08f * (0.45f + 0.55f * full) * outline(towards), slowdown = 1.3f / pace;
+            Spot spot = stretched(away * (float) Math.cos(towards), away * (float) Math.sin(towards));
+            float direction = (float) Math.atan2(spot.y, spot.x), end = (float) Math.hypot(spot.x, spot.y);
             int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x, y, driftX, driftY, 0f, between(6.6f, 7.8f) * pace);
             smoke.push(p, direction, end * slowdown, slowdown);
             smoke.driftX[p] += 0.05f * end * (float) Math.cos(direction);
             smoke.driftY[p] += 0.05f * end * (float) Math.sin(direction);
-            smoke.size[p] = reach * 0.25f * coarse;
-            smoke.growth[p] = reach * between(0.16f, 0.42f) * coarse * slowdown;
+            float large = reach * coarse * (1.25f - 0.25f * full);
+            smoke.size[p] = 0.25f * large;
+            smoke.growth[p] = between(0.30f - 0.14f * full, 0.42f) * large * slowdown;
             smoke.angle[p] = between(0f, 360f);
             smoke.spin[p] = between(-12f, 12f);
             smoke.rise[p] = 1.5f * pace;
@@ -480,21 +575,30 @@ public final class ShipFire {
         }
     }
 
-    /** When the great fire goes out, the wreck below it is still burning in several places. */
-    private void lastFires() {
-        int fires = Math.round(11f * grandeur);
+    /** When the great fire goes out, the wreck below it is still burning in several places, which turn with it. */
+    private void lastFires(float spin) {
+        int fires = grandeur < 0.25f ? 0 : Math.round(11f * grandeur); // one or two would look forgotten
+        Section core = sections.get(0);
+        Spot centre = core.hull == null ? new Spot(core.x, core.y) : place(core, -core.hull.ahead, -core.hull.aside); // a ship turns around it
+        float start = random.nextFloat();
         for (int i = 0; i < fires; i++) {
             Section on = sections.get(i % 2 == 0 ? 0 : random.nextInt(sections.size()));
-            float along = 0.8f * (2f * (i * 0.618f % 1f) - 1f) * on.halfLength(), across = between(0.1f, 0.6f) * (i % 4 < 2 ? 1f : -1f) * on.halfWidth();
-            float cos = (float) Math.cos(on.facing()), sin = (float) Math.sin(on.facing());
-            float atX = on.x() + along * cos - across * sin, atY = on.y() + along * sin + across * cos, luck = random.nextFloat();
-            float delay = 3.3f + 1.5f * (i + random.nextFloat()) / fires, size = (0.09f + 0.15f * luck * luck) * reach, life = between(2.2f, 2.8f);
-            shine(blaze.glow, atX, atY, delay, FxTiles.HALO, size * 6f, 0.45f, 0.6f, 0.4f, life + 0.4f, DUSK);
+            float along = 0.8f * (2f * ((start + i * 0.618f) % 1f) - 1f) * on.halfLength, across = between(-0.6f, 0.6f) * on.halfWidth;
+            for (int tries = 0; tries < 12 && on.hull != null && !on.hull.isHull(along, across); tries++) { // beside it nothing can burn
+                along *= 0.9f;
+                across = between(-0.6f, 0.6f) * on.halfWidth;
+            }
+            float luck = random.nextFloat(), size = (0.09f + 0.15f * luck * luck) * reach;
+            float delay = 3.3f + 1.5f * (i + random.nextFloat()) / fires, life = between(2.2f, 2.8f);
+            Spot at = place(on, along, across), from = turned(at, centre, spin * delay * pace), to = turned(at, centre, spin * (delay + life) * pace);
+            float speedX = (to.x - from.x) / (life * pace), speedY = (to.y - from.y) / (life * pace), before = delay * pace;
+            shine(blaze.glow, from.x - speedX * before, from.y - speedY * before, driftX + speedX, driftY + speedY, delay, FxTiles.HALO, size * 6f,
+                    0.45f, 0.6f, 0.4f, life + 0.4f, DUSK);
             for (int n = 0; n < 4; n++) {
                 float turn = n * GOLDEN + i, away = 0.30f * size * (float) Math.sqrt(n);
                 int p = billow(false, delay + 0.12f * n, life, between(0.92f, 1.05f));
                 blaze.alone[p] = true;
-                path(p, atX - x, atY - y, atX - x + away * (float) Math.cos(turn), atY - y + away * (float) Math.sin(turn));
+                way(p, from.x - x, from.y - y, to.x - x + away * (float) Math.cos(turn), to.y - y + away * (float) Math.sin(turn));
                 blaze.narrow[p] = 0.5f * size;
                 blaze.wide[p] = size * between(0.7f, 1.2f);
                 blaze.puffs.rise[p] = 1.6f * pace;
@@ -502,6 +606,17 @@ public final class ShipFire {
                 roll(p, (float) Math.cos(turn), (float) Math.sin(turn), size / reach);
             }
         }
+    }
+
+    /** A place on a section in the world, from how far it is towards the bow and to the left. */
+    private static Spot place(Section on, float along, float across) {
+        float cos = (float) Math.cos(on.facing), sin = (float) Math.sin(on.facing);
+        return new Spot(on.x + along * cos - across * sin, on.y + along * sin + across * cos);
+    }
+
+    private static Spot turned(Spot spot, Spot centre, float angle) {
+        float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle), dx = spot.x - centre.x, dy = spot.y - centre.y;
+        return new Spot(centre.x + dx * cos - dy * sin, centre.y + dx * sin + dy * cos);
     }
 
     /** At least one. */

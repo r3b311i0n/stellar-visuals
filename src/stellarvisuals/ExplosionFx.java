@@ -9,6 +9,16 @@ import java.util.Random;
  */
 public final class ExplosionFx {
 
+    /** How a ship is lit while it blows up. */
+    public enum Flash {
+        /** With the white core, the wide light and the line across. */
+        OWN,
+        /** It goes up together with others, and one of them has the flash. More of them would add up to a white screen. */
+        SHARED,
+        /** A wreck, or a section that blows up after its ship. There is little left to burn. */
+        NONE
+    }
+
     /** A colour at the start and one at the end. */
     record Tint(float red, float green, float blue, float endRed, float endGreen, float endBlue) {
     }
@@ -117,11 +127,10 @@ public final class ExplosionFx {
      * @param facing     direction of the bow in radians
      * @param halfLength of the hull, along that direction
      * @param size       width of the fireball
-     * @param bright     with the white core, the wide light and the line across. Not for wrecks, and not for modules that go up
-     *                   together with their ship: their light would add up to a white screen
      */
     public void ship(float x, float y, float driftX, float driftY, float facing, float halfLength, float halfWidth, float size,
-                     boolean bright) {
+                     Flash flash) {
+        boolean bright = flash == Flash.OWN;
         float pace = pace(size);
         float room = room();
         if (bright) {
@@ -129,9 +138,11 @@ public final class ExplosionFx {
         } else {
             pulse(blaze.shine, FxTiles.GLOW, x, y, driftX, driftY, size * 2.2f, 0.62f, 0.04f, 1.5f * pace, 0f, GLOW);
         }
-        ring(x, y, driftX, driftY, size * 0.35f, size * (bright ? 2f : 1.5f), bright ? 0.85f : 0.60f, 0.58f * pace, 1f, 0.94f, 0.86f);
-        ShipFire.ordinary(this, random, x, y, driftX, driftY, new ShipFire.Section(x, y, facing, halfLength, halfWidth), size, bright);
-        embers(x, y, driftX, driftY, 0f, size, pace, count(8, room), count(10, room));
+        shockRing(x, y, driftX, driftY, size, pace, bright ? 2f : 1.5f, bright ? 0.85f : 0.60f);
+        ShipFire.ordinary(this, random, x, y, driftX, driftY, new ShipFire.Section(x, y, facing, halfLength, halfWidth, null), size, flash);
+        // On bright fire they would be yellow dots and lines. So embers come later, and sparks fly out from below it
+        embers(light, x, y, driftX, driftY, 0.5f * pace, size, pace, count(8, room), 0);
+        embers(blaze.shine, x, y, driftX, driftY, 0f, size, pace, 0, count(10, room));
     }
 
     private static float pace(float size) {
@@ -145,8 +156,8 @@ public final class ExplosionFx {
      */
     private void glare(float x, float y, float driftX, float driftY, float size, float pace, float share) {
         float wide = Math.min(size, LARGE + 0.4f * (size - LARGE));
-        pulse(light, FxTiles.FLASH, x, y, driftX, driftY, wide * 1.6f, share, 0.04f, 0.42f * pace, 0.15f, CORE);
-        // Behind the fire. In front of it, their light would turn orange into lemon yellow
+        // All of it lies behind the fire. In front of it, white light would turn orange into lemon yellow
+        pulse(blaze.shine, FxTiles.FLASH, x, y, driftX, driftY, wide * 1.6f, share, 0.04f, 0.42f * pace, 0.15f, CORE);
         pulse(blaze.shine, FxTiles.GLOW, x, y, driftX, driftY, wide * 1.4f, 0.80f * share, 0.04f, 0.75f * pace, 0.15f, CORE);
         pulse(blaze.shine, FxTiles.HALO, x, y, driftX, driftY, wide * 3.4f, 0.80f * share, 0.04f, 1.8f * pace, 0.1f, WIDE);
         // As long as the fire burns, or its edge would look cut out
@@ -154,20 +165,22 @@ public final class ExplosionFx {
         float line = share * (size - fireball(FLARE_FROM)) / (fireball(FLARE_FULL) - fireball(FLARE_FROM));
         if (line > 0f) {
             // Belongs to the white flash and goes with it. Over the fire alone it looks out of place
-            int p = pulse(light, FxTiles.FLARE, x, y, driftX, driftY, wide * 3.2f, 0.9f * Math.min(1f, line), 0.04f, 0.5f * pace, 0.1f, CORE);
-            light.angle[p] = 0f; // always level, like a line in a camera
-            light.stretch[p] = 0.22f;
-            light.life[p] = Math.min(light.life[p], LONGEST_FLARE);
+            int p = pulse(blaze.shine, FxTiles.FLARE, x, y, driftX, driftY, wide * 3.2f, 0.9f * Math.min(1f, line), 0.04f, 0.5f * pace, 0.1f, CORE);
+            blaze.shine.angle[p] = 0f; // always level, like a line in a camera
+            blaze.shine.stretch[p] = 0.22f;
+            blaze.shine.life[p] = Math.min(blaze.shine.life[p], LONGEST_FLARE);
         }
     }
 
     /** A ship larger than those of the game goes up, with all of its sections. See ShipFire for the parameters. */
-    public void giant(float x, float y, float driftX, float driftY, float extent, float grandeur, List<ShipFire.Section> sections) {
+    public void giant(float x, float y, float driftX, float driftY, float spin, float extent, float grandeur, List<ShipFire.Section> sections) {
         float share = 1f - 2f * grandeur, size = fireball(extent);
         if (share > 0f) {
-            glare(x, y, driftX, driftY, size, pace(size), share); // so that there is no leap between ordinary ships and the smallest giants
+            // So that there is no leap between ordinary ships and the smallest giants
+            glare(x, y, driftX, driftY, size, pace(size), share);
+            shockRing(x, y, driftX, driftY, size, pace(size), 2f, 0.85f * share);
         }
-        ShipFire.giant(this, random, x, y, driftX, driftY, extent, grandeur, sections);
+        ShipFire.giant(this, random, x, y, driftX, driftY, spin, extent, grandeur, sections);
     }
 
     /** A quick pop. There can be many at once, so it has to do with very little. */
@@ -177,7 +190,7 @@ public final class ExplosionFx {
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.2f, 0.5f, 0.7f, 1f, 0.62f, 0.32f);
         ball(x, y, driftX, driftY, size * 1.65f, pace, 3, FIGHTER_HEAT, 1f, 1f, FIGHTER_GREEN, FIGHTER_BLUE);
         smoke(x, y, driftX, driftY, 0.15f, size, pace, 1, 1f, SHIP_SMOKE);
-        embers(x, y, driftX, driftY, 0f, size * 1.4f, pace, 1, 1);
+        embers(light, x, y, driftX, driftY, 0f, size * 1.4f, pace, 1, 1);
     }
 
     /**
@@ -188,7 +201,7 @@ public final class ExplosionFx {
     public void breakUp(float x, float y, float driftX, float driftY, float radius) {
         float size = radius * 3f;
         light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size, 0.8f, 0.6f, 1f, 0.68f, 0.38f);
-        embers(x, y, driftX, driftY, 0f, size, 0.8f, 3, 12);
+        embers(light, x, y, driftX, driftY, 0f, size, 0.8f, 3, 12);
         smoke(x, y, driftX, driftY, 0f, size, 0.8f, 3, 1f, SHIP_SMOKE);
     }
 
@@ -215,7 +228,7 @@ public final class ExplosionFx {
     }
 
     /** Even in the largest battle something of each explosion has to be seen. */
-    float room() {
+    private float room() {
         return Math.min(smoke.room(0.33f), fire.room(0.33f));
     }
 
@@ -241,7 +254,7 @@ public final class ExplosionFx {
         }
     }
 
-    void smoke(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float alpha,
+    private void smoke(float x, float y, float driftX, float driftY, float delay, float size, float pace, int puffs, float alpha,
                        Tint tint) {
         for (int i = 0; i < puffs; i++) {
             float direction = TURN * (i + random.nextFloat()) / puffs;
@@ -261,30 +274,30 @@ public final class ExplosionFx {
         }
     }
 
-    void embers(float x, float y, float driftX, float driftY, float delay, float size, float pace, int handfuls, int streaks) {
+    private void embers(FxPool pool, float x, float y, float driftX, float driftY, float delay, float size, float pace, int handfuls, int streaks) {
         for (int i = 0; i < handfuls + streaks; i++) {
             boolean streak = i >= handfuls;
             float direction = between(0f, TURN);
             float slowdown = (streak ? 2.6f : 1.5f) / pace;
             float reach = streak ? between(0.35f, 0.75f) : between(0.05f, 0.35f);
-            int p = light.add(streak ? FxTiles.SPARK : FxTiles.EMBERS, x, y, driftX, driftY, delay + between(0f, 0.08f),
+            int p = pool.add(streak ? FxTiles.SPARK : FxTiles.EMBERS, x, y, driftX, driftY, delay + between(0f, 0.08f),
                     pace * (streak ? between(0.5f, 1.1f) : between(2.0f, 3.6f)));
-            light.push(p, direction, reach * size * slowdown, slowdown);
-            light.solid[p] = light.life[p] * 0.4f;
+            pool.push(p, direction, reach * size * slowdown, slowdown);
+            pool.solid[p] = pool.life[p] * 0.4f;
             if (streak) {
-                light.angle[p] = (float) Math.toDegrees(direction);
-                light.size[p] = size * between(0.07f, 0.12f);
-                light.stretch[p] = 0.5f;
-                light.alpha[p] = Math.min(1f, strength);
-                paint(light, p, STREAKS);
+                pool.angle[p] = (float) Math.toDegrees(direction);
+                pool.size[p] = size * between(0.07f, 0.12f);
+                pool.stretch[p] = 0.5f;
+                pool.alpha[p] = Math.min(1f, strength);
+                paint(pool, p, STREAKS);
             } else {
-                light.angle[p] = between(0f, 360f);
-                light.spin[p] = between(-25f, 25f);
-                light.size[p] = size * between(0.08f, 0.16f);
-                light.growth[p] = size * between(0.25f, 0.55f) * slowdown;
-                light.flicker[p] = 0.45f;
-                light.alpha[p] = Math.min(1f, 0.8f * strength);
-                paint(light, p, EMBERS);
+                pool.angle[p] = between(0f, 360f);
+                pool.spin[p] = between(-25f, 25f);
+                pool.size[p] = size * between(0.08f, 0.16f);
+                pool.growth[p] = size * between(0.25f, 0.55f) * slowdown;
+                pool.flicker[p] = 0.45f;
+                pool.alpha[p] = Math.min(1f, 0.8f * strength);
+                paint(pool, p, EMBERS);
             }
         }
     }
@@ -311,7 +324,7 @@ public final class ExplosionFx {
     }
 
     /** One picture that only fades. */
-    int light(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float life,
+    private int light(int tile, float x, float y, float driftX, float driftY, float delay, float size, float alpha, float life,
                       float red, float green, float blue) {
         return light(light, tile, x, y, driftX, driftY, delay, size, alpha, life, red, green, blue);
     }
@@ -326,7 +339,12 @@ public final class ExplosionFx {
         return p;
     }
 
-    void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life,
+    /** @param width at the end, compared to the fireball */
+    private void shockRing(float x, float y, float driftX, float driftY, float size, float pace, float width, float alpha) {
+        ring(x, y, driftX, driftY, size * 0.35f, size * width, alpha, 0.58f * pace, 1f, 0.94f, 0.86f);
+    }
+
+    private void ring(float x, float y, float driftX, float driftY, float from, float to, float alpha, float life,
                       float red, float green, float blue) {
         int p = light(FxTiles.RING, x, y, driftX, driftY, 0f, from, alpha, life, red, green, blue);
         light.drag[p] = 2.2f / life;
@@ -342,11 +360,11 @@ public final class ExplosionFx {
     }
 
     /** At least one. */
-    static int count(float full, float room) {
+    private static int count(float full, float room) {
         return Math.max(1, Math.round(full * room));
     }
 
-    float between(float low, float high) {
+    private float between(float low, float high) {
         return low + (high - low) * random.nextFloat();
     }
 }

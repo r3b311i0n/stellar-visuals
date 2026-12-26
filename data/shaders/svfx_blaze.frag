@@ -59,7 +59,7 @@ void main() {
 		// The heat of the whole fire at this place, with a few large masses that go out sooner than others
 		float mass = texture2D(boil, where.xy * 0.30 + ship * vec2(0.137, 0.371)).g - 0.5;
 		float away = min(1.25, length(where.xy) + 0.70 * mass);
-		float clock = where.w * (0.56 + 1.16 * away * away) / 2.1;
+		float clock = max(0.0, where.w) * (0.56 + 1.16 * away * away) / 2.1;
 		float whole = (0.96 - 0.20 * away * away) / (1.0 + pow(clock, 1.7)) + 1.2 * exp(-5.5 * where.w); // white at first
 		float cooled = smoothstep(0.15, 1.0, clock);
 		// Deeper clefts flicker too much while the fire rolls (tools/check_flash.py)
@@ -74,10 +74,10 @@ void main() {
 		float emerging = 1.0 - gl_Color.r;
 		cover *= min(1.0, 8.0 * gl_Color.r) * smoothstep(1.4 * emerging - 0.45, 1.4 * emerging + 0.05, 1.0 - r2 + 0.35 * (pattern - 0.5));
 		// Soot is not as dense as fire
-		cover *= 1.0 - 0.45 * smoothstep(0.24, 0.06, heat) * smoothstep(0.3, 0.7, over);
+		cover *= 1.0 - 0.45 * (1.0 - smoothstep(0.06, 0.24, heat)) * smoothstep(0.3, 0.7, over);
 		// Thin gas is about as hot as what is around it, at the rim always orange. Thin soot in front of bright fire would look grey,
-		// thin yellow gas in front of smoke olive
-		float least = min(0.38, whole * (0.18 + 0.80 * whole)), most = max(0.36, 1.1 * whole);
+		// thin yellow gas in front of smoke olive. Not around thick soot, or that would have a glowing outline
+		float least = min(0.38, whole * (0.18 + 0.80 * whole)) * smoothstep(0.10, 0.30, heat), most = max(0.36, 1.1 * whole);
 		heat = mix(clamp(heat, least, most), heat, smoothstep(0.65, 1.0, cover));
 		dense = 0.96;
 	} else if (state.w > 0.5) {

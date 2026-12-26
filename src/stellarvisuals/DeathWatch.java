@@ -87,6 +87,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final float scale;
         final Vector2f location, velocity;
         final float facing, halfLength, halfWidth;
+        /** How fast it turns, in radians per second. Nothing stops a wreck. */
+        final float spin;
         /** Size of the ship, or of what is left of it, see ShipSize. */
         final float extent;
         /** Width of the fireball. */
@@ -103,6 +105,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             velocity = new Vector2f(ship.getExplosionVelocityOverride() != null
                     ? ship.getExplosionVelocityOverride() : ship.getVelocity());
             facing = (float) Math.toRadians(ship.getFacing());
+            spin = (float) Math.toRadians(ship.getAngularVelocity());
             // They also keep the picture of the whole ship. For ships of the game the radius is 0.7 times as large as their size
             ShipSize seen = measure(ship);
             halfLength = wreck ? 0.7f * ship.getCollisionRadius() : seen.length / 2f;
@@ -272,7 +275,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     private void explode(ShipAPI ship, Death death) {
         Death whole = death.parent == null ? null : pending.get(death.parent);
         if (whole != null && whole.giant != null && whole.giant.ships.contains(ship)) {
-            return; // part of that explosion. The section whose loss brought a station down isn't
+            return; // part of that explosion. The section whose loss brought a station down isn't, but the game reports it first,
+                    // so its fire lies below the great one
         }
         death.bright = isBright(death);
         if (!death.small) {
@@ -282,7 +286,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         Giant giant = death.giant;
         if (giant != null) {
             // Also outside the view. It lasts so long that the view can get there
-            fx.giant(giant.middle.x, giant.middle.y, drift.x, drift.y, giant.extent, giant.grandeur, giant.sections);
+            fx.giant(giant.middle.x, giant.middle.y, drift.x, drift.y, death.spin, giant.extent, giant.grandeur, giant.sections);
             return;
         }
         if (!engine.getViewport().isNearViewport(at, death.size * 1.2f)) {
@@ -292,8 +296,17 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
             fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.size, death.bright);
+                    death.size, flash(death));
         }
+    }
+
+    private ExplosionFx.Flash flash(Death death) {
+        if (death.bright) {
+            return ExplosionFx.Flash.OWN;
+        }
+        // The ship of a section is only pending if it dies in this very hit
+        boolean alone = death.wreck || death.parent.isHulk() && !pending.containsKey(death.parent);
+        return alone ? ExplosionFx.Flash.NONE : ExplosionFx.Flash.SHARED;
     }
 
     /** Has to run before GraphicsLib's part of the frame, so call it from a layered plugin. */

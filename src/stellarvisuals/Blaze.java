@@ -18,7 +18,7 @@ public final class Blaze {
     public final FxPool puffs;
     /** Light on the space around the fire, drawn below it: on top it would wash out the billows. And the white flash above all. */
     public final FxPool glow, flash;
-    /** The wide light of ordinary ships. It adds up, so that ships beside them don't vanish in it. */
+    /** The wide light and the sparks of ordinary ships. It adds up, so that ships beside them don't vanish in it. */
     public final FxPool shine;
     /** Small pieces of hull fly below the fire, so that they shoot out of it. Large ones fly above, dark in front of all the light. */
     public final FxPool pieces, chunks;
@@ -42,7 +42,7 @@ public final class Blaze {
         this.puffs = new FxPool(puffs);
         this.glow = new FxPool(12 * rings); // also at each of the last fires
         this.flash = new FxPool(4 * rings);
-        this.shine = new FxPool(3 * ships);
+        this.shine = new FxPool(15 * ships);
         this.pieces = new FxPool(pieces);
         this.chunks = new FxPool(pieces / 4);
         this.trails = new Trails(pieces + pieces / 4);
@@ -123,7 +123,7 @@ public final class Blaze {
      * @param seconds since the explosion, as if it were a super-capital, see {@link Ships#cooling}
      */
     static float heat(float own, float away, float seconds) {
-        float clock = seconds * (0.56f + 1.16f * away * away) / 2.1f, cooled = Math.min(1f, clock);
+        float clock = Math.max(0f, seconds) * (0.56f + 1.16f * away * away) / 2.1f, cooled = Math.min(1f, clock);
         float whole = (0.96f - 0.20f * away * away) / (1f + (float) Math.pow(clock, 1.7)) + 1.2f * (float) Math.exp(-5.5f * seconds);
         return whole * 1.08f * (float) Math.pow(Math.min(own / 1.08f, 1.06f), 1f + 1.6f * cooled);
     }
@@ -149,7 +149,7 @@ public final class Blaze {
         }
 
         int add(float atX, float atY, float drifX, float drifY, float seconds, float number) {
-            for (int tries = 1; tries < capacity && life[next] > 0f; tries++) {
+            for (int tries = 1; tries <= capacity && life[next] > 0f; tries++) { // once around is the oldest
                 next = (next + 1) % capacity;
             }
             int i = next;

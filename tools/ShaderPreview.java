@@ -2969,7 +2969,7 @@ public class ShaderPreview {
                 for (float t = 0f; t < time; t += 1 / 60f) {
                     damage.advance(1 / 60f);
                     for (int i = 1; i < ships; i += 3) {
-                        damaged[i].advance(damage, shipX(i), shipY(i), i < 16 ? 90f : 270f);
+                        damaged[i].advance(damage, shipX(i), shipY(i), i < 16 ? 90f : 270f, null);
                     }
                 }
             }
@@ -3329,8 +3329,9 @@ public class ShaderPreview {
      * A ship that has lost armour, ten seconds after the last hit: hurt:hull:seconds:look[:option...], or "strip" for four moments,
      * or "film6" for six seconds with 30 pictures each, see tools/film.sh.
      * Looks: vanilla (the game's damage marks with their flicker, and its engine flames), ours, or plain (ours without the smoke).
-     * Options: hull0.2 (share of its hull that is left), moves (at its usual speed, or speed80), turns, module, bright, black, white, weapon (one that
-     * is disabled, with GraphicsLib's smoke), only (without the ship), seed3 (other holes), and a number for the zoom. MEASURE=600 in front prints the time per frame.
+     * Options: hull0.2 (share of its hull that is left), moves (at its usual speed, or speed80), turns, module, bright, black, white, only (without the ship), seed3 (other holes),
+     * weapon, weapons or allweapons (one, three or all of its guns are knocked out: with GraphicsLib's smoke for vanilla, otherwise ours), back4.5 (they work
+     * again after that many seconds), and a number for the zoom. MEASURE=600 in front prints the time per frame.
      */
     static class Hurts {
         static final float DT = 1 / 60f;
@@ -3424,9 +3425,9 @@ public class ShaderPreview {
             }
 
             /** @param facing in degrees */
-            void advance(stellarvisuals.HurtFx fx, float x, float y, float facing) throws Exception {
+            void advance(stellarvisuals.HurtFx fx, float x, float y, float facing, stellarvisuals.HurtPlaces.Neighbour gun) throws Exception {
                 marks();
-                places.advance(DT, false, x, y, (float) Math.toRadians(facing), hull, armour, 1f, null, fx);
+                places.advance(DT, false, x, y, (float) Math.toRadians(facing), hull, armour, 1f, gun, fx);
             }
 
             /** Like renderers.damage.D and G: the marks cool down, and each flashes by itself now and then, more often with less hull. */
@@ -3541,6 +3542,9 @@ public class ShaderPreview {
             final stellarvisuals.HurtFx fx;
             final Random random = new Random(9);
             final List<float[]> puffs = new ArrayList<>();
+            final stellarvisuals.GunSmoke gunSmoke = new stellarvisuals.GunSmoke(new Random(4), Booms.STRENGTH);
+            final List<Mount> out = new ArrayList<>();
+            final List<stellarvisuals.GunSmoke.Gun> guns = new ArrayList<>();
             float x = 0f, y = 0f, facing = 90f;
             int steps = 0;
 
@@ -3552,12 +3556,61 @@ public class ShaderPreview {
 
         static final Map<String, Course> courses = new HashMap<>();
 
+        /** Where a gun can be, forward and to the left of the ship's centre. */
+        record Mount(float forward, float left, float angle, String type, String size) {}
+
+        static List<Mount> mounts(String name) throws Exception {
+            List<Mount> result = new ArrayList<>();
+            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            for (String part : json.substring(json.indexOf("\"weaponSlots\"")).split("\\{")) {
+                if (!part.contains("\"mount\"") || part.contains("HIDDEN")) continue;
+                String type = Booms.find(part, "\"type\":\\s*\"([A-Z_]+)");
+                if (List.of("SYSTEM", "DECORATIVE", "LAUNCH_BAY", "BUILT_IN", "STATION_MODULE").contains(type)) continue;
+                String[] at = Booms.find(part, "\"locations\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
+                result.add(new Mount(Float.parseFloat(at[0]), Float.parseFloat(at[1]), Float.parseFloat(Booms.find(part, "\"angle\":\\s*([-0-9.]+)")), type,
+                        Booms.find(part, "\"size\":\\s*\"([A-Z]+)")));
+            }
+            return result;
+        }
+
+        /** LOW_TECH, MIDLINE or HIGH_TECH. */
+        static String style(String name) throws Exception {
+            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            return Booms.find(json.substring(json.lastIndexOf("\"style\"")), "\"style\":\\s*\"([A-Z_]+)");
+        }
+
+        static void knockOut(Course course, List<String> options) throws Exception {
+            List<Mount> all = mounts(course.ship.name);
+            int count = options.contains("weapon") ? 1 : options.contains("weapons") ? 3 : options.contains("allweapons") ? all.size() : 0;
+            // The largest first, and rather at the sides than at the bow
+            all.sort(java.util.Comparator.comparingDouble(m -> -("SML".indexOf(m.size().charAt(0)) * 100 + Math.abs(m.left()) - 0.3 * Math.abs(m.forward()))));
+            for (int i = 0; i < Math.min(count, all.size()); i++) {
+                Mount m = all.get(count == 3 ? i * Math.max(1, (all.size() - 1) / 3) : i);
+                course.out.add(m);
+                course.guns.add(new stellarvisuals.GunSmoke.Gun(course.ship.key, stellarvisuals.GunSmoke.Size.valueOf(m.size()), m.forward(), m.left(), course.ship.outline));
+            }
+        }
+
+        /** So that one can judge whether a gun can still be seen. With the bow up. */
+        static void guns(String name) throws Exception {
+            for (Mount m : mounts(name)) {
+                String kind = m.type().equals("MISSILE") ? "MISSILE" : m.type().equals("BALLISTIC") ? "BALLISTIC" : "ENERGY";
+                Path file = core.resolve("graphics/weapons/" + switch (kind + m.size().charAt(0)) {
+                    case "MISSILES" -> "breach_srm_rack_turret.png"; case "MISSILEM" -> "breach_srm_pod_turret.png"; case "MISSILEL" -> "cyclone_reaper_launcher_turret_base.png";
+                    case "BALLISTICS" -> "flechette_turret_base.png"; case "BALLISTICM" -> "heavy_autocannon_turret_base.png"; case "BALLISTICL" -> "hellbore_cannon_turret_base.png";
+                    case "ENERGYS" -> "burstpd_turret_base.png"; case "ENERGYM" -> "graviton_beam_turret_base.png"; default -> "autopulse_laser_turret_base.png"; });
+                BufferedImage img = ImageIO.read(file.toFile());
+                Rocks.picture(file, -m.left(), m.forward(), img.getWidth(), img.getHeight(), m.angle(), Color.WHITE, 1f, false);
+            }
+        }
+
         static void draw(String name, float time, String look, List<String> options) throws Exception {
-            float hull = 0.2f, zoom = 0f, speed = 0f, turning = 0f;
+            float hull = 0.2f, zoom = 0f, speed = 0f, turning = 0f, back = Float.MAX_VALUE;
             int seed = 1;
             for (String option : options) {
                 if (option.matches("hull[0-9.]+")) hull = Float.parseFloat(option.substring(4));
                 if (option.matches("speed[0-9.]+")) speed = Float.parseFloat(option.substring(5));
+                if (option.matches("back[0-9.]+")) back = Float.parseFloat(option.substring(4));
                 if (option.matches("seed[0-9]+")) seed = Integer.parseInt(option.substring(4));
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
             }
@@ -3567,6 +3620,7 @@ public class ShaderPreview {
                 course = new Course(new Ship(name, hull, seed, options.contains("module")),
                         new stellarvisuals.HurtFx(new Random(seed), Booms.STRENGTH));
                 courses.put(key, course);
+                knockOut(course, options);
             }
             Ship ship = course.ship;
             var fx = course.fx;
@@ -3592,7 +3646,6 @@ public class ShaderPreview {
             } else {
                 Booms.backdrop(zoom, options.contains("bright"));
             }
-            float gunX = 0.18f * ship.body.width(), gunY = 0.12f * ship.body.height();
             Random random = course.random;
             List<float[]> puffs = course.puffs;
             // Up, or in a circle. The view follows the ship
@@ -3602,16 +3655,25 @@ public class ShaderPreview {
                 x += speed * DT * (float) Math.cos(Math.toRadians(facing));
                 y += speed * DT * (float) Math.sin(Math.toRadians(facing));
                 fx.advance(DT);
-                ship.advance(fx, x, y, facing);
-                course.steps = i;
-                if (options.contains("weapon") && i % 6 == 0) { // GraphicsLib: a dark and a grey puff every 0.1 s
-                    float cos = (float) Math.cos(Math.toRadians(facing - 90)), sin = (float) Math.sin(Math.toRadians(facing - 90));
-                    float atX = x + gunX * cos - gunY * sin, atY = y + gunX * sin + gunY * cos;
-                    for (int kind = 0; kind < 2; kind++) {
-                        double way = 2 * Math.PI * random.nextFloat();
-                        float fast = 5f * random.nextFloat(), wide = (48f + 24f * random.nextFloat()) * (kind == 0 ? 1f : 0.5f);
-                        puffs.add(new float[]{atX, atY, fast * (float) Math.cos(way), fast * (float) Math.sin(way), i * DT, kind == 0 ? 4f : 3f, wide, kind});
+                float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing)), nowX = x, nowY = y;
+                boolean isOut = i * DT < back;
+                List<Mount> out = course.out;
+                ship.advance(fx, x, y, facing, (toX, toY) -> {
+                    for (Mount m : out) { // see SmokeRenderer
+                        float reach = switch (m.size()) { case "SMALL" -> 25f; case "MEDIUM" -> 35f; default -> 55f; };
+                        if (isOut && Math.hypot(nowX + m.forward() * cos - m.left() * sin - toX, nowY + m.forward() * sin + m.left() * cos - toY) < reach) {
+                            return true;
+                        }
                     }
+                    return false;
+                });
+                course.gunSmoke.advance(DT);
+                for (var gun : course.guns) {
+                    course.gunSmoke.advance(gun, isOut, false, x, y, (float) Math.toRadians(facing), DT);
+                }
+                course.steps = i;
+                if (isOut && i % 6 == 0) {
+                    oldSmoke(course, x, y, facing, i * DT);
                 }
             }
             course.x = x;
@@ -3623,6 +3685,9 @@ public class ShaderPreview {
                 GL11.glTranslatef(x, y, 0f);
                 GL11.glRotatef(facing - 90f, 0f, 0f, 1f);
                 ship.picture();
+                if (!course.out.isEmpty()) {
+                    guns(name);
+                }
                 GL11.glPopMatrix();
                 Engines.start = 3f;
                 Engines.alpha = 1f;
@@ -3636,13 +3701,59 @@ public class ShaderPreview {
                 effects(fx);
                 System.out.printf("%s %.2f s: smokes in %d places. Most in use: %s%n", name, time, ship.places.smoking(), fx);
             }
-            for (float[] p : puffs) {
-                float age = time - p[4];
-                if (age < p[5]) {
-                    Color colour = p[7] == 0f ? new Color(25, 12, 2) : new Color(88, 75, 65);
-                    float wide = p[6] * (1f + 0.25f * age / p[5]);
-                    Rocks.picture(core.resolve("graphics/fx/smoke32.png"), p[0] + p[2] * age, p[1] + p[3] * age, wide, wide, 0f, colour,
-                            0.098f * (1f - age / p[5]), false);
+            if (look.equals("vanilla")) {
+                for (float[] p : course.puffs) {
+                    float age = time - p[4];
+                    if (age >= 0f && age < p[5]) {
+                        float wide = p[6] * (1f + 0.25f * age / p[5]), bright = age < p[9] ? age / p[9] : (p[5] - age) / (p[5] - p[9]);
+                        Rocks.picture(core.resolve("graphics/fx/smoke32.png"), p[0] + p[2] * age, p[1] + p[3] * age, wide, wide, p[7] + p[8] * age,
+                                new Color((int) p[10], (int) p[11], (int) p[12]), (int) (25f * bright) / 255f, false);
+                    }
+                }
+            } else if (!look.equals("plain")) {
+                gunEffects(course.gunSmoke, x, y, facing);
+                if (!course.out.isEmpty()) {
+                    System.out.printf("%s: %d guns out. Most in use: %s%n", name, course.out.size(), course.gunSmoke);
+                }
+            }
+        }
+
+        static void gunEffects(stellarvisuals.GunSmoke fx, float x, float y, float facing) throws Exception {
+            for (var spots : List.of(fx.soot, fx.glow)) {
+                for (int i = 0; i < spots.pool.capacity; i++) {
+                    spots.place(i, x, y, (float) Math.toRadians(facing), 1f);
+                }
+            }
+            drawGuns(fx);
+        }
+
+        static void drawGuns(stellarvisuals.GunSmoke fx) throws Exception {
+            int smoke = Booms.sheet("smoke"), light = Booms.sheet("light");
+            var batch = new stellarvisuals.FxBatch();
+            batch.begin(-1e5f, -1e5f, 2e5f, 2e5f, 1f);
+            batch.drawSmoke(fx.soot.pool, smoke);
+            batch.drawLight(fx.glow.pool, light);
+            batch.drawSmoke(fx.smoke, smoke);
+            batch.end();
+        }
+
+        /** GraphicsLib's, a dark and a lighter puff every 0.1 s: WeaponDamageSmoke, drawn by the game's DetailedSmokeParticle. Colours are those of ShipColors. */
+        static void oldSmoke(Course course, float x, float y, float facing, float time) throws Exception {
+            Random random = course.random;
+            float smokeSize = 0.8f + 0.4f * random.nextFloat();
+            int[] c = switch (style(course.ship.name)) { case "LOW_TECH" -> new int[]{25, 12, 2}; case "HIGH_TECH" -> new int[]{10, 16, 25}; default -> new int[]{25, 14, 7}; };
+            float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
+            for (Mount m : course.out) {
+                float large = smokeSize * switch (m.size()) { case "SMALL" -> 1f; case "MEDIUM" -> 1.5f; default -> 2.5f; };
+                for (int kind = 0; kind < 2; kind++) {
+                    double way = 2 * Math.PI * random.nextFloat();
+                    float fast = 5f * (float) Math.sqrt(random.nextFloat()), jitter = kind == 0 ? 10f : 30f, lighter = kind == 0 ? 0f : 63f;
+                    float[] p = {x + m.forward() * cos - m.left() * sin, y + m.forward() * sin + m.left() * cos, fast * (float) Math.cos(way), fast * (float) Math.sin(way),
+                            time, kind == 0 ? 4f : 3f, (kind == 0 ? 40f : 20f) * large, 360f * random.nextFloat(), 140f * random.nextFloat() - 70f, 0.5f * random.nextFloat(), 0f, 0f, 0f};
+                    for (int i = 0; i < 3; i++) {
+                        p[10 + i] = Math.max(0f, c[i] + lighter + (random.nextFloat() - 0.5f) * jitter);
+                    }
+                    course.puffs.add(p);
                 }
             }
         }
@@ -3676,7 +3787,43 @@ public class ShaderPreview {
                     }
                 }
                 System.out.printf("%d x %s: %.3f ms to move, %.3f ms to draw, %s%n", count, name, moved / 1e6 / times, drawn / 1e6 / times, fx);
+                measureGuns(ships, zoom, times);
             }
+        }
+
+        /** The same ships with all their guns knocked out at once. */
+        static void measureGuns(List<Ship> ships, float zoom, int times) throws Exception {
+            var fx = new stellarvisuals.GunSmoke(new Random(2), 1f);
+            List<Mount> mounts = mounts(ships.get(0).name);
+            List<stellarvisuals.GunSmoke.Gun> guns = new ArrayList<>();
+            long start = System.nanoTime();
+            for (Ship ship : ships) {
+                for (Mount m : mounts) {
+                    guns.add(new stellarvisuals.GunSmoke.Gun(ship, stellarvisuals.GunSmoke.Size.valueOf(m.size()), m.forward(), m.left(), ship.outline));
+                }
+            }
+            long found = System.nanoTime() - start, moved = 0, drawn = 0;
+            for (int n = -360; n < times; n++) {
+                start = System.nanoTime();
+                fx.advance(DT);
+                for (int i = 0; i < guns.size(); i++) {
+                    int s = i / mounts.size();
+                    fx.advance(guns.get(i), true, false, ((s % 6 + 0.5f) / 6 - 0.5f) * TILE / zoom, ((s / 6 + 0.5f) / 5 - 0.5f) * TILE / zoom, 1f, DT);
+                }
+                long middle = System.nanoTime();
+                if (n >= 0) {
+                    GL11.glFinish();
+                    long before = System.nanoTime();
+                    drawGuns(fx);
+                    GL11.glFinish();
+                    moved += middle - start;
+                    drawn += System.nanoTime() - before;
+                } else if (n >= -60) {
+                    drawGuns(fx);
+                }
+            }
+            System.out.printf("   %d guns out: %.2f ms once to find the way off the hull, %.3f ms to move, %.3f ms to draw, %s%n", guns.size(), found / 1e6,
+                    moved / 1e6 / times, drawn / 1e6 / times, fx);
         }
 
         /** In the same order as SmokeRenderer. */

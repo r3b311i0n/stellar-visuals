@@ -116,8 +116,8 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Preview: `storm:cloud:strip:ours`, `storm:strike:0.06:ours:2`, `storm:push:...`, with `vanilla` for the game's flash alone.
 
 ## Combat effects
-- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces` and `HurtFx` are shared with the preview tool and must not import game classes.
-- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`, smoke on damaged ships `ShipSmoke`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
+- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces`, `HurtFx` and `GunSmoke` are shared with the preview tool and must not import game classes.
+- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`, smoke on damaged ships and knocked out guns `ShipSmoke`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
 - **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
 - Ships with a scale of 0.005 or less or a flash colour override have an explosion of their own from a script. Leave them alone.
 - GraphicsLib's glow is suppressed for one frame per death. Longer would also remove its burning wrecks.
@@ -139,7 +139,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Glowing metal and dark spots belong to a ship (`HullSpots`) and move with it, also with a whole wreck. When it breaks (`isPiece()`), they fly on and fade within 0.8 s. Weapon pools never replace a visible particle, new hits make less instead. Explosion pools replace the oldest.
 - Alien weapons are recognised by `BlastWatch.ALIEN`, shots without a weapon by the tags of their ship. Ships without debris or damage explosions (Dwellers) get no effect on the hull.
 - `tools/make_effects.py` makes the pictures in `graphics/svfx/fx/`. Preview scenes: `boom:<hull>:strip:ours`, `blast:<projectile>:strip:ours`, `engines:<hull>:strip:ours` (with `rgb25-100-255-180` for the colour of a modded engine), `trails:straight:ours`, and `hit:`, `beamhit:`, `muzzle:`, `hitload:` for weapons, `hurt:` for damaged ships (all listed in `ShaderPreview.java`), with `vanilla` for the game's version. Build first, the preview uses the classes in the jar.
-- The log has one line per fight for each effect, `restored late` should be 0, `unclear` near 0. Effects hand their line to `BattleLog.add` and never write it themselves: `isCombatOver()` stays false in simulations and after "Claim Victory", so `BattleLog` keeps the text and writes it when the campaign, the title screen or the next fight appears.
+- The log has one line per fight for each effect, `restored late` should be 0, `unclear` near 0, and most ships below half hull should have smoked. Effects hand their line to `BattleLog.add` and never write it themselves: `isCombatOver()` stays false in simulations and after "Claim Victory", so `BattleLog` keeps the text and writes it when the campaign, the title screen or the next fight appears.
 - Modules of a moving ship have speed 0 in the game. Take speed and turning from the parent ship (`HitListener.spot`).
 
 ## Smoke on damaged ships
@@ -150,11 +150,21 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Smoke lies above ships and shields (`CONTRAILS_LAYER`, below fighters, missiles, shots and marks), so it has to stay thin: together at most 0.45 opaque. Measure that after making anything denser, standing ships are the worst case.
 - Space is nearly black, dark smoke is invisible there. It turns mid-grey as it drifts off. Large ships are slow, so it has to be pushed off over the nearest edge or it just covers the ship.
 - Fog of war doesn't hide ships in a battle, transparency and two flags do (`isHidden`). A ship that fades out must not be given away.
-- GraphicsLib's smoke at disabled weapons is far stronger than ours. Places near one wait until it is gone.
+- Knocked out guns smoke far more than the hull. New places keep away from them if another one is open, but a gun must never silence a ship: under fire some gun is nearly always out. Places used to wait near one, and frigates then hardly ever smoked (0.13.0).
 - Never on fighters, wrecks, aliens and the bodies of stations (their modules smoke).
 - Ships outside the view smoke too. The view can move and zoom while the game is paused, and ships that come into it then would have no smoke.
 - Cost on the test computer: 0.1 ms per frame for one ship, up to 0.4 ms for 15 to 30 badly damaged capital ships.
 - Judge it in motion: `sh tools/film.sh out.mp4 hurt:eagle:film6:vanilla:moves hurt:eagle:film6:ours:moves` (needs ffmpeg, about 12 s). `MEASURE=300` with a `hurt:` scene prints the time per frame. `hitload:4:ours:hurt` shows a large battle with damaged ships.
+
+## Smoke at knocked out guns
+`GunSmokeRenderer` finds the guns and takes the place of GraphicsLib's `WeaponDamageSmoke`, `GunSmoke` holds the look.
+- Chosen by the user on 2026-12-26 from three drafts, "soot and glow", then made 50% thicker: a blackened gun with small dark red cracks, and smoke that starts narrow and dense at the gun and gets wide and light. GraphicsLib's hid the gun and much of the ship, and marked nothing on a moving one.
+- **It tells the player which gun is out.** That is what the soot is for. Cracks must not look like holes in the hull (wide, orange) or like lamps (round, bright), both were tried.
+- `replaceOld` removes GraphicsLib's plugin from the battle, which makes a new one each time. Only after our renderer was added, and `giveUp` puts it back. If the player turned weapon smoke off in GraphicsLib, there is none of ours either.
+- `isDisabled()` is also true for guns that scripts of alien weapons switch off without damage (`isForceDisabled`) and for guns that are out for good. Neither smokes. The scripts also do that to guns that are knocked out already, those stay marked until they are repaired (`isStillOut`).
+- Not on fighters (one gun's smoke is larger than they are) and Dwellers. On Omega and Threat ships it does, because GraphicsLib's did.
+- Preview: `hurt:eagle:6:ours:weapon`, `weapons` for three guns, `allweapons`, `back3` for guns that work again after 3 seconds, with `vanilla` for GraphicsLib's. At its densest spot (the 50th densest pixel) a small or medium gun hides about 0.85 of what is behind it, a large one 0.91, GraphicsLib's 0.94. Don't make it denser. Measure it with `only:white`, `only:black` and `hull0.9` (no smoke from the hull), on the Eagle and the Onslaught.
+- Cost on the test computer: 0.2 ms per frame for 22 guns, 0.6 ms for 330. Finding the way off the hull takes up to 0.2 ms per gun, so only 4 new ones per look.
 
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.

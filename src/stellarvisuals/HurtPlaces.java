@@ -31,8 +31,6 @@ public final class HurtPlaces {
 
     /** Seconds between two looks at the armour. */
     private static final float PAUSE = 0.5f;
-    /** Seconds after which a place smokes again when something else there has stopped smoking. */
-    private static final float WAIT = 3f;
     /** Units per second. Nothing flies that fast, so the ship has jumped. */
     private static final float JUMP = 1000f;
 
@@ -53,7 +51,6 @@ public final class HurtPlaces {
         /** Where it was in the last frame, if it is known. */
         float x, y;
         boolean known = false;
-        float quietUntil = 0f;
 
         Place(int cell, float wayOut) {
             this.cell = cell;
@@ -97,7 +94,7 @@ public final class HurtPlaces {
         for (int c = 0; c < columns; c++) {
             for (int r = 0; r < rows; r++) {
                 float x = (r - below + 0.5f) * cellSize, y = (leftOf - c - 0.5f) * cellSize;
-                if (isInside(x, y) && distanceToEdge(x, y) >= INSIDE) {
+                if (isInside(outline, x, y) && distanceToEdge(outline, x, y) >= INSIDE) {
                     column[found] = c;
                     row[found] = r;
                     forward[found] = x;
@@ -117,7 +114,7 @@ public final class HurtPlaces {
         nextLook = PAUSE * random.nextFloat(); // not all ships in the same frame
     }
 
-    private boolean isInside(float x, float y) {
+    private static boolean isInside(float[] outline, float x, float y) {
         boolean inside = false;
         for (int i = 0; i + 3 < outline.length; i += 4) {
             float y1 = outline[i + 1], y2 = outline[i + 3];
@@ -128,7 +125,7 @@ public final class HurtPlaces {
         return inside;
     }
 
-    private float distanceToEdge(float x, float y) {
+    private static float distanceToEdge(float[] outline, float x, float y) {
         float nearest = Float.MAX_VALUE;
         for (int i = 0; i + 3 < outline.length; i += 4) {
             float x1 = outline[i], y1 = outline[i + 1], alongX = outline[i + 2] - x1, alongY = outline[i + 3] - y1;
@@ -142,14 +139,18 @@ public final class HurtPlaces {
     /**
      * The nearest point of the outline would be simpler, but behind it there can be more hull, for example beside a slanted notch.
      *
-     * @return in radians from the bow
+     * @param from units from here that are known to be hull
+     * @return in radians from the bow. For a place that isn't on the hull, away from the ship's centre
      */
-    float wayOut(int cell) {
+    static float wayOut(float[] outline, float x, float y, float from) {
+        if (!isInside(outline, x, y)) { // guns often stick out over the edge
+            return (float) Math.atan2(y, x);
+        }
         float shortest = 600f, result = (float) Math.PI;
         for (int i = 0; i < WAYS; i++) {
             float direction = (float) (2 * Math.PI * i / WAYS), cos = (float) Math.cos(direction), sin = (float) Math.sin(direction);
-            for (float d = INSIDE; d < shortest; d += 2f) {
-                if (!isInside(forward[cell] + d * cos, left[cell] + d * sin) && !isInside(forward[cell] + (d + CLEAR) * cos, left[cell] + (d + CLEAR) * sin)) {
+            for (float d = from; d < shortest; d += 2f) {
+                if (!isInside(outline, x + d * cos, y + d * sin) && !isInside(outline, x + (d + CLEAR) * cos, y + (d + CLEAR) * sin)) {
                     shortest = d;
                     result = direction;
                 }
@@ -171,7 +172,8 @@ public final class HurtPlaces {
      * @param hull      share of its hull that is left
      * @param armour    by column and row. Only read, because the game fights with it
      * @param full      the most a cell can have
-     * @param neighbour null if there is none
+     * @param neighbour what to stay away from if there is a choice, or null. Never a reason not to smoke: ships under fire nearly
+     *                  always have disabled weapons
      */
     public void advance(float seconds, boolean hidden, float x, float y, float facing, float hull, float[][] armour, float full,
                         Neighbour neighbour, HurtFx fx) {
@@ -183,7 +185,8 @@ public final class HurtPlaces {
         boolean looks = time >= nextLook;
         if (looks) {
             nextLook = time + PAUSE;
-            choose(hull, armour, full);
+            choose(hull, armour, full, neighbour == null ? null : (forward, left) ->
+                    neighbour.smokesAt(x + forward * cos - left * sin, y + forward * sin + left * cos));
         }
         int allowed = wanted(hull - MARGIN);
         for (int i = 0; i < most; i++) {
@@ -198,11 +201,8 @@ public final class HurtPlaces {
             place.x = atX;
             place.y = atY;
             place.known = true;
-            if (looks && neighbour != null && neighbour.smokesAt(atX, atY)) {
-                place.quietUntil = time + WAIT;
-            }
             boolean lasts = i < allowed && armour[column[cell]][row[cell]] <= CLOSED * full;
-            float target = lasts && time >= place.quietUntil ? 1f : 0f;
+            float target = lasts ? 1f : 0f;
             place.strength = target > place.strength ? Math.min(target, place.strength + seconds) : Math.max(target, place.strength - seconds);
             if (!lasts && place.strength <= 0f) {
                 places[i] = null;
@@ -217,21 +217,22 @@ public final class HurtPlaces {
         return hull >= SMOKES ? 0 : 1 + (int) ((most - 1) * Math.min(1f, (SMOKES - hull) / (SMOKES - ALL)) + 0.001f);
     }
 
-    private void choose(float hull, float[][] armour, float full) {
+    /** @param neighbour here with places on the ship, forward and to the left of its centre */
+    private void choose(float hull, float[][] armour, float full, Neighbour neighbour) {
         int wanted = wanted(hull);
         for (int i = 0; i < wanted; i++) {
             if (places[i] == null) {
-                int cell = best(armour, full);
+                int cell = best(armour, full, neighbour);
                 if (cell < 0) {
                     return; // nothing is open. It has lost its hull in another way
                 }
-                places[i] = new Place(cell, wayOut(cell));
+                places[i] = new Place(cell, wayOut(outline, forward[cell], left[cell], INSIDE));
             }
         }
     }
 
     /** @return the cell with the least armour in and around it, away from those that smoke already, or -1 */
-    private int best(float[][] armour, float full) {
+    private int best(float[][] armour, float full, Neighbour neighbour) {
         int best = -1;
         float lowest = Float.MAX_VALUE;
         for (int i = 0; i < column.length; i++) {
@@ -248,6 +249,9 @@ public final class HurtPlaces {
                 }
             }
             float rating = 4f * share - around / 9f + 0.5f * chance[i];
+            if (neighbour != null && neighbour.smokesAt(forward[i], left[i])) {
+                rating += 10f; // only if nothing else is open
+            }
             if (rating < lowest) {
                 lowest = rating;
                 best = i;

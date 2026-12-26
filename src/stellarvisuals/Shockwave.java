@@ -15,7 +15,10 @@ import org.lwjgl.util.vector.Vector2f;
  */
 final class Shockwave {
 
-    private static final Color LIGHT = new Color(255, 165, 90);
+    private static final Color LIGHT = new Color(255, 215, 170), FLASH = new Color(255, 248, 235);
+
+    /** The ring of ExplosionFx is this much faster than GraphicsLib's ripple, and they should look like one. */
+    private static final float PACE = 0.6f;
 
     private Shockwave() {
     }
@@ -32,21 +35,28 @@ final class Shockwave {
             RippleDistortion ripple = new RippleDistortion(death.location, death.velocity);
             ripple.setSize(radius * 4.5f);
             ripple.setIntensity(radius);
-            ripple.setFrameRate(60f / part);
-            ripple.fadeInSize(part * 1.5f); // grows up to the size above
-            ripple.fadeOutIntensity(part);
+            ripple.setFrameRate(60f / (PACE * part));
+            ripple.fadeInSize(PACE * part * 1.5f); // grows up to the size above
+            ripple.fadeOutIntensity(PACE * part);
             ripple.setSize(radius * 1.5f);
             DistortionShader.addDistortion(ripple);
         }
         if (GraphicsLibSettings.enableExplosionEffects()) {
-            float seconds = 2f * part - 1f;
-            StandardLight light = new StandardLight(death.location, death.velocity, new Vector2f(), null);
-            light.setSize(radius * part * 4f);
-            light.setIntensity(0.5f + part);
-            light.setLifetime(seconds);
-            light.setAutoFadeOutTime(seconds + 0.5f);
-            light.setColor(LIGHT);
-            LightShader.addLight(light);
+            float seconds = 2f * part - 1f, size = radius * part * 4f, intensity = 0.5f + part;
+            light(death, size, intensity, seconds, seconds + 0.5f, LIGHT);
+            if (death.bright) {
+                light(death, size * 1.3f, intensity * 1.5f, 0.1f, 0.6f * part, FLASH);
+            }
         }
+    }
+
+    private static void light(DeathWatch.Death death, float size, float intensity, float seconds, float fade, Color colour) {
+        StandardLight light = new StandardLight(death.location, death.velocity, new Vector2f(), null);
+        light.setSize(size);
+        light.setIntensity(intensity);
+        light.setLifetime(seconds);
+        light.setAutoFadeOutTime(fade);
+        light.setColor(colour);
+        LightShader.addLight(light);
     }
 }

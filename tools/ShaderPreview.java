@@ -66,8 +66,8 @@ public class ShaderPreview {
     public static void main(String[] args) throws Exception {
         List<String> tiles = new ArrayList<>();
         for (String arg : List.of(args).subList(1, args.length)) {
-            if (arg.startsWith("boom:") && arg.contains(":strip:")) {
-                Booms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
+            if (arg.startsWith("boom:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
+                tiles.addAll(Booms.tiles(arg));
             } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
                 Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.equals("engines:fighters")) {
@@ -1972,13 +1972,29 @@ public class ShaderPreview {
      * Exploding ships: boom:hull:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
      *   hull = file name in data/hulls      look = ours, plain (ours without shaders), vanilla, today (vanilla and GraphicsLib's white glow),
      *                                       break (its wreck breaks in two)
-     *   options = bright (in front of a nebula), white (the game's white screen flash, less than 2500 units away), a number (pixels per unit)
+     *   options = bright (in front of a nebula), white (the game's white screen flash), module (as the module of a station or a
+     *             wreck: without the white core), seed3 (another one), a number (pixels per unit)
+     * "film3" instead of the seconds makes three seconds with 30 pictures each, see tools/film.sh. MEASURE=10 in front prints the
+     * time per frame for 1, 5 and 10 ships that go up together, on average over 10 tries.
      * The vanilla look follows Ship.applyDamageInner and ExplosionParticleSystem.spawnExplosion exactly. Ours comes from the
      * classes in the jar, so build first. Prints how many quads are drawn.
      */
     static class Booms {
         static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
         static final float STRENGTH = Float.parseFloat(System.getProperty("strength", "1"));
+
+        static List<String> tiles(String arg) {
+            String film = arg.split(":")[2];
+            List<String> result = new ArrayList<>();
+            if (film.equals("strip")) {
+                STRIP.forEach(time -> result.add(arg.replace(":strip:", ":" + time + ":")));
+            } else {
+                for (int i = 0; i < 30 * Integer.parseInt(film.substring(4)); i++) { // it goes up after a third of a second
+                    result.add(arg.replace(":" + film + ":", ":" + (i - 9) / 30f + ":"));
+                }
+            }
+            return result;
+        }
 
         record Hull(Path sprite, float width, float height, float radius, String size, Color flash, Color fire) {
             boolean fighter() {
@@ -1995,22 +2011,69 @@ public class ShaderPreview {
             }
         }
 
+        /** Time per frame while some ships of this kind go up at the same moment, spread over the view. */
+        static void measure(Hull hull, float zoom, int times) throws Exception {
+            for (int count : new int[]{1, 5, 10}) {
+                double[] moved = new double[150], drawn = new double[150];
+                var out = System.out;
+                String used = "";
+                for (int n = -3; n < times; n++) {
+                    var fx = stellarvisuals.ExplosionFx.forShips(new Random(n), STRENGTH);
+                    for (int i = 0; i < count; i++) {
+                        float x = ((i % 5 + 0.5f) / 5 - 0.5f) * TILE / zoom, y = ((i / 5 + 0.5f) / 2 - 0.5f) * TILE / zoom;
+                        fx.ship(x, y, 0, 0, 0, hull.height() / 2, hull.width() / 2, hull.boom(), true, true);
+                    }
+                    for (int frame = 0; frame < moved.length; frame++) {
+                        long start = System.nanoTime();
+                        fx.advance(1 / 60f);
+                        long middle = System.nanoTime();
+                        GL11.glFinish();
+                        long before = System.nanoTime();
+                        System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+                        smoke(fx, 0f);
+                        fire(fx, true, false);
+                        System.setOut(out);
+                        GL11.glFinish();
+                        if (n >= 0) {
+                            moved[frame] += (middle - start) / 1e6 / times;
+                            drawn[frame] += (System.nanoTime() - before) / 1e6 / times;
+                        }
+                    }
+                    used = fx.toString();
+                }
+                System.out.printf("%d ships: %.3f ms to move, %.2f ms to draw, %.2f ms in the worst frame, %s%n", count,
+                        java.util.Arrays.stream(moved).average().orElse(0), java.util.Arrays.stream(drawn).average().orElse(0),
+                        java.util.Arrays.stream(drawn).max().orElse(0), used);
+            }
+        }
+
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             Hull hull = hull(name);
             float zoom = TILE / (1.25f * hull.boom());
-            boolean bright = false, white = false;
+            boolean bright = false, white = false, module = false;
+            int seed = name.hashCode();
             for (String option : options) {
                 switch (option) {
                     case "bright" -> bright = true;
                     case "white" -> white = true;
-                    default -> zoom = Float.parseFloat(option);
+                    case "module" -> module = true;
+                    default -> {
+                        if (option.startsWith("seed")) seed = option.hashCode() * 0x9E3779B9; // or they would resemble each other
+                        else zoom = Float.parseFloat(option);
+                    }
                 }
             }
+            if (Integer.getInteger("measure", 0) > 0) {
+                measure(hull, zoom, Integer.getInteger("measure"));
+            }
             backdrop(zoom, bright);
-            float grey = 1f - Math.min(1f, time / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
+            float grey = 1f - Math.min(1f, Math.max(0f, time) / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
             Rocks.picture(hull.sprite(), 0, 0, hull.width(), hull.height(), 0, new Color(grey, grey, grey), 1f, false);
 
-            Random random = new Random(name.hashCode());
+            if (time < 0f) {
+                return; // still alive
+            }
+            Random random = new Random(seed);
             switch (look) {
                 case "vanilla" -> vanilla(hull, time, random);
                 case "today" -> {
@@ -2023,7 +2086,8 @@ public class ShaderPreview {
                     if (hull.fighter()) {
                         fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
-                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom());
+                        fx.ship(0, 0, 0, 0, (float) Math.PI / 2, hull.height() / 2, hull.width() / 2, hull.boom(), !module,
+                                !module && hull.scale() > 1f);
                     }
                     smoke(fx, time);
                     fire(fx, true, look.equals("plain"));

@@ -63,6 +63,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final boolean wreck;
         /** Already destroyed. The game removes such ships only when all hits of a frame are done, so more can follow. */
         final boolean gone;
+        /** With all of its light. A wreck has little left to burn, and the modules of a station go up together. */
+        final boolean bright;
         final ShipAPI.HullSize hullSize;
         final float scale;
         final Vector2f location, velocity;
@@ -73,6 +75,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         Death(ShipAPI ship, boolean gone) {
             this.gone = gone;
             wreck = ship.isHulk();
+            bright = !wreck && !ship.isStationModule();
             hullSize = ship.getHullSize();
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
@@ -163,17 +166,19 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     }
 
     private void explode(ShipAPI ship, Death death) {
-        if (!engine.getViewport().isNearViewport(death.location, death.size * 0.6f)) {
-            return;
+        if (!ship.isFighter()) {
+            Shockwave.add(death); // reaches much further than the fire
+        }
+        if (!engine.getViewport().isNearViewport(death.location, death.size * 1.2f)) {
+            return; // even the edge of the light is outside
         }
         Vector2f at = death.location, drift = death.velocity;
         if (ship.isFighter()) {
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
-            // A wreck has little left to burn
             fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.wreck ? 0.7f * death.size : death.size);
-            Shockwave.add(death);
+                    death.wreck ? 0.7f * death.size : death.size, death.bright,
+                    death.bright && death.hullSize.ordinal() >= ShipAPI.HullSize.DESTROYER.ordinal());
         }
     }
 

@@ -117,6 +117,21 @@ def glow(size):
     return (0.55 * np.exp(-(r / 0.30) ** 2) + 0.45 * np.exp(-r / 0.24)) * falloff(r) ** 0.5
 
 
+def halo(size):
+    """The wide light around an exploding ship. Much broader than the glow, which is only bright in the middle."""
+    x, y = grid(size)
+    r = np.hypot(x, y) / EDGE
+    return (0.72 * np.exp(-(r / 0.54) ** 2) + 0.28 * np.exp(-r / 0.34)) * falloff(r * EDGE) ** 0.4
+
+
+def flare(size):
+    """The thin line a camera would show across a very bright light. Drawn much wider than high."""
+    x, y = grid(size)
+    along = np.clip(1 - np.abs(x) / EDGE, 0, 1)
+    width = 0.05 + 0.30 * along ** 3
+    return along ** 1.8 * (0.75 * np.exp(-(y / (0.35 * width)) ** 2) + 0.25 * np.exp(-(y / width) ** 2)) * (1 - smoothstep(0.7, 1, np.abs(y) / EDGE))
+
+
 def spark(size):
     """A streak that flies to the right: hot head, long tail."""
     x, y = grid(size)
@@ -184,7 +199,7 @@ def cone(size):
 
 # name: (picture, column, row, width in cells of 256 px). Same as in FxTiles.java
 LIGHT = {"glow": (glow, 0, 0, 1), "spark": (spark, 1, 0, 1), "ember": (ember, 2, 0, 1), "embers": (embers, 3, 0, 1),
-         "cone": (cone, 0, 1, 1), "flash": (flash, 0, 2, 2), "ring": (ring, 2, 2, 2)}
+         "cone": (cone, 0, 1, 1), "halo": (halo, 1, 1, 1), "flare": (flare, 2, 1, 1), "flash": (flash, 0, 2, 2), "ring": (ring, 2, 2, 2)}
 
 
 # ---------------------------------------------------------------- sheets

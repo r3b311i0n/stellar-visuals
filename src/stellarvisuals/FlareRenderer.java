@@ -3,6 +3,7 @@ package stellarvisuals;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
@@ -27,9 +28,28 @@ public class FlareRenderer extends StripRenderer {
 
     /** The coronas that are ours in this frame. */
     private final List<StarCoronaTerrainPlugin> coronas = new ArrayList<>();
+    private boolean drawn = true;
 
     FlareRenderer() {
         super(NAME, "svfx_flareStrength");
+    }
+
+    /**
+     * While the player speeds up the campaign, this comes several times per frame. The gas streams at its usual speed then, or it would flicker close up.
+     * How old a flare is comes from the game and does speed up.
+     */
+    @Override
+    public void advance(float amount) {
+        if (drawn) {
+            super.advance(amount);
+            drawn = false;
+        }
+    }
+
+    @Override
+    public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
+        drawn = true;
+        super.render(layer, viewport);
     }
 
     @Override

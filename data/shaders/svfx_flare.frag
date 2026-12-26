@@ -138,7 +138,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float place = angle / spread + moved.x, apart = abs(place) / cell * grow, trail = a.y + 0.6 * apart; // the sides lag behind the middle
 	// Every strand has a length of its own. Nothing shines beyond both its gas and its rays, so all the rest can be left out there
 	float tongue = smoothstep(0.2, 0.8, noise(vec3(mix(1.3, 2.2, wide) * place / cell, 1.7, 2.0 * slow) + key.zyx + 5.5));
-	float paces = min(0.85 + 0.4 * tongue + 0.7 * (rays - 0.45), LONGER);
+	float paces = min(0.82 + 0.45 * tongue + mix(0.35, 0.7, late) * (rays - 0.45), LONGER); // early rays that differ more look like a broom
 	if (v > max(0.905 + 0.75 * tongue - 0.22 * beside * beside, paces)) return vec2(0.0);
 	float other = place < 0.0 ? 31.0 : 0.0;
 	float lobe = 0.65 * noise(vec3(0.8 * apart + other, trail, slow) + key.xzy) + 0.35 * noise(vec3(1.9 * apart + other, 2.0 * trail, slow) + key.zxy);
@@ -275,7 +275,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 	// Its radiation is there long before the gas, so rays grow from the star outwards and get brighter during the first tenth of the rise (3 to 10 s, a
 	// fifth or 2 to 4 s for small flares). Large flares do harm for up to 40 seconds before their gas has reached the end, and only this light warns of
 	// it. Full brightness within a second looked like a lamp that is switched on
-	float lit = pow(smoothstep(0.0, 1.0, mix(8.0, 16.0, wide) * age - 0.6 * v), 0.5);
+	float lit = pow(smoothstep(0.0, 1.0, mix(5.0, 16.0, wide) * age - 0.6 * v), mix(0.8, 0.5, wide));
 	haze = mix(haze, max(haze, (1.0 - 0.26 * pale) * ebb), lit * empty);
 	return vec2(light * mix(haze, smoothstep(0.0, 0.10, age), share), heat);
 }

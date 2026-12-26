@@ -42,8 +42,11 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     /** Wrecks with a larger radius break in two when they are shot, smaller ones blow up. */
     private static final float SMALL_WRECK = 75f;
-    /** Longer than any fighter of the game. */
-    private static final float LARGE_FIGHTER = 75f;
+    /**
+     * What a ship keeps of its size when it has lost its sections. The core of a station only goes up after all of its armed
+     * sections are gone, and would never get the explosion of a station otherwise.
+     */
+    private static final float REMAINS = 0.7f;
     /** Seconds after which the wreck of a fighter has stopped burning. The game removes it after 10. */
     private static final float BURNT_OUT = 6f;
 
@@ -53,6 +56,10 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     private final Map<ShipAPI, Death> pending = new IdentityHashMap<>();
     /** Ships of which a section has gone up with all of its light in this frame. */
     private final Set<ShipAPI> flashed = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** How large ships with sections were when they were complete. */
+    private final Map<ShipAPI, ShipSize.Whole> complete = new IdentityHashMap<>();
+    /** Those that were looked at for that. */
+    private final Set<ShipAPI> known = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<ShipAPI> pieces = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Those that appeared in the last frame. */
     private final List<ShipAPI> newPieces = new ArrayList<>();
@@ -80,12 +87,13 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final float scale;
         final Vector2f location, velocity;
         final float facing, halfLength, halfWidth;
-        /** Of the ship, or of what is left of it. */
-        final float length;
+        /** Size of the ship, or of what is left of it, see ShipSize. */
+        final float extent;
         /** Width of the fireball. */
         final float size;
 
-        Death(ShipAPI ship, boolean gone) {
+        /** @param before the ship with all of its sections, null if it never had any */
+        Death(ShipAPI ship, boolean gone, ShipSize.Whole before) {
             this.gone = gone;
             wreck = ship.isHulk();
             parent = ship.getParentStation();
@@ -95,14 +103,14 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             velocity = new Vector2f(ship.getExplosionVelocityOverride() != null
                     ? ship.getExplosionVelocityOverride() : ship.getVelocity());
             facing = (float) Math.toRadians(ship.getFacing());
-            // They also keep the picture of the whole ship
-            halfLength = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getHeight() / 2f;
-            halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : ship.getSpriteAPI().getWidth() / 2f;
-            small = isSmall(ship);
-            // For their length, ships of the game have a radius 0.7 times as large
-            length = wreck ? 1.4f * ship.getCollisionRadius() : lengthOf(ship);
-            size = small ? pop(ship) : ExplosionFx.fireball(length) * scale * (wreck ? 0.7f : 1f);
-            giant = wreck || parent != null || small ? null : Giant.of(ship);
+            // They also keep the picture of the whole ship. For ships of the game the radius is 0.7 times as large as their size
+            ShipSize seen = measure(ship);
+            halfLength = wreck ? 0.7f * ship.getCollisionRadius() : seen.length / 2f;
+            halfWidth = wreck ? 0.7f * ship.getCollisionRadius() : seen.width / 2f;
+            small = ship.isFighter() && seen.isSmallFighter(ship.getCollisionRadius());
+            extent = wreck ? 1.4f * ship.getCollisionRadius() : extent(ship, seen);
+            size = small ? pop(ship) : ExplosionFx.fireball(extent) * scale * (wreck ? 0.7f : 1f);
+            giant = wreck || parent != null || small ? null : Giant.of(ship, before);
         }
     }
 
@@ -111,51 +119,49 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
      * the same hit, and they are part of one explosion.
      *
      * @param middle of the whole ship
+     * @param ships  the ship and those sections
      */
-    record Giant(Vector2f middle, float length, float width, float grandeur, List<GiantFx.Section> sections) {
+    record Giant(Vector2f middle, float length, float width, float extent, float grandeur, List<GiantFx.Section> sections, Set<ShipAPI> ships) {
 
         /** @return null if it isn't that large */
-        static Giant of(ShipAPI ship) {
-            List<GiantFx.Section> sections = new ArrayList<>();
-            float[] box = {Float.MAX_VALUE, -Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE};
-            add(ship, ship, box, sections);
+        static Giant of(ShipAPI ship, ShipSize.Whole before) {
+            Set<ShipAPI> ships = Collections.newSetFromMap(new IdentityHashMap<>());
+            ShipSize.Whole now = whole(ship, ships);
+            float length = now.length(), width = now.width(), extent = now.extent(), grandeur = GiantFx.grandeur(extent);
+            if (before != null) {
+                length = Math.max(length, REMAINS * before.length());
+                width = Math.max(width, REMAINS * before.width());
+                extent = Math.max(extent, REMAINS * before.extent());
+                grandeur = Math.max(grandeur, REMAINS * GiantFx.grandeur(before.extent()));
+            }
+            return grandeur <= 0f ? null
+                    : new Giant(new Vector2f(now.middleX(), now.middleY()), length, width, extent, grandeur, now.sections, ships);
+        }
+
+        /** @param ships gets the ship and all sections that are still there */
+        static ShipSize.Whole whole(ShipAPI ship, Set<ShipAPI> ships) {
+            ShipSize.Whole whole = new ShipSize.Whole(ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()));
+            ships.add(ship);
             if (ship.getChildModulesCopy() != null) {
                 for (ShipAPI module : ship.getChildModulesCopy()) {
                     if (module.isAlive() && module.getStationSlot() != null && !hasOwnExplosion(module)) {
-                        add(module, ship, box, sections);
+                        ships.add(module);
                     }
                 }
             }
-            float length = box[1] - box[0], width = box[3] - box[2], grandeur = GiantFx.grandeur(Math.max(length, width));
-            if (grandeur <= 0f) {
-                return null;
+            add(whole, ship); // first
+            for (ShipAPI part : ships) {
+                if (part != ship) {
+                    add(whole, part);
+                }
             }
-            float facing = (float) Math.toRadians(ship.getFacing()), cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
-            float ahead = 0.5f * (box[0] + box[1]), aside = 0.5f * (box[2] + box[3]);
-            Vector2f middle = new Vector2f(ship.getLocation().x + ahead * cos - aside * sin, ship.getLocation().y + ahead * sin + aside * cos);
-            return new Giant(middle, length, width, grandeur, sections);
+            return whole;
         }
 
-        /** @param box how far the ship reaches back, ahead, to the right and to the left */
-        private static void add(ShipAPI part, ShipAPI ship, float[] box, List<GiantFx.Section> sections) {
-            SpriteAPI picture = part.getSpriteAPI();
-            float halfLength = 0.5f * picture.getHeight(), halfWidth = 0.5f * picture.getWidth();
-            Vector2f at = part.getLocation();
-            sections.add(new GiantFx.Section(at.x, at.y, (float) Math.toRadians(part.getFacing()), halfLength, halfWidth,
-                    ExplosionFx.fireball(lengthOf(part)) * part.getExplosionScale()));
-
-            float facing = (float) Math.toRadians(ship.getFacing()), cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
-            float turn = (float) Math.toRadians(part.getFacing()) - facing, turnCos = (float) Math.cos(turn), turnSin = (float) Math.sin(turn);
-            float dx = at.x - ship.getLocation().x, dy = at.y - ship.getLocation().y;
-            // The middle of the picture is rarely the middle of the ship
-            float along = halfLength - picture.getCenterY(), across = picture.getCenterX() - halfWidth;
-            float ahead = dx * cos + dy * sin + along * turnCos - across * turnSin, aside = dy * cos - dx * sin + along * turnSin + across * turnCos;
-            float reachAhead = Math.abs(halfLength * turnCos) + Math.abs(halfWidth * turnSin);
-            float reachAside = Math.abs(halfLength * turnSin) + Math.abs(halfWidth * turnCos);
-            box[0] = Math.min(box[0], ahead - reachAhead);
-            box[1] = Math.max(box[1], ahead + reachAhead);
-            box[2] = Math.min(box[2], aside - reachAside);
-            box[3] = Math.max(box[3], aside + reachAside);
+        private static void add(ShipSize.Whole whole, ShipAPI part) {
+            ShipSize seen = measure(part);
+            whole.add(seen, part.getLocation().x, part.getLocation().y, (float) Math.toRadians(part.getFacing()),
+                    ExplosionFx.fireball(DeathWatch.extent(part, seen)) * part.getExplosionScale());
         }
     }
 
@@ -164,34 +170,28 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         this.fx = fx;
     }
 
-    /** Fighters are, except for those of some mods that are as large as frigates. Their pictures can have wide empty margins. */
-    private static boolean isSmall(ShipAPI ship) {
-        return ship.isFighter() && Math.min(visibleLength(ship), 2f * ship.getCollisionRadius()) < LARGE_FIGHTER;
-    }
-
     /** Width of the game's own fireball for a fighter, see ExplosionParticleSystem.getExplosionSizeForCollidable. */
     private static float pop(ShipAPI fighter) {
         return (float) Math.sqrt(fighter.getCollisionRadius()) * fighter.getExplosionScale() * 15f * 1.75f;
     }
 
     /** Size decides, the class only sets a minimum. Not for sections, whose class often has nothing to do with their size. */
-    private static float lengthOf(ShipAPI ship) {
-        return ship.getParentStation() != null ? visibleLength(ship) : ExplosionFx.length(visibleLength(ship), ship.getHullSize().ordinal());
+    private static float extent(ShipAPI ship, ShipSize seen) {
+        return ship.getParentStation() != null ? seen.extent() : seen.extent(ship.getHullSize().ordinal());
     }
 
-    /** Of its outline or its picture, whichever is longer: some pictures are empty. At least 20. */
-    private static float visibleLength(ShipAPI ship) {
-        float left = 0f, right = 0f, bottom = 0f, top = 0f;
+    private static ShipSize measure(ShipAPI ship) {
+        float[] outline = {};
         if (ship.getExactBounds() != null) {
-            for (BoundsAPI.SegmentAPI side : ship.getExactBounds().getOrigSegments()) {
-                left = Math.min(left, side.getP1().x);
-                right = Math.max(right, side.getP1().x);
-                bottom = Math.min(bottom, side.getP1().y);
-                top = Math.max(top, side.getP1().y);
+            List<? extends BoundsAPI.SegmentAPI> sides = ship.getExactBounds().getOrigSegments();
+            outline = new float[2 * sides.size()];
+            for (int i = 0; i < sides.size(); i++) {
+                outline[2 * i] = sides.get(i).getP1().x;
+                outline[2 * i + 1] = sides.get(i).getP1().y;
             }
         }
-        return Math.max(20f, Math.max(Math.max(right - left, top - bottom),
-                Math.max(ship.getSpriteAPI().getWidth(), ship.getSpriteAPI().getHeight())));
+        SpriteAPI picture = ship.getSpriteAPI();
+        return new ShipSize(picture.getHeight(), picture.getWidth(), picture.getCenterX(), picture.getCenterY(), outline);
     }
 
     /**
@@ -217,7 +217,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     public boolean notifyAboutToTakeHullDamage(Object param, ShipAPI ship, Vector2f point, float damageAmount) {
         if (!broken && canBeDeadly(ship, damageAmount) && !hasOwnExplosion(ship) && !pending.containsKey(ship)) {
             try {
-                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship)));
+                pending.put(ship, new Death(ship, !engine.isEntityInPlay(ship), complete.get(ship)));
                 ship.setExplosionScale(HIDDEN);
             } catch (RuntimeException | LinkageError e) {
                 giveUp(e);
@@ -273,8 +273,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     private void explode(ShipAPI ship, Death death) {
         Death whole = death.parent == null ? null : pending.get(death.parent);
-        if (whole != null && whole.giant != null) {
-            return; // part of that explosion
+        if (whole != null && whole.giant != null && whole.giant.ships.contains(ship)) {
+            return; // part of that explosion. The section whose loss brought a station down isn't
         }
         death.bright = isBright(death);
         if (!death.small) {
@@ -316,6 +316,12 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             }
             newPieces.clear();
             for (ShipAPI ship : engine.getShips()) {
+                // Some ships of mods have sections without saying so
+                if (known.add(ship) || ship.isShipWithModules() && !complete.containsKey(ship)) {
+                    if (ship.isAlive() && ship.getChildModulesCopy() != null && !ship.getChildModulesCopy().isEmpty()) {
+                        complete.put(ship, Giant.whole(ship, Collections.newSetFromMap(new IdentityHashMap<>())));
+                    }
+                }
                 if (ship.isPiece() && pieces.add(ship)) {
                     newPieces.add(ship);
                     breakOff(ship);

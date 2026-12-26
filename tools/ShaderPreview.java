@@ -1998,7 +1998,7 @@ public class ShaderPreview {
             return result;
         }
 
-        record Hull(Path sprite, float width, float height, float radius, String size, Color flash, Color fire) {
+        record Hull(Path sprite, float width, float height, stellarvisuals.ShipSize seen, float radius, String size, Color flash, Color fire) {
             boolean fighter() {
                 return size.equals("FIGHTER");
             }
@@ -2007,10 +2007,15 @@ public class ShaderPreview {
                 return switch (size) { case "CAPITAL_SHIP" -> 1.7f; case "CRUISER", "DESTROYER" -> 1.5f; default -> 1f; };
             }
 
+            /** If it only gets the quick pop of a fighter. */
+            boolean small() {
+                return fighter() && seen.isSmallFighter(radius);
+            }
+
             /** Width of our fireball. */
-            float ours() {
-                float length = stellarvisuals.ExplosionFx.length(Math.max(width, height), com.fs.starfarer.api.combat.ShipAPI.HullSize.valueOf(size).ordinal());
-                return fighter() ? boom() : stellarvisuals.ExplosionFx.fireball(length);
+            float ours(boolean section) {
+                return stellarvisuals.ExplosionFx.fireball(section ? seen.extent()
+                        : seen.extent(com.fs.starfarer.api.combat.ShipAPI.HullSize.valueOf(size).ordinal()));
             }
 
             /** Width of the game's fireball. */
@@ -2068,9 +2073,9 @@ public class ShaderPreview {
             for (String line : Files.readAllLines(mod.resolve("build/ships.tsv"))) {
                 String[] t = line.split("\t");
                 if (t[0].equals(name.substring(6))) {
-                    float[] n = new float[8];
+                    float[] n = new float[10];
                     for (int i = 0; i < n.length; i++) n[i] = Float.parseFloat(t[i + 3]);
-                    parts.add(new Part(new Hull(Path.of(t[1]), n[0], n[1], n[2], t[2], new Color(255, 165, 90), new Color(255, 125, 50)),
+                    parts.add(new Part(new Hull(Path.of(t[1]), n[0], n[1], new stellarvisuals.ShipSize(n[1], n[0], n[8], n[9], numbers(t[13])), n[2], t[2], new Color(255, 165, 90), new Color(255, 125, 50)),
                             n[3], n[4], n[5], n[6], n[7]));
                 }
             }
@@ -2079,29 +2084,20 @@ public class ShaderPreview {
 
         /** The same as DeathWatch does. Ships with several sections and those larger than the game's are one event. */
         static void explode(stellarvisuals.ExplosionFx fx, List<Part> parts, float x, float y, boolean module) {
-            Hull hull = parts.get(0).hull();
-            float left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
-            List<stellarvisuals.GiantFx.Section> sections = new ArrayList<>();
+            var whole = new stellarvisuals.ShipSize.Whole(x, y, (float) Math.PI / 2);
             for (Part part : parts) {
-                double turn = Math.toRadians(part.turn());
-                float w = part.hull().width() / 2, h = part.hull().height() / 2;
-                float reachX = (float) (Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn)));
-                float reachY = (float) (Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn)));
-                left = Math.min(left, part.pictureX() - reachX);
-                right = Math.max(right, part.pictureX() + reachX);
-                bottom = Math.min(bottom, part.pictureY() - reachY);
-                top = Math.max(top, part.pictureY() + reachY);
-                sections.add(new stellarvisuals.GiantFx.Section(x + part.x(), y + part.y(), (float) (Math.PI / 2 + turn), h, w, part.hull().ours()));
+                whole.add(part.hull().seen(), x + part.x(), y + part.y(), (float) (Math.PI / 2 + Math.toRadians(part.turn())),
+                        part.hull().ours(module || part != parts.get(0)));
             }
-            float grandeur = stellarvisuals.GiantFx.grandeur(Math.max(top - bottom, right - left));
+            float grandeur = stellarvisuals.GiantFx.grandeur(whole.extent());
             if (grandeur > 0f && !module) {
-                fx.giant(x + (left + right) / 2, y + (bottom + top) / 2, 0, 0, (float) Math.PI / 2, top - bottom, right - left, grandeur, sections);
+                fx.giant(whole.middleX(), whole.middleY(), 0, 0, (float) Math.PI / 2, whole.length(), whole.width(), grandeur, whole.sections);
                 return;
             }
-            for (int i = sections.size() - 1; i >= 0; i--) { // the game destroys the main section last
-                var s = sections.get(i);
+            for (int i = parts.size() - 1; i >= 0; i--) { // the game destroys the main section last
+                var s = whole.sections.get(i);
                 boolean light = i == 0 && !module;
-                fx.ship(s.x(), s.y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light);
+                fx.ship(x + parts.get(i).x(), y + parts.get(i).y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light);
             }
         }
 
@@ -2149,8 +2145,8 @@ public class ShaderPreview {
                 }
                 case "ours", "plain" -> {
                     var fx = stellarvisuals.ExplosionFx.forShips(random, STRENGTH);
-                    if (hull.fighter()) {
-                        fx.fighter(0, 0, 0, 0, hull.ours());
+                    if (hull.small()) {
+                        fx.fighter(0, 0, 0, 0, hull.boom());
                     } else {
                         explode(fx, parts, 0f, 0f, module);
                     }
@@ -2278,7 +2274,7 @@ public class ShaderPreview {
             String json = Files.readString(root.resolve("data/hulls/" + name + ".ship")).replaceAll("#[^\\n]*", "");
             Path sprite = root.resolve(find(json, "\"spriteName\"\\s*:\\s*\"([^\"]+)\""));
             var picture = javax.imageio.ImageIO.read(sprite.toFile());
-            return new Hull(sprite, picture.getWidth(), picture.getHeight(), Float.parseFloat(find(json, "\"collisionRadius\"\\s*:\\s*([0-9.]+)")),
+            return new Hull(sprite, picture.getWidth(), picture.getHeight(), seen(json, picture.getHeight(), picture.getWidth()), Float.parseFloat(find(json, "\"collisionRadius\"\\s*:\\s*([0-9.]+)")),
                     find(json, "\"hullSize\"\\s*:\\s*\"(\\w+)\""), new Color(255, 165, 90), new Color(255, 125, 50));
         }
 
@@ -2289,9 +2285,23 @@ public class ShaderPreview {
             String style = find(json, "\\n {4}\"style\":\\s*\"(\\w+)\"");
             String styles = Files.readString(core.resolve("data/config/hull_styles.json"));
             styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
-            return new Hull(core.resolve(find(json, "\"spriteName\":\\s*\"([^\"]+)\"")), Float.parseFloat(find(json, "\\n {4}\"width\":\\s*([0-9.]+)")),
-                    Float.parseFloat(find(json, "\\n {4}\"height\":\\s*([0-9.]+)")), Float.parseFloat(find(json, "\"collisionRadius\":\\s*([0-9.]+)")),
+            float width = Float.parseFloat(find(json, "\\n {4}\"width\":\\s*([0-9.]+)")), height = Float.parseFloat(find(json, "\\n {4}\"height\":\\s*([0-9.]+)"));
+            return new Hull(core.resolve(find(json, "\"spriteName\":\\s*\"([^\"]+)\"")), width, height, seen(json, height, width),
+                    Float.parseFloat(find(json, "\"collisionRadius\":\\s*([0-9.]+)")),
                     size, rgb(find(styles, "\"baseCombatExplosionColor\":\\[([0-9,]+)\\]")), rgb(find(styles, "\"combatExplosionNonFlashColorOverride\":\\[([0-9,]+)\\]")));
+        }
+
+        static stellarvisuals.ShipSize seen(String json, float height, float width) {
+            float[] center = numbers(find(json, "\"center\"\\s*:\\s*\\[([^\\]]*)\\]"));
+            var outline = java.util.regex.Pattern.compile("\"bounds\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(json);
+            return new stellarvisuals.ShipSize(height, width, center[0], center[1], numbers(outline.find() ? outline.group(1) : ""));
+        }
+
+        static float[] numbers(String list) {
+            String[] parts = java.util.Arrays.stream(list.split("[,\\s]+")).filter(n -> !n.isEmpty()).toArray(String[]::new);
+            float[] result = new float[parts.length];
+            for (int i = 0; i < parts.length; i++) result[i] = Float.parseFloat(parts[i]);
+            return result;
         }
 
         static String find(String text, String pattern) {

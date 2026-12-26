@@ -20,8 +20,8 @@ final class Shockwave {
     /** The ring of ExplosionFx is this much faster than GraphicsLib's ripple, and they should look like one. */
     private static final float PACE = 0.6f;
 
-    /** Usual lengths of frigates, destroyers, cruisers and capital ships, and that of a super-capital. */
-    private static final float[] LENGTHS = {92f, 164f, 226f, 364f, 800f}, PARTS = {0.75f, 1f, 1.25f, 1.5f, 2f};
+    /** Usual sizes of frigates, destroyers, cruisers and capital ships, and that of a super-capital. */
+    private static final float[] EXTENTS = {93f, 165f, 228f, 361f, 800f}, PARTS = {0.75f, 1f, 1.25f, 1.5f, 2f};
 
     private Shockwave() {
     }
@@ -30,7 +30,7 @@ final class Shockwave {
     static void add(DeathWatch.Death death, float strength) {
         DeathWatch.Giant giant = death.giant;
         float radius = (giant == null ? 2f * (death.halfLength + death.halfWidth) : giant.length() + giant.width()) * 0.375f * death.scale;
-        float part = part(giant == null ? death.length : Math.max(giant.length(), giant.width()));
+        float part = part(giant == null ? death.extent : giant.extent());
         if (!death.wreck && GraphicsLibSettings.enableExplosionShockwave()) {
             RippleDistortion ripple = new RippleDistortion(death.location, death.velocity);
             ripple.setSize(radius * 4.5f);
@@ -51,11 +51,11 @@ final class Shockwave {
         }
     }
 
-    /** GraphicsLib has one number for each class. Here it follows from the length, and grows further for ships beyond the game's. */
-    private static float part(float length) {
-        for (int i = 1; i < LENGTHS.length; i++) {
-            if (length < LENGTHS[i]) {
-                return PARTS[i - 1] + (PARTS[i] - PARTS[i - 1]) * Math.max(0f, length - LENGTHS[i - 1]) / (LENGTHS[i] - LENGTHS[i - 1]);
+    /** GraphicsLib has one number for each class. Here it follows from the size, and grows further for ships beyond the game's. */
+    private static float part(float extent) {
+        for (int i = 1; i < EXTENTS.length; i++) {
+            if (extent < EXTENTS[i]) {
+                return PARTS[i - 1] + (PARTS[i] - PARTS[i - 1]) * Math.max(0f, extent - EXTENTS[i - 1]) / (EXTENTS[i] - EXTENTS[i - 1]);
             }
         }
         return PARTS[PARTS.length - 1];

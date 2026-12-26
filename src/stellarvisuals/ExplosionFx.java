@@ -66,19 +66,13 @@ public final class ExplosionFx {
     private static final float LARGE = 1800f;
 
     /**
-     * How wide the game's fireballs are for ships of these lengths, fitted to 105 of its ships. Destroyers get far wider ones than
-     * frigates, so there is a steep part between 115 and 140. A smooth curve made those of destroyers a fifth too small.
+     * How wide the game's fireballs are for ships of these sizes (see {@link ShipSize}), fitted to 105 of its ships. Destroyers get far
+     * wider ones than frigates, so there is a steep part between 120 and 140. A smooth curve made those of destroyers a fifth too small.
      */
-    private static final float[] LENGTHS = {48f, 115f, 140f, 230f, 440f}, WIDTHS = {420f, 540f, 922f, 1157f, 1899f};
+    private static final float[] EXTENTS = {48f, 120f, 140f, 230f, 440f}, WIDTHS = {401f, 571f, 930f, 1172f, 1925f};
 
-    /**
-     * Length of the smallest frigate, destroyer and cruiser of the game, and of its largest cruiser for capital ships. A ship of
-     * a class is never treated as smaller: the pictures of mechs only show their body, and those of some large ships only a part.
-     */
-    private static final float[] SHORTEST = {0f, 0f, 48f, 136f, 194f, 284f};
-
-    /** The game has a thin line across for destroyers and larger. Here it fades in between these lengths of a ship. */
-    private static final float FLARE_FROM = 115f, FLARE_FULL = 165f;
+    /** The game has a thin line across for destroyers and larger. Here it fades in between these sizes of a ship. */
+    private static final float FLARE_FROM = 120f, FLARE_FULL = 165f;
 
     /** The line across may not last longer than this, in seconds. */
     private static final float LONGEST_FLARE = 0.6f;
@@ -118,29 +112,21 @@ public final class ExplosionFx {
     }
 
     /**
-     * Width of the fireball for a ship of this length. The game takes it from the radius for collisions and the class instead, and
-     * for most of its own ships this is within a few percent of that. But in mods the class says little about the size, a section as
-     * long as a capital ship can be a frigate, and the radius can be anything.
+     * Width of the fireball for a ship of this size. The game takes it from the radius for collisions and the class instead, and for
+     * most of its own ships this is within a few percent of that. But in mods the class says little about the size, a section as
+     * large as a capital ship can be a frigate, and the radius can be anything.
      */
-    public static float fireball(float length) {
-        int last = LENGTHS.length - 1;
-        if (length <= LENGTHS[0] || length >= LENGTHS[last]) {
-            int end = length <= LENGTHS[0] ? 0 : last;
-            return WIDTHS[end] * (float) Math.pow(length / LENGTHS[end], 0.81f);
+    public static float fireball(float extent) {
+        int last = EXTENTS.length - 1;
+        if (extent <= EXTENTS[0] || extent >= EXTENTS[last]) {
+            int end = extent <= EXTENTS[0] ? 0 : last;
+            return WIDTHS[end] * (float) Math.pow(extent / EXTENTS[end], 0.81f);
         }
         int i = 1;
-        while (length > LENGTHS[i]) {
+        while (extent > EXTENTS[i]) {
             i++;
         }
-        return WIDTHS[i - 1] + (WIDTHS[i] - WIDTHS[i - 1]) * (length - LENGTHS[i - 1]) / (LENGTHS[i] - LENGTHS[i - 1]);
-    }
-
-    /**
-     * @param visible   as far as it can be seen
-     * @param sizeClass ordinal of its HullSize
-     */
-    public static float length(float visible, int sizeClass) {
-        return Math.max(visible, SHORTEST[sizeClass]);
+        return WIDTHS[i - 1] + (WIDTHS[i] - WIDTHS[i - 1]) * (extent - EXTENTS[i - 1]) / (EXTENTS[i] - EXTENTS[i - 1]);
     }
 
     public float strength() {

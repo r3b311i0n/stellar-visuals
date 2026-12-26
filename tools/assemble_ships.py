@@ -82,16 +82,18 @@ if __name__=="__main__":
         parts=assembled(mod,v) if v["modules"] else None
         if parts and len(parts)>len(best.get((mod,parts[0][0]["id"]),[0])) and all(p[0]["wh"] and p[0]["center"] for p in parts):
             best[(mod,parts[0][0]["id"])]=parts
-    lines,rows=[],[]
+    ships,rows={},[] # of ships that two mods have only one, the game's or the last: those are often two versions of a mod
     for (mod,i),parts in best.items():
+        if i in ships and ("core",i) in best: continue
+        lines=ships[i]=[]
         for h,x,y,a in parts:
             (w,l),(cx,cy)=h["wh"],h["center"][:2]
             dx,dy=turn(l/2-cy,cx-w/2,a) # from its centre to the middle of its picture
-            lines.append("\t".join([i,h["sprite"],h["size"],*("%.1f"%n for n in (w,l,h["r"],-y,x,-y-dy,x+dx,a))])) # bow up
+            lines.append("\t".join([i,h["sprite"],h["size"],*("%.1f"%n for n in (w,l,h["r"],-y,x,-y-dy,x+dx,a,cx,cy)),",".join("%g"%n for p in h["bounds"] for n in p) or " "])) # bow up
         a,c=span(parts),span(parts[:1]); L=max(a[1]-a[0],a[3]-a[2])
         rows.append((S(parts[0][0])/L,i,mod,S(parts[0][0]),max(c[1]-c[0],c[3]-c[2]),L,len(parts)-1))
     os.makedirs(MOD+"/build",exist_ok=True)
-    open(MOD+"/build/ships.tsv","w",encoding="utf8").write("\n".join(lines))
+    open(MOD+"/build/ships.tsv","w",encoding="utf8").write("\n".join(n for lines in ships.values() for n in lines))
     for r in sorted(rows):
         if len(sys.argv)<2 or sys.argv[1].lower() in (r[1]+r[2]).lower():
             print("%-36s %-24s fireball of the main section %4d, that section %4d long, whole ship %4d, %2d more sections"%(r[1],r[2][:24],*r[3:]))

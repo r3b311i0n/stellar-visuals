@@ -5,7 +5,7 @@
 // harms fleets in its whole zone from the first moment, so a haze fills the zone from birth to end, and the bright gas moves through it.
 // tools/check_flares.py measures all that.
 
-varying float limit;    // how far from the middle the light gets in this direction, because of planets
+varying vec2 limits;    // how far from the middle the light gets in this direction, because of planets, and the least within some degrees
 
 uniform float radius;   // of the star
 uniform float end;      // how far from its middle the corona damages
@@ -106,7 +106,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 
 	// The whole stream sways and bends, curls roll up in it, and small whirls tear it. While the gas climbs, all that
 	// begins closer to the star. Small flares start straight and later swing once or twice on their way. These are whole swings while time runs once,
-	// 291 or 97 for the two speeds
+	// 291 or 194 for the two speeds
 	float grown = mix(0.35, 1.0, smoothstep(0.0, 1.2, climb)), loose = smoothstep(0.0, 0.6, v / grown), across = mix(0.15, 0.5, wide) * p.x;
 	float drift = noise(vec3(across, 0.5 * p.y, slow) + key.zxy), quick = noise(vec3(across, p.y, slow) + key.yzx);
 	float swing = sin(6.2832 * (97.0 / 578.0 * p.y + 0.35 * drift + seed * 7.0)) * (0.35 + 0.3 * quick);
@@ -234,6 +234,10 @@ vec2 flare(float angle, float h, float r, float rays) {
 	light *= 1.0 - mix(0.55, mix(0.15, -0.12, wide), smoothstep(0.05, 0.25, v)) * pale;
 	// Nothing may shine outside the zone. This is ragged, too
 	float bay = smoothstep(0.30, 0.75, noise(vec3(4.0 * a.x - 0.5 * a.y, 1.5 * a.y, slow) + key.zyx + 11.9)) + 0.2 * (1.0 - cloud);
+	// The rays end at different distances, in a long, soft fade. Bites like those of the gas would look cut out of them
+	bay *= 1.0 - 0.85 * even;
+	float shorter = smoothstep(0.25, 0.8, 0.6 * noise(vec3(3.0 * angle / cell, 0.5 * p.y, slow) + key.zyx + 5.5) + 0.4 * (1.0 - min(rays, 1.0)));
+	light *= mix(1.0, mix(0.2, 1.0, smoothstep(0.0, 0.35, 1.0 - v - 0.26 * shorter) * smoothstep(0.0, 0.45, 1.0 - beside - 0.25 * shorter)), even * wide);
 	light *= smoothstep(0.0, 0.25, 1.0 - beside - 0.19 * bay * smoothstep(0.0, 0.3, v))
 			* smoothstep(0.0, mix(0.08, 0.12, wide), 1.0 - v - mix(0.03, 0.08, wide) * bay);
 
@@ -249,7 +253,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 	heat = min(heat, 1.0) * mix(0.15, 1.0, relief) * (1.0 - 0.7 * late) - 1.2 * late * (1.0 - even) * (1.0 - bright);
 	// Its radiation is there long before the gas, so the rays in the whole zone light up at once, from the star outwards. Large flares do harm for up to
 	// 40 seconds before their gas has reached the end, and only this light shows where. Late it is weaker, or nobody would see the gas tear off
-	float lit = smoothstep(0.0, 1.0, 60.0 * age - v) * (1.0 - smoothstep(1.85, 2.0, age));
+	float lit = smoothstep(0.0, 1.0, mix(18.0, 60.0, wide) * age - v) * (1.0 - smoothstep(1.85, 2.0, age));
 	haze = mix(haze, max(haze, (1.35 - 0.35 * pale) * (1.0 - 0.5 * late)), lit * empty);
 	return vec2(light * mix(haze, smoothstep(0.0, 0.10, age), share), heat);
 }
@@ -257,7 +261,7 @@ vec2 flare(float angle, float h, float r, float rays) {
 void main() {
 	float r = length(pos), h = max(r - radius, 0.0);
 	vec2 dir = pos / r;
-	if (r > limit) discard;
+	if (r > limits.x) discard;
 	float rays = threads(dir, h);
 	float light = calm((h - 50.0) / (end - radius - 50.0)) * (0.35 + 1.3 * rays);
 	vec3 color = tint;
@@ -270,7 +274,7 @@ void main() {
 		vec3 gas = mix(pow(hot, vec3(1.1 - 0.5 * min(own.y, 0.0))), pow(hot, vec3(0.45)), max(own.y, 0.0));
 		color = mix(tint, gas, own.x / max(light, 0.001));
 	}
-	light *= smoothstep(0.0, 70.0, limit - r) * alpha;
+	light *= smoothstep(0.0, max(70.0, limits.x - limits.y), limits.x - r) * alpha;
 	if (light < 0.002) discard;
 	gl_FragColor = vec4(color, clamp(light + dither(), 0.0, 1.0));
 }

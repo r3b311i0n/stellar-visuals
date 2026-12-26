@@ -13,6 +13,8 @@ public final class FlareRing {
 
     /** Degrees between two spokes of the ring. The shadows of planets are that fine in the game, too. */
     private static final int STEP = 1;
+    /** The sides of a planet's shadow fade within so many degrees. */
+    private static final int SOFT = 3;
     /** Where the light begins, in radii of the star. Its edge hides the beginning. */
     private static final float ROOT = 0.985f;
     /** The calm corona fades out until this many times the width of the zone in which it damages. */
@@ -90,7 +92,7 @@ public final class FlareRing {
             GL20.glUniform1f(uRadius, radius);
             GL20.glUniform1f(uEnd, end);
             GL20.glUniform1f(uPixel, pixel);
-            GL20.glUniform1f(uTime, (float) (time % StarShader.TIME_PERIOD));
+            GL20.glUniform1f(uTime, (float) (time % (2 * StarShader.TIME_PERIOD))); // twice, or small flares would jump: half of 0.15 * 5780 is no multiple of 289
             GL20.glUniform1f(uSeed, seed);
             GL20.glUniform3f(uTint, tint.getRed() / 255f, tint.getGreen() / 255f, tint.getBlue() / 255f);
             GL20.glUniform1f(uAlpha, alpha);
@@ -107,18 +109,25 @@ public final class FlareRing {
             GL20.glUniform1f(uAge, flare != null && flare.falling ? 2f - strength : strength);
 
             float calm = radius + FADE * (end - radius);
+            float[] limits = new float[360];
+            for (int i = 0; i < 360; i++) {
+                limits[i] = shadows == null ? NO_LIMIT : Math.max(radius, Math.min(shadows.limit(i), Math.max(reach, calm) + 70f));
+            }
             // Spokes at whole degrees, because the game knows the shadows there. Where the flare begins and ends it gets longer within one step
             GL11.glBegin(GL11.GL_QUAD_STRIP);
             for (int i = 0; i <= 360; i += STEP) {
                 float beside = Math.abs(((i - direction) % 360f + 540f) % 360f - 180f);
                 float far = beside <= half + STEP ? Math.max(reach, calm) : calm;
-                float limit = shadows == null ? NO_LIMIT : Math.max(radius, shadows.limit(i % 360));
+                float limit = limits[i % 360], near = limit; // the side of a shadow runs almost along the spokes, so it has to fade across them
+                for (int k = -SOFT; k <= SOFT; k++) {
+                    near = Math.min(near, limits[(i + k + 360) % 360]);
+                }
                 double angle = Math.toRadians(i % 360);
                 float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
                 far = 1.0002f * Math.min(far, limit); // the edge between two spokes is straight
-                GL11.glTexCoord3f(cos * ROOT * radius, sin * ROOT * radius, limit);
+                GL11.glTexCoord4f(cos * ROOT * radius, sin * ROOT * radius, limit, near);
                 GL11.glVertex2f(x + cos * ROOT * radius, y + sin * ROOT * radius);
-                GL11.glTexCoord3f(cos * far, sin * far, limit);
+                GL11.glTexCoord4f(cos * far, sin * far, limit, near);
                 GL11.glVertex2f(x + cos * far, y + sin * far);
             }
             GL11.glEnd();

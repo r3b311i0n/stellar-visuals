@@ -117,11 +117,15 @@ def star(name):
     before = near & (r > radius) & (r < distance - size_of - 100)
     text += check("light in front of a planet, compared with none", shaded[0][before].mean() / shaded[1][before].mean(), 0.93, 1.07)
 
-    # The animation begins again after 5780 seconds
-    loop = render([f"flare:{name}:{t}:ours:largest:at180:{rest}" for t in (0, 5780, 5779.95, 0.05, 5, 5.1)] + [f"flare:{name}:5:vanilla:hidden:{rest}"]).astype(float)
-    text += check("end of the loop, largest difference", np.abs(loop[0] - loop[1]).max(), 0, 2)
-    text += check("a step over the end of the loop, compared with others", np.abs(loop[2] - loop[3]).mean() / np.abs(loop[4] - loop[5]).mean(), 0.5, 2)
-    text += check("the game's strip while it is hidden, brightest pixel", loop[6].max(), 0, 2)
+    # The animation begins again after 11560 seconds, twice StarShader.TIME_PERIOD
+    kinds = ("small", "large:s0.15", "large", "largest")
+    loop = render([f"flare:{name}:{t}:ours:{kind}:at180:{rest}" for kind in kinds for t in (11559.95, 0.05, 5, 5.1)]
+                  + [f"flare:{name}:5:vanilla:hidden:{rest}"]).astype(float)
+    for i, kind in enumerate(kinds):
+        before, after, *others = loop[4 * i:4 * i + 4]
+        text += check(f"{kind}: a step over the end of the loop, compared with others",
+                      np.abs(before - after).mean() / np.abs(others[0] - others[1]).mean(), 0.5, 2)
+    text += check("the game's strip while it is hidden, brightest pixel", loop[-1].max(), 0, 2)
     return text
 
 

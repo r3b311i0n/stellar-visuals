@@ -2,10 +2,10 @@
 
 // Coronas and flares of stars. pos is the place relative to the middle of the star, in units of the map.
 varying vec2 pos;
-varying float limit; // how far from the middle the light gets in this direction, because of planets
+varying vec2 limits; // how far from the middle the light gets in this direction, because of planets, and the least within some degrees
 
 void main() {
 	gl_Position = ftransform();
 	pos = gl_MultiTexCoord0.xy;
-	limit = gl_MultiTexCoord0.z;
+	limits = gl_MultiTexCoord0.zw;
 }

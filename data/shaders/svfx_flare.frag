@@ -272,9 +272,10 @@ vec2 flare(float angle, float h, float r, float rays) {
 	float ebb = 1.0 - pow(old, 1.75 + 1.5 * pale * (1.0 - smoothstep(0.05, 0.45, v)) + v * (1.0 + 1.3 * v * v + 4.0 * beside * beside));
 	float haze = age < 1.0 ? 1.2 * strength / (strength + 0.2) * mix(0.6, 1.0, smoothstep(0.1, 0.8, age)) : ebb * (1.0 - 0.4 * late);
 	heat = min(heat, 1.0) * mix(0.15, 1.0, relief) * (1.0 - 0.7 * late) - 1.2 * late * (1.0 - even) * (1.0 - bright);
-	// Its radiation is there long before the gas, so the rays in the whole zone light up at once, from the star outwards. Large flares do harm for up to
-	// 40 seconds before their gas has reached the end, and only this light shows where
-	float lit = smoothstep(0.0, 1.0, mix(18.0, 60.0, wide) * age - v);
+	// Its radiation is there long before the gas, so rays grow from the star outwards and get brighter during the first tenth of the rise (3 to 10 s, a
+	// fifth or 2 to 4 s for small flares). Large flares do harm for up to 40 seconds before their gas has reached the end, and only this light warns of
+	// it. Full brightness within a second looked like a lamp that is switched on
+	float lit = pow(smoothstep(0.0, 1.0, mix(8.0, 16.0, wide) * age - 0.6 * v), 0.5);
 	haze = mix(haze, max(haze, (1.0 - 0.26 * pale) * ebb), lit * empty);
 	return vec2(light * mix(haze, smoothstep(0.0, 0.10, age), share), heat);
 }

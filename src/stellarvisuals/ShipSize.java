@@ -93,7 +93,7 @@ public final class ShipSize {
         private final float x, y, cos, sin, facing;
         private float back = Float.MAX_VALUE, front = -Float.MAX_VALUE, right = Float.MAX_VALUE, left = -Float.MAX_VALUE, area = 0f;
         /** The main section comes first. */
-        public final List<GiantFx.Section> sections = new ArrayList<>();
+        public final List<ShipFire.Section> sections = new ArrayList<>();
 
         /** @param facing direction of the bow in radians */
         public Whole(float x, float y, float facing) {
@@ -107,12 +107,11 @@ public final class ShipSize {
         /**
          * @param partX,partY   centre of this section
          * @param partFacing    direction of its bow in radians
-         * @param fireball      width of the fireball it would have alone
          */
-        public void add(ShipSize part, float partX, float partY, float partFacing, float fireball) {
+        public void add(ShipSize part, float partX, float partY, float partFacing) {
             float partCos = (float) Math.cos(partFacing), partSin = (float) Math.sin(partFacing);
             float middleX = partX + part.ahead * partCos - part.aside * partSin, middleY = partY + part.ahead * partSin + part.aside * partCos;
-            sections.add(new GiantFx.Section(middleX, middleY, partFacing, part.length / 2, part.width / 2, fireball));
+            sections.add(new ShipFire.Section(middleX, middleY, partFacing, part.length / 2, part.width / 2));
             float dx = middleX - x, dy = middleY - y, ahead = dx * cos + dy * sin, aside = dy * cos - dx * sin;
             float turnCos = (float) Math.abs(Math.cos(partFacing - facing)), turnSin = (float) Math.abs(Math.sin(partFacing - facing));
             float reachAhead = (part.length * turnCos + part.width * turnSin) / 2, reachAside = (part.length * turnSin + part.width * turnCos) / 2;

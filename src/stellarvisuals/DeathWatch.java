@@ -121,18 +121,18 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
      * @param middle of the whole ship
      * @param ships  the ship and those sections
      */
-    record Giant(Vector2f middle, float length, float width, float extent, float grandeur, List<GiantFx.Section> sections, Set<ShipAPI> ships) {
+    record Giant(Vector2f middle, float length, float width, float extent, float grandeur, List<ShipFire.Section> sections, Set<ShipAPI> ships) {
 
         /** @return null if it isn't that large */
         static Giant of(ShipAPI ship, ShipSize.Whole before) {
             Set<ShipAPI> ships = Collections.newSetFromMap(new IdentityHashMap<>());
             ShipSize.Whole now = whole(ship, ships);
-            float length = now.length(), width = now.width(), extent = now.extent(), grandeur = GiantFx.grandeur(extent);
+            float length = now.length(), width = now.width(), extent = now.extent(), grandeur = ShipFire.grandeur(extent);
             if (before != null) {
                 length = Math.max(length, REMAINS * before.length());
                 width = Math.max(width, REMAINS * before.width());
                 extent = Math.max(extent, REMAINS * before.extent());
-                grandeur = Math.max(grandeur, REMAINS * GiantFx.grandeur(before.extent()));
+                grandeur = Math.max(grandeur, REMAINS * ShipFire.grandeur(before.extent()));
             }
             return grandeur <= 0f ? null
                     : new Giant(new Vector2f(now.middleX(), now.middleY()), length, width, extent, grandeur, now.sections, ships);
@@ -159,9 +159,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         }
 
         private static void add(ShipSize.Whole whole, ShipAPI part) {
-            ShipSize seen = measure(part);
-            whole.add(seen, part.getLocation().x, part.getLocation().y, (float) Math.toRadians(part.getFacing()),
-                    ExplosionFx.fireball(DeathWatch.extent(part, seen)) * part.getExplosionScale());
+            whole.add(measure(part), part.getLocation().x, part.getLocation().y, (float) Math.toRadians(part.getFacing()));
         }
     }
 
@@ -284,7 +282,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         Giant giant = death.giant;
         if (giant != null) {
             // Also outside the view. It lasts so long that the view can get there
-            fx.giant(giant.middle.x, giant.middle.y, drift.x, drift.y, death.facing, giant.length, giant.width, giant.grandeur, giant.sections);
+            fx.giant(giant.middle.x, giant.middle.y, drift.x, drift.y, giant.extent, giant.grandeur, giant.sections);
             return;
         }
         if (!engine.getViewport().isNearViewport(at, death.size * 1.2f)) {

@@ -31,22 +31,30 @@ final class Shockwave {
         DeathWatch.Giant giant = death.giant;
         float radius = (giant == null ? 2f * (death.halfLength + death.halfWidth) : giant.length() + giant.width()) * 0.375f * death.scale;
         float part = part(giant == null ? death.extent : giant.extent());
+        Vector2f at = giant == null ? death.location : giant.middle();
         if (!death.wreck && GraphicsLibSettings.enableExplosionShockwave()) {
-            RippleDistortion ripple = new RippleDistortion(death.location, death.velocity);
-            ripple.setSize(radius * 4.5f);
+            float from = radius * 1.5f, to = radius * 4.5f, seconds = PACE * part, growing = 1.5f * seconds;
+            if (giant != null) { // together with the first shock ring of ShipFire, which starts at the edge of the fire
+                float reach = ShipFire.reach(giant.extent(), giant.grandeur());
+                from = 0.8f * reach;
+                to = 2.6f * reach;
+                seconds = growing = 0.9f * ShipFire.pace(giant.grandeur());
+            }
+            RippleDistortion ripple = new RippleDistortion(at, death.velocity);
+            ripple.setSize(to);
             ripple.setIntensity(radius);
-            ripple.setFrameRate(60f / (PACE * part));
-            ripple.fadeInSize(PACE * part * 1.5f); // grows up to the size above
-            ripple.fadeOutIntensity(PACE * part);
-            ripple.setSize(radius * 1.5f);
+            ripple.setFrameRate(60f / seconds);
+            ripple.fadeInSize(growing); // grows up to the size above
+            ripple.fadeOutIntensity(seconds);
+            ripple.setSize(from);
             DistortionShader.addDistortion(ripple);
         }
         if (GraphicsLibSettings.enableExplosionEffects()) {
             float seconds = 2f * part - 1f, size = radius * part * 4f, intensity = 0.5f + part;
-            light(death, size, intensity, seconds, seconds + 0.5f, LIGHT);
+            light(at, death.velocity, size, intensity, seconds, seconds + 0.5f, LIGHT);
             if (death.bright) {
                 // The game's largest ships have a radius of about 300 here. With those of some mods all of the battle would flash
-                light(death, Math.min(radius, 300f) * part * 5.2f, intensity * 1.5f * Math.min(1f, strength), 0.1f, 0.6f * part, FLASH);
+                light(at, death.velocity, Math.min(radius, 300f) * part * 5.2f, intensity * 1.5f * Math.min(1f, strength), 0.1f, 0.6f * part, FLASH);
             }
         }
     }
@@ -61,8 +69,8 @@ final class Shockwave {
         return PARTS[PARTS.length - 1];
     }
 
-    private static void light(DeathWatch.Death death, float size, float intensity, float seconds, float fade, Color colour) {
-        StandardLight light = new StandardLight(death.location, death.velocity, new Vector2f(), null);
+    private static void light(Vector2f at, Vector2f drift, float size, float intensity, float seconds, float fade, Color colour) {
+        StandardLight light = new StandardLight(at, drift, new Vector2f(), null);
         light.setSize(size);
         light.setIntensity(intensity);
         light.setLifetime(seconds);

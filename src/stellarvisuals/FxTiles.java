@@ -41,6 +41,16 @@ final class FxTiles {
         return tile(number % 4, number / 4, 1);
     }
 
+    /** From svfx_fx_blaze.png. Two large ones with many fine billows, and eight small ones. */
+    static int blaze(int number, boolean large) {
+        return large ? tile(number % 2 * 2, 0, 2) : tile(number % 4, 2 + number / 4 % 2, 1);
+    }
+
+    /** From svfx_fx_pieces.png. Eight of each kind. */
+    static int piece(int number, boolean large) {
+        return fire(large ? number : 8 + number);
+    }
+
     static float left(int tile) {
         return (tile & 15) / 4f;
     }

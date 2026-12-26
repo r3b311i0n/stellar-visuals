@@ -4,7 +4,8 @@ Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ..
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
 Each scene is measured as a screen of 1080 lines at zoom 1 and zoomed in to 2, with six different explosions. At zoom 2 the area is
-larger than the screen, because ships don't always explode in the middle of it."""
+larger than the screen, because ships don't always explode in the middle of it. Ships named whole/... burn much longer than others, so they
+are measured for 8 seconds instead of 2 (a minute and a half per scene)."""
 import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -27,6 +28,10 @@ def frames(hull, look, options, zoom, seeds, seconds=2):
     os.remove(out)
     tiles = [sheet[i // COLS * T:(i // COLS + 1) * T, i % COLS * T:(i % COLS + 1) * T] for i in range(len(seeds) * seconds * FPS)]
     return [tiles[i:i + seconds * FPS] for i in range(0, len(tiles), seconds * FPS)]
+
+
+def lasts(hull):
+    return 8 if hull.startswith("whole/") else 2
 
 
 def luminance(tile):
@@ -60,21 +65,25 @@ def worst_window(mask):
 def measure(job):
     (hull, look, *options), zoom, seeds = job
     edge, found = SCREEN * (zoom - 1) // 2, []
-    for tiles in frames(hull, look, options, zoom, seeds):
+    for tiles in frames(hull, look, options, zoom, seeds, lasts(hull)):
         most = count([luminance(t) for t in tiles])
         found.append((worst_window(most > 3), worst_window(most > 2), max((t[edge:edge + SCREEN, edge:edge + SCREEN].min(-1) > 235).mean() for t in tiles)))
     return np.max(found, 0)
 
 
+def parts(hull):
+    """The six explosions in portions, all at once need too much memory."""
+    return [[seed] for seed in range(6)] if lasts(hull) > 2 else [range(3), range(3, 6)]
+
+
 if __name__ == "__main__":
     scenes = [a.split(":") for a in sys.argv[1:]] or [["onslaught", "ours"]]
-    jobs = [(s, zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in (range(3), range(3, 6))]  # six at once need too much memory
+    jobs = [(s, zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in parts(s[0])]
     bad = False
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(4 if any(lasts(s[0]) > 2 for s in scenes) else 6) as pool:
         results = list(pool.map(measure, jobs))
-    for i in range(0, len(jobs), 2):
-        scene, zoom, _ = jobs[i]
-        many, three, white = np.max(results[i:i + 2], 0)
+    for scene, zoom in [(s, zoom) for s in scenes for zoom in (1, 2)]:
+        many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] is scene and job[1] == zoom], 0)
         bad |= bool(many > 0.25)
         print(f"{':'.join(scene):28} zoom {zoom}: more than 3 flashes a second on {many:4.0%} of the worst window, 3 on {three:4.0%}, "
               f"at most {white:4.0%} of the screen white{'  <-- too much' if many > 0.25 else ''}")

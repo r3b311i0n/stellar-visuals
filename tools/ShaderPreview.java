@@ -2086,18 +2086,18 @@ public class ShaderPreview {
         static void explode(stellarvisuals.ExplosionFx fx, List<Part> parts, float x, float y, boolean module) {
             var whole = new stellarvisuals.ShipSize.Whole(x, y, (float) Math.PI / 2);
             for (Part part : parts) {
-                whole.add(part.hull().seen(), x + part.x(), y + part.y(), (float) (Math.PI / 2 + Math.toRadians(part.turn())),
-                        part.hull().ours(module || part != parts.get(0)));
+                whole.add(part.hull().seen(), x + part.x(), y + part.y(), (float) (Math.PI / 2 + Math.toRadians(part.turn())));
             }
-            float grandeur = stellarvisuals.GiantFx.grandeur(whole.extent());
+            float grandeur = stellarvisuals.ShipFire.grandeur(whole.extent());
             if (grandeur > 0f && !module) {
-                fx.giant(whole.middleX(), whole.middleY(), 0, 0, (float) Math.PI / 2, whole.length(), whole.width(), grandeur, whole.sections);
+                fx.giant(whole.middleX(), whole.middleY(), 0, 0, whole.extent(), grandeur, whole.sections);
                 return;
             }
             for (int i = parts.size() - 1; i >= 0; i--) { // the game destroys the main section last
                 var s = whole.sections.get(i);
                 boolean light = i == 0 && !module;
-                fx.ship(x + parts.get(i).x(), y + parts.get(i).y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(), s.size(), light);
+                fx.ship(x + parts.get(i).x(), y + parts.get(i).y(), 0, 0, s.facing(), s.halfLength(), s.halfWidth(),
+                        parts.get(i).hull().ours(module || i > 0), light);
             }
         }
 
@@ -2194,16 +2194,21 @@ public class ShaderPreview {
             if (fire == 0) {
                 fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
             }
-            int flames = sheet("fire"), light = sheet("light");
+            if (blaze == 0) {
+                blaze = program(Files.readString(mod.resolve("data/shaders/svfx_blaze.vert")), Files.readString(mod.resolve("data/shaders/svfx_blaze.frag")), "blaze");
+            }
+            int flames = sheet("fire"), light = sheet("light"), large = sheet("blaze"), debris = sheet("pieces"), boil = sheet("boil");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+            batch.drawBlaze(fx.blaze, large, boil, light, debris, plain ? 0 : blaze);
             batch.drawFire(fx.fire, flames, covers, plain ? 0 : fire);
             batch.drawLight(fx.light, light);
+            batch.drawFlash(fx.blaze, light);
             batch.end();
             System.out.printf(", %d fire and light. In use: %s%n", batch.drawn(), fx);
         }
 
-        static int fire;
+        static int fire, blaze;
 
         static int sheet(String name) throws Exception {
             Rocks.bind(mod.resolve("graphics/svfx/fx/svfx_fx_" + name + ".png"));

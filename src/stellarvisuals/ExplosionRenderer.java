@@ -23,6 +23,9 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final int smokeTexture = texture("smoke");
     private final int fireTexture = texture("fire");
     private final int lightTexture = texture("light");
+    private final int blazeTexture = texture("blaze");
+    private final int piecesTexture = texture("pieces");
+    private final int boilTexture = texture("boil");
 
     ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts) {
         this.ships = ships;
@@ -60,7 +63,8 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         if (layer == SMOKE) {
             blastWatch.lookForNew(viewport);
         }
-        int program = FireShader.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
+        int program = FireShader.FIRE.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
+        int blaze = FireShader.BLAZE.program();
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {
@@ -68,9 +72,11 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
                 batch.drawSmoke(ships.smoke, smokeTexture);
                 batch.drawSmoke(blasts.smoke, smokeTexture);
             } else {
+                batch.drawBlaze(ships.blaze, blazeTexture, boilTexture, lightTexture, piecesTexture, blaze);
                 batch.drawFire(ships.fire, fireTexture, true, program);
                 batch.drawFire(blasts.fire, fireTexture, false, program); // the game draws a flash of its own
                 batch.drawLight(ships.light, lightTexture);
+                batch.drawFlash(ships.blaze, lightTexture);
                 batch.drawLight(blasts.light, lightTexture);
             }
         } finally {

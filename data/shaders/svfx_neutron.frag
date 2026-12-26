@@ -1,5 +1,5 @@
 // Neutron stars: a tight, hard glow with rapid shimmer and hair-fine filaments. It has no visible
-// poles on purpose: the game's pulsar beam rotates and its angle isn't available to mods.
+// poles: they would have to turn with the game's pulsar beam, whose angle is only found by probing PulsarBeamTerrainPlugin.
 
 void main() {
 	float r = length(pos);

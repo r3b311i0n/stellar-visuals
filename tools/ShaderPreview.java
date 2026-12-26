@@ -82,6 +82,8 @@ public class ShaderPreview {
                 Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
                 tiles.addAll(Hurts.tiles(arg));
+            } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
+                tiles.addAll(Flares.film(arg));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
                 tiles.addAll(Weapons.tiles(arg));
             } else {
@@ -97,38 +99,18 @@ public class ShaderPreview {
 
         String vert = Files.readString(mod.resolve("data/shaders/svfx_star.vert"));
         String common = Files.readString(mod.resolve("data/shaders/svfx_common.frag"));
-        int disc = program(vert, """
-                #version 120
-                varying vec2 pos;
-                uniform sampler2D tex;
-                uniform float time;
-                void main() {
-                    float r2 = dot(pos, pos);
-                    if (r2 > 1.0) discard;
-                    vec3 n = vec3(pos, sqrt(1.0 - r2));
-                    vec2 uv = vec2(atan(n.x, n.z) / 6.28319 + 0.5 + time * 0.008, acos(-n.y) / 3.14159);
-                    gl_FragColor = vec4(texture2D(tex, uv).rgb * (0.72 + 0.28 * n.z), 1.0);
-                }""", "disc");
-        // The game's own bright band on the star's edge, fitted to in-game screenshots.
-        int band = program(vert, """
-                #version 120
-                varying vec2 pos;
-                uniform vec4 colour;
-                void main() {
-                    float h = length(pos) - 1.0;
-                    gl_FragColor = vec4(colour.rgb, colour.a * 0.82 * (h < 0.0 ? exp(h / 0.040) : exp(-h / 0.025)));
-                }""", "band");
-        int halo = texture(core.resolve("graphics/fx/star_halo.png"));
 
         BufferedImage sheet = args[0].endsWith(".raw") ? null : new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         var raw = args[0].endsWith(".raw") ? new java.io.FileOutputStream(args[0]).getChannel() : null;
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "hurt").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
+                    case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "field" -> Fields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length)).draw();
                     case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -162,8 +144,6 @@ public class ShaderPreview {
             float time = Float.parseFloat(t[2]);
             float zoom = t.length > 3 ? Float.parseFloat(t[3]) : 3.2f;
             int effect = program(vert, common + "\n" + Files.readString(mod.resolve("data/shaders/svfx_" + t[0] + ".frag")), t[0]);
-            float back = extent(t[0], false);
-            float front = extent(t[0], true);
 
             GL11.glViewport(0, 0, TILE, TILE);
             GL11.glClearColor(0.012f, 0.014f, 0.024f, 1f);
@@ -175,39 +155,7 @@ public class ShaderPreview {
             GL11.glLoadIdentity();
             GL11.glEnable(GL11.GL_BLEND);
 
-            // The game's own static halo
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, halo);
-            Color c = star.tint();
-            GL11.glColor4ub((byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue(), (byte) c.getAlpha());
-            quad(5.12f, 0f, 1f);
-
-            effect(effect, star, time, back, false);
-            if (star.surface() != null) {
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
-                GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
-                GL20.glUseProgram(disc);
-                GL20.glUniform1f(GL20.glGetUniformLocation(disc, "time"), time);
-                quad(1f, -1f, 1f);
-                GL20.glUseProgram(0);
-            } else {
-                GL11.glDisable(GL11.GL_TEXTURE_2D);
-                GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
-                GL11.glColor4f(0f, 0f, 0f, 1f);
-                GL11.glBegin(GL11.GL_TRIANGLE_FAN);
-                for (int n = 0; n < 90; n++) {
-                    GL11.glVertex2d(Math.cos(n * Math.PI / 45), Math.sin(n * Math.PI / 45));
-                }
-                GL11.glEnd();
-            }
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-            GL20.glUseProgram(band);
-            Color a = star.atmosphere();
-            GL20.glUniform4f(GL20.glGetUniformLocation(band, "colour"),
-                    a.getRed() / 255f, a.getGreen() / 255f, a.getBlue() / 255f, a.getAlpha() / 255f);
-            quad(1.4f, -1.4f, 1.4f);
-            effect(effect, star, time, front, true);
+            sun(star, t[0], effect, time);
 
             int err = GL11.glGetError();
             if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
@@ -220,6 +168,84 @@ public class ShaderPreview {
         ImageIO.write(sheet, "png", new File(args[0]));
         System.out.println("Wrote " + args[0]);
         buffer.destroy();
+    }
+
+    static int disc = 0, band = 0, halo = 0;
+
+    static void sunPrograms() throws Exception {
+        if (disc == 0) {
+            String vert = Files.readString(mod.resolve("data/shaders/svfx_star.vert"));
+            disc = program(vert, """
+                    #version 120
+                    varying vec2 pos;
+                    uniform sampler2D tex;
+                    uniform float time;
+                    void main() {
+                        float r2 = dot(pos, pos);
+                        if (r2 > 1.0) discard;
+                        vec3 n = vec3(pos, sqrt(1.0 - r2));
+                        vec2 uv = vec2(atan(n.x, n.z) / 6.28319 + 0.5 + time * 0.008, acos(-n.y) / 3.14159);
+                        gl_FragColor = vec4(texture2D(tex, uv).rgb * (0.72 + 0.28 * n.z), 1.0);
+                    }""", "disc");
+            // The game's own bright band on the star's edge, fitted to in-game screenshots.
+            band = program(vert, """
+                    #version 120
+                    varying vec2 pos;
+                    uniform vec4 colour;
+                    void main() {
+                        float h = length(pos) - 1.0;
+                        gl_FragColor = vec4(colour.rgb, colour.a * 0.82 * (h < 0.0 ? exp(h / 0.040) : exp(-h / 0.025)));
+                    }""", "band");
+            halo = texture(core.resolve("graphics/fx/star_halo.png"));
+        }
+    }
+
+    /** The game's own static halo. In the game it is the last thing drawn of a star, also over its disc. */
+    static void halo(Star star) throws Exception {
+        sunPrograms();
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, halo);
+        Color c = star.tint();
+        GL11.glColor4ub((byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue(), (byte) c.getAlpha());
+        quad(5.12f, 0f, 1f);
+        GL11.glColor4f(1, 1, 1, 1);
+    }
+
+    static void band(Star star) throws Exception {
+        sunPrograms();
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+        GL20.glUseProgram(band);
+        Color a = star.atmosphere();
+        GL20.glUniform4f(GL20.glGetUniformLocation(band, "colour"),
+                a.getRed() / 255f, a.getGreen() / 255f, a.getBlue() / 255f, a.getAlpha() / 255f);
+        quad(1.4f, -1.4f, 1.4f);
+        GL20.glUseProgram(0);
+    }
+
+    /** A star of radius 1 in the middle, with the shader called name. */
+    static void sun(Star star, String name, int effect, float time) throws Exception {
+        halo(star);
+        effect(effect, star, time, extent(name, false), false);
+        if (star.surface() != null) {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
+            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
+            GL20.glUseProgram(disc);
+            GL20.glUniform1f(GL20.glGetUniformLocation(disc, "time"), time);
+            quad(1f, -1f, 1f);
+            GL20.glUseProgram(0);
+        } else {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glColor4f(0f, 0f, 0f, 1f);
+            GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+            for (int n = 0; n < 90; n++) {
+                GL11.glVertex2d(Math.cos(n * Math.PI / 45), Math.sin(n * Math.PI / 45));
+            }
+            GL11.glEnd();
+        }
+        band(star);
+        effect(effect, star, time, extent(name, true), true);
     }
 
     /** Reads the extent constants from StarRenderer, so preview and game can't drift apart. */
@@ -1678,19 +1704,7 @@ public class ShaderPreview {
          * The game's AuroraRenderer with the answers of MagneticFieldTerrainPlugin. FlareManager's part is repeated here, because it needs the running game.
          */
         static void vanilla(World w, float time, stellarvisuals.FieldRing.Storm storm, boolean hidden) throws Exception {
-            Path picture = core.resolve("graphics/planets/aurorae.png");
-            Giants.smooth(picture);
-            var sprite = (com.fs.starfarer.api.graphics.SpriteAPI) java.lang.reflect.Proxy.newProxyInstance(Fields.class.getClassLoader(),
-                    new Class<?>[] {com.fs.starfarer.api.graphics.SpriteAPI.class}, (self, method, args) -> switch (method.getName()) {
-                        case "bindTexture" -> {
-                            Giants.smooth(picture);
-                            yield null;
-                        }
-                        case "getTextureWidth", "getTextureHeight" -> 1f;
-                        case "getWidth" -> hidden ? 1e9f : 512f;
-                        case "getHeight" -> 512f;
-                        default -> throw new UnsupportedOperationException(method.getName());
-                    });
+            var sprite = strip(hidden);
             var renderer = new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer(new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer.AuroraRendererDelegate() {
                 float inside(float angle) {
                     if (storm == null) return -1;
@@ -1729,10 +1743,315 @@ public class ShaderPreview {
             GL11.glColor4f(1, 1, 1, 1);
         }
 
+        /** The picture the game draws all its strips with. Hidden as FieldRenderer does it. */
+        static com.fs.starfarer.api.graphics.SpriteAPI strip(boolean hidden) throws Exception {
+            Path picture = core.resolve("graphics/planets/aurorae.png");
+            Giants.smooth(picture);
+            return (com.fs.starfarer.api.graphics.SpriteAPI) java.lang.reflect.Proxy.newProxyInstance(Fields.class.getClassLoader(),
+                    new Class<?>[] {com.fs.starfarer.api.graphics.SpriteAPI.class}, (self, method, args) -> switch (method.getName()) {
+                        case "bindTexture" -> {
+                            Giants.smooth(picture);
+                            yield null;
+                        }
+                        case "getTextureWidth", "getTextureHeight" -> 1f;
+                        case "getWidth" -> hidden ? 1e9f : 512f;
+                        case "getHeight" -> 512f;
+                        default -> throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+
         /** Misc.interpolateColor */
         static Color mix(Color a, Color b, float share) {
             return new Color((int) (a.getRed() + (b.getRed() - a.getRed()) * share), (int) (a.getGreen() + (b.getGreen() - a.getGreen()) * share),
                     (int) (a.getBlue() + (b.getBlue() - a.getBlue()) * share), (int) (a.getAlpha() + (b.getAlpha() - a.getAlpha()) * share));
+        }
+    }
+
+    /**
+     * Solar flares and coronas: flare:star:seconds:look[:option...]
+     *   star  = yellow, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
+     *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), ours
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), large (the default), largest, small or calm (no flare), at30 (its direction),
+     *             arc45, s0.3 (how far it has come up, 0 to 1), rise10 (it comes up in 10 seconds, the game takes 10 to 20 for small and 30 to 100 for large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
+     *             given more than once), look0.6 (the middle of the picture lies that far out, from the middle of the star to the end of the
+     *             flare. 0.6 is the default, 0 the star), black (no background, no star), hidden (the game's strip as we hide it), x1.5 (strength),
+     *             seed0.3
+     * Runs the classes in the jar, so build first. FLARE=file tries another shader than svfx_flare.frag.
+     */
+    static class Flares {
+        record World(String star, float radius, float size) {}
+
+        /** film6 instead of the seconds is a film of six seconds, film6x5 shows 30 seconds in that time. */
+        static List<String> film(String arg) {
+            String[] t = arg.split(":"), film = t[2].substring(4).split("x");
+            List<String> tiles = new ArrayList<>();
+            for (int i = 0; i < 30 * Integer.parseInt(film[0]); i++) {
+                tiles.add(arg.replace(":" + t[2] + ":", String.format(java.util.Locale.ROOT, ":%.4f:", i / 30f * (film.length > 1 ? Float.parseFloat(film[1]) : 1))));
+            }
+            return tiles;
+        }
+
+        static final Map<String, World> WORLDS = Map.of("yellow", new World("yellow", 850, 850), "red", new World("red", 1200, 1200),
+                "dwarf", new World("red", 550, 550), "blue", new World("blue", 1350, 1500), "white", new World("white", 550, 550),
+                "brown", new World("brown", 425, 425), "askonia", new World("red", 1000, 1500), "asphodel", new World("red", 1724, 2016));
+
+        record Planet(float angle, float distance, float radius) {}
+
+        static int program = 0;
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            World w = WORLDS.get(name);
+            Star star = star(w.star);
+            float zoom = 0.33f, direction = 30, arc = 45, longer = 1.25f, flat = 350, strength = 1, middle = 0.6f, bright = 1, seed = 0.37f;
+            boolean calm = false;
+            List<Planet> planets = new ArrayList<>();
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.equals("small")) { arc = 15; longer = 1.025f; flat = 75; }
+                else if (option.equals("largest")) { arc = 60; longer = 1.5f; flat = 500; }
+                else if (option.equals("calm")) calm = true;
+                else if (option.matches("at[0-9.]+")) direction = Float.parseFloat(option.substring(2));
+                else if (option.matches("arc[0-9.]+")) arc = Float.parseFloat(option.substring(3));
+                else if (option.matches("s[0-9.]+")) strength = Float.parseFloat(option.substring(1));
+                else if (option.matches("rise[0-9.]+")) strength = Math.min(1, time / Float.parseFloat(option.substring(4)));
+                else if (option.matches("x[0-9.]+")) bright = Float.parseFloat(option.substring(1));
+                else if (option.matches("seed[0-9.]+")) seed = Float.parseFloat(option.substring(4));
+                else if (option.matches("look[0-9.]+")) middle = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("planet-")) {
+                    String[] p = option.split("-");
+                    planets.add(new Planet(Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3])));
+                } else if (!List.of("large", "black", "hidden").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            float inner = w.radius + 50, outer = w.radius + w.size, reach = inner + (outer - inner) * longer + flat;
+            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
+            Rocks.view(zoom);
+            if (!options.contains("black")) {
+                Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
+            }
+            double way = Math.toRadians(direction);
+            GL11.glTranslated(-Math.cos(way) * middle * reach, -Math.sin(way) * middle * reach, 0);
+            if (!options.contains("black")) {
+                GL11.glPushMatrix();
+                GL11.glScalef(w.radius, w.radius, 1);
+                GL11.glEnable(GL11.GL_BLEND);
+                sun(star, "corona", corona(), time);
+                GL11.glPopMatrix();
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                for (Planet p : planets) {
+                    double at = Math.toRadians(p.angle);
+                    GL11.glColor4f(0.25f, 0.24f, 0.23f, 1);
+                    GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+                    for (int i = 0; i < 60; i++) {
+                        GL11.glVertex2d(Math.cos(at) * p.distance + p.radius * Math.cos(i * Math.PI / 30), Math.sin(at) * p.distance + p.radius * Math.sin(i * Math.PI / 30));
+                    }
+                    GL11.glEnd();
+                }
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glColor4f(1, 1, 1, 1);
+            }
+            if (look.equals("none")) return;
+            var shadows = shadows(planets, outer);
+            Color tint = new Color(star.tint().getRed(), star.tint().getGreen(), star.tint().getBlue());
+            var flare = calm ? null : new stellarvisuals.FieldRing.Storm(direction, arc, strength, List.of(tint));
+            if (look.equals("vanilla")) {
+                vanilla(inner, outer, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 25), flare, longer, flat, shadows, time, options.contains("hidden"));
+                return;
+            }
+            if (program == 0) {
+                Path shaders = mod.resolve("data/shaders");
+                String own = System.getProperty("flare", "");
+                program = program(Files.readString(shaders.resolve("svfx_flare.vert")), Files.readString(shaders.resolve("svfx_common.frag")) + "\n"
+                        + Files.readString(own.isEmpty() ? shaders.resolve("svfx_flare.frag") : Path.of(own)), "svfx_flare");
+            }
+            var ring = new stellarvisuals.FlareRing(program);
+            boolean shortened = shadows.isAnythingShortened(); // the same rule as in FlareRenderer
+            stellarvisuals.FlareRing.Shadows limits = shortened ? shadows::getCurrMaxAt : null;
+            var ours = flare == null ? null : new stellarvisuals.FlareRing.Flare(direction, arc, strength, shortened ? Math.min(reach, shadows.getMaxRange()) : reach, tint);
+            String before = Storms.state();
+            ring.draw(0, 0, w.radius, outer, tint, ours, limits, seed, time, 1f / zoom, bright);
+            if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
+            if (Integer.getInteger("measure", 0) > 0) {
+                GL11.glFinish();
+                long begin = System.nanoTime();
+                for (int i = 0; i < 200; i++) ring.draw(0, 0, w.radius, outer, tint, ours, limits, seed, time, 1f / zoom, 0.01f);
+                GL11.glFinish();
+                System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 200e6);
+            }
+        }
+
+        static int corona = 0;
+
+        static int corona() throws Exception {
+            if (corona == 0) {
+                corona = program(Files.readString(mod.resolve("data/shaders/svfx_star.vert")), Files.readString(mod.resolve("data/shaders/svfx_common.frag"))
+                        + "\n" + Files.readString(mod.resolve("data/shaders/svfx_corona.frag")), "corona");
+            }
+            return corona;
+        }
+
+        /** The game's helper class Misc asks for a few settings when it is first used, which don't matter here, and later for angles. */
+        static {
+            com.fs.starfarer.api.Global.setSettings((com.fs.starfarer.api.SettingsAPI) java.lang.reflect.Proxy.newProxyInstance(Flares.class.getClassLoader(),
+                    new Class<?>[] {com.fs.starfarer.api.SettingsAPI.class}, (self, method, args) -> {
+                        if (method.getName().equals("getAngleInDegreesFast") && args.length == 2) {
+                            var from = (org.lwjgl.util.vector.Vector2f) args[0];
+                            var to = (org.lwjgl.util.vector.Vector2f) args[1];
+                            return (float) Math.toDegrees(Math.atan2(to.y - from.y, to.x - from.x));
+                        }
+                        Class<?> type = method.getReturnType();
+                        return type == float.class ? (Object) 1f : type == int.class ? (Object) 1 : type == boolean.class ? (Object) false
+                                : type == Color.class ? Color.WHITE : null;
+                    }));
+        }
+
+        /** The game's own class works out the shadows of planets. It only gets stand-ins for them. */
+        static com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil shadows(List<Planet> planets, float band) {
+            var blocker = new com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil(360, band + 1000f);
+            List<Object> all = new ArrayList<>();
+            for (Planet p : planets) {
+                double at = Math.toRadians(p.angle);
+                all.add(stand(com.fs.starfarer.api.campaign.PlanetAPI.class, Map.of("getRadius", p.radius,
+                        "getLocation", new org.lwjgl.util.vector.Vector2f((float) Math.cos(at) * p.distance, (float) Math.sin(at) * p.distance))));
+            }
+            Object system = stand(com.fs.starfarer.api.campaign.LocationAPI.class, Map.of("getPlanets", all));
+            blocker.updateAndSync((com.fs.starfarer.api.campaign.SectorEntityToken) stand(com.fs.starfarer.api.campaign.SectorEntityToken.class,
+                    Map.of("getContainingLocation", system, "getLocation", new org.lwjgl.util.vector.Vector2f())), null, 0.5f);
+            return blocker;
+        }
+
+        static Object stand(Class<?> type, Map<String, Object> answers) {
+            return java.lang.reflect.Proxy.newProxyInstance(Flares.class.getClassLoader(), new Class<?>[] {type}, (self, method, args) -> {
+                if (method.getName().equals("equals")) return self == args[0];
+                if (!answers.containsKey(method.getName())) throw new UnsupportedOperationException(method.getName());
+                return answers.get(method.getName());
+            });
+        }
+
+        /** The game's AuroraRenderer with the answers of StarCoronaTerrainPlugin and FlareManager, which need the running game. */
+        static void vanilla(float inner, float outer, Color base, stellarvisuals.FieldRing.Storm flare, float longer, float flat,
+                            com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil shadows, float time, boolean hidden) throws Exception {
+            var sprite = Fields.strip(hidden);
+            var renderer = new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer(new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer.AuroraRendererDelegate() {
+                float shape(float angle) {
+                    return flare != null && com.fs.starfarer.api.util.Misc.isInArc(flare.direction(), flare.arc(), angle) ? (float) Math.sqrt(flare.strength()) : 0;
+                }
+
+                public float getAuroraInnerRadius() { return inner; }
+                public float getAuroraOuterRadius() { return outer; }
+                public org.lwjgl.util.vector.Vector2f getAuroraCenterLoc() { return new org.lwjgl.util.vector.Vector2f(); }
+                public float getAuroraAlphaMultForAngle(float angle) { return 1; }
+                public float getAuroraShortenMult(float angle) { return 0.85f + 0.05f * shape(angle); }
+                public float getAuroraInnerOffsetMult(float angle) { return shape(angle); }
+                public float getAuroraThicknessMult(float angle) { return 1 + (longer - 1) * shape(angle); }
+                public float getAuroraThicknessFlat(float angle) { return flat * shape(angle); }
+                public float getAuroraTexPerSegmentMult() { return 1; }
+                public float getAuroraBandWidthInTexture() { return 256; }
+                public com.fs.starfarer.api.graphics.SpriteAPI getAuroraTexture() { return sprite; }
+                public com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil getAuroraBlocker() { return shadows; }
+                public Color getAuroraColorForAngle(float angle) { return shape(angle) == 0 ? base : Fields.mix(base, flare.colors().get(0), flare.strength()); }
+            });
+            var phase = renderer.getClass().getDeclaredField("phaseAngle");
+            phase.setAccessible(true);
+            phase.set(renderer, (36 + 18 * time) % 360);
+            renderer.render(1f);
+            GL11.glColor4f(1, 1, 1, 1);
+        }
+    }
+
+    /**
+     * The surface of a star, as the game turns and draws it: sun:star:seconds:look[:option...]
+     *   star  = as for flares
+     *   look  = vanilla (only its picture, with all our other effects), ours
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), look0.6 (the middle of the picture lies that many radii to the right of the
+     *             star's middle), us-White_2 (the picture of that name from Unknown Skies), picture-file.jpg (from graphics/svfx/stars), radius300,
+     *             tilt20, pitch10, seed0.3, plain (without corona, rim and halo), x0.5 (strength)
+     * Runs the classes in the jar, so build first. SURFACE=file tries another shader than svfx_surface.frag, STARS=folder other pictures.
+     */
+    static class Suns {
+        static int program = 0;
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            Flares.World w = Flares.WORLDS.get(name);
+            Star star = star(w.star);
+            float zoom = 0.33f, middle = 0, seed = 0.37f, bright = 1, radius = w.radius, tilt = 0, pitch = 0;
+            String folder = System.getProperty("stars", "");
+            Path stars = folder.isEmpty() ? mod.resolve("graphics/svfx/stars") : Path.of(folder);
+            Path picture = stars.resolve("svfx_star_" + star.surface() + ".jpg");
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.startsWith("us-")) picture = core.resolve(Fields.US + "US_star_texture" + option.substring(3) + ".jpg");
+                else if (option.startsWith("picture-")) picture = stars.resolve(option.substring(8));
+                else if (option.matches("look-?[0-9.]+")) middle = Float.parseFloat(option.substring(4));
+                else if (option.matches("seed[0-9.]+")) seed = Float.parseFloat(option.substring(4));
+                else if (option.matches("radius[0-9.]+")) radius = Float.parseFloat(option.substring(6));
+                else if (option.matches("tilt-?[0-9.]+")) tilt = Float.parseFloat(option.substring(4));
+                else if (option.matches("pitch-?[0-9.]+")) pitch = Float.parseFloat(option.substring(5));
+                else if (option.matches("x[0-9.]+")) bright = Float.parseFloat(option.substring(1));
+                else if (!option.equals("plain")) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f), turned = 90 + 3 * time;
+            Rocks.view(zoom);
+            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
+            GL11.glTranslatef(-middle * radius, 0, 0);
+            boolean plain = options.contains("plain");
+            GL11.glPushMatrix();
+            GL11.glScalef(radius, radius, 1);
+            if (!plain) {
+                effect(Flares.corona(), star, time, extent("corona", false), false);
+            }
+            GL11.glPopMatrix();
+
+            // Planet.render3d: a star gets no light, so no shading either. The same sphere three times, a little larger and weaker
+            GL11.glMatrixMode(GL11.GL_PROJECTION);
+            GL11.glLoadIdentity();
+            GL11.glOrtho(-half, half, -half, half, -2 * radius - 10, 2 * radius + 10);
+            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            Giants.smooth(picture);
+            GL11.glColor4f(1, 1, 1, 1);
+            Giants.sphere(radius, tilt, pitch, turned);
+            GL11.glColor4f(1, 1, 1, 0.37f);
+            Giants.sphere(radius + 0.25f, tilt, pitch, turned);
+            Giants.sphere(radius + 0.5f, tilt, pitch, turned);
+            GL11.glColor4f(1, 1, 1, 1);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+
+            GL11.glPushMatrix();
+            GL11.glScalef(radius, radius, 1);
+            band(star);
+            GL11.glPopMatrix();
+            if (look.equals("ours")) {
+                if (program == 0) {
+                    Path shaders = mod.resolve("data/shaders");
+                    String own = System.getProperty("surface", "");
+                    program = program(Files.readString(shaders.resolve("svfx_star.vert")), Files.readString(shaders.resolve("svfx_common.frag")) + "\n"
+                            + Files.readString(own.isEmpty() ? shaders.resolve("svfx_surface.frag") : Path.of(own)), "svfx_surface");
+                }
+                var surface = new stellarvisuals.StarSurface(program);
+                float[] tint = star.tint().getRGBColorComponents(null);
+                String before = Storms.state();
+                surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, bright);
+                if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
+                if (Integer.getInteger("measure", 0) > 0) {
+                    GL11.glFinish();
+                    long begin = System.nanoTime();
+                    for (int i = 0; i < 200; i++) surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, 0.0001f);
+                    GL11.glFinish();
+                    System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 200e6);
+                }
+            } else if (!look.equals("vanilla")) {
+                throw new IllegalArgumentException("Unknown look " + look);
+            }
+            if (!plain) {
+                GL11.glPushMatrix();
+                GL11.glScalef(radius, radius, 1);
+                effect(Flares.corona(), star, time, extent("corona", true), true);
+                halo(star);
+                GL11.glPopMatrix();
+            }
         }
     }
 

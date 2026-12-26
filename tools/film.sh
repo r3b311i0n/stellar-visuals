@@ -1,7 +1,8 @@
 #!/bin/sh
 # Films damaged and exploding ships, because smoke and fire have to be judged in motion. Usage: tools/film.sh output.mp4 scene [scene...], up to four side by side
 # Example: TILE=480 tools/film.sh out.mp4 hurt:eagle:film6:vanilla:moves hurt:eagle:film6:ours:moves
-# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt: and boom: scenes can be filmed. Needs ffmpeg on the PATH.
+# TILE=720 tools/film.sh out.mp4 flare:yellow:film8x4:ours:rise20 (8 seconds of film for 32 of the game)
+# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt:, boom:, flare: and sun: scenes can be filmed. Needs ffmpeg on the PATH.
 out=$1
 shift
 here=$(dirname "$0")

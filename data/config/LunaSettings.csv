@@ -2,6 +2,7 @@ fieldID,fieldName,fieldType,defaultValue,secondaryValue,fieldDescription,minValu
 svfx_starsHeader,Stars,Header,Stars,,,,,
 svfx_starsEnabled,Animated Stars,Boolean,true,,"Draws moving coronas, prominences, neutron star glow and black hole discs. Turn off if the campaign map runs slowly near stars. Star surfaces and colors are not affected, and black holes get the game's purple glow back.",,,
 svfx_starBrightness,Animated Star Brightness,Double,1.0,,"Strength of the animated star effects. 1 is the intended look.",0.2,1.5,
+svfx_flareStrength,Solar Flare Strength,Double,1.0,,"Draws solar flares as streams of gas that rise from the star and fill the whole area where they harm fleets, and the faint corona around stars as fine rays. Animated Star Brightness does not change them. 1 is the intended look, below 0.3 the game's own look comes back.",0.0,1.5,
 svfx_blackHoleStyle,Black Hole Style,Radio,Mixed,"Mixed, Gargantua, Purple","How black holes look:
 - Mixed: 1 to 3 black holes per game are Gargantuas, the rest are purple
 - Gargantua: all white-gold, after the film Interstellar

@@ -51,6 +51,11 @@ final class StarLooks {
         return pick(spec, typeDefault(spec), gargantuas.contains(star.getId()), blackHoleStyle);
     }
 
+    /** Whether it is one of the game's normal stars, with a corona of ours. */
+    static boolean isNormal(PlanetAPI star) {
+        return pick(star.getSpec(), typeDefault(star.getSpec()), false, null) == Look.CORONA;
+    }
+
     /** Also true for the ones whose look another mod has changed. */
     static boolean isBlackHole(PlanetAPI star) {
         return BLACK_HOLE.equals(star.getSpec().getPlanetType());

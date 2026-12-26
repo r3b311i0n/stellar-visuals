@@ -49,6 +49,9 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         if (!LunaCampaignRenderer.hasRendererOfClass(FieldRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new FieldRenderer());
         }
+        if (!LunaCampaignRenderer.hasRendererOfClass(FlareRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new FlareRenderer());
+        }
         try {
             if (!LunaCampaignRenderer.hasRendererOfClass(GiantPainter.class)) {
                 GiantPainter giants = new GiantPainter();

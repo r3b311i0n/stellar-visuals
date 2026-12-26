@@ -72,6 +72,17 @@ public class CloudSheets {
         LOG.info(pictures.size() + " pictures of giants, " + smooth + " with mipmaps, loaded in " + (System.nanoTime() - start) / 1000000 + " ms");
     }
 
+    /** The surfaces of stars. The game has already loaded those that planets.json names. */
+    static void loadStars() {
+        SettingsAPI settings = Global.getSettings();
+        Set<String> pictures = StarPainter.pictures();
+        for (PlanetSpecAPI type : settings.getAllPlanetSpecs()) {
+            pictures.remove(type.getTexture());
+        }
+        pictures.forEach(CloudSheets::load); // up to 1024 px the game makes mipmaps by itself
+        LOG.info(pictures.size() + " more pictures of stars loaded");
+    }
+
     /** Fills our copy of the game's aurora, which is an empty picture of 2x2 px until then. */
     static void copyAurora() {
         SettingsAPI settings = Global.getSettings();

@@ -1769,7 +1769,7 @@ public class ShaderPreview {
 
     /**
      * Solar flares and coronas: flare:star:seconds:look[:option...]
-     *   star  = yellow, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
+     *   star  = yellow, orange, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
      *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), large (the default), largest, small or calm (no flare), at30 (its direction),
      *             arc45, s0.3 (how far it has come up, 0 to 1), falling (it is on its way down again), life20 (it comes up in 20 seconds and goes away in the next 20, the game takes 10 to 20 for each with small and 30 to 100 with large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
@@ -1793,7 +1793,7 @@ public class ShaderPreview {
 
         static final Map<String, World> WORLDS = Map.of("yellow", new World("yellow", 850, 850), "red", new World("red", 1200, 1200),
                 "dwarf", new World("red", 550, 550), "blue", new World("blue", 1350, 1500), "white", new World("white", 550, 550),
-                "brown", new World("brown", 425, 425), "askonia", new World("red", 1000, 1500), "asphodel", new World("red", 1724, 2016));
+                "brown", new World("brown", 425, 425), "orange", new World("orange", 700, 700), "askonia", new World("red", 1000, 1500), "asphodel", new World("red", 1724, 2016));
 
         record Planet(float angle, float distance, float radius) {}
 
@@ -1974,6 +1974,20 @@ public class ShaderPreview {
     static class Suns {
         static int program = 0;
 
+        /** As the game's getAverageColor. */
+        static float[] average(Path picture) throws Exception {
+            var image = javax.imageio.ImageIO.read(picture.toFile());
+            long[] sum = new long[3];
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    int c = image.getRGB(x, y);
+                    for (int i = 0; i < 3; i++) sum[i] += c >> 16 - 8 * i & 255;
+                }
+            }
+            long pixels = (long) image.getWidth() * image.getHeight();
+            return new float[] {sum[0] / pixels / 255f, sum[1] / pixels / 255f, sum[2] / pixels / 255f};
+        }
+
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             Flares.World w = Flares.WORLDS.get(name);
             Star star = star(w.star);
@@ -2034,7 +2048,7 @@ public class ShaderPreview {
                             + Files.readString(own.isEmpty() ? shaders.resolve("svfx_surface.frag") : Path.of(own)), "svfx_surface");
                 }
                 var surface = new stellarvisuals.StarSurface(program);
-                float[] tint = star.tint().getRGBColorComponents(null);
+                float[] tint = average(picture);
                 String before = Storms.state();
                 surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, bright);
                 if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());

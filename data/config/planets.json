@@ -20,7 +20,7 @@
 		"atmosphereColor":[110,175,255,200], # vanilla: [127,190,255,255]
 	},
 	"star_blue_supergiant":{
-		"texture":"graphics/svfx/stars/svfx_star_blue.jpg",
+		"texture":"graphics/svfx/stars/svfx_star_blue_supergiant.jpg",
 		"starCoronaColor":[120,180,255,70], # vanilla: [127,190,255,60]
 		"atmosphereColor":[110,175,255,200], # vanilla: [127,190,255,255]
 	},
@@ -30,7 +30,7 @@
 		"atmosphereColor":[255,140,60,210], # vanilla: [255,200,160,255]
 	},
 	"star_orange_giant":{
-		"texture":"graphics/svfx/stars/svfx_star_orange.jpg",
+		"texture":"graphics/svfx/stars/svfx_star_orange_giant.jpg",
 		"starCoronaColor":[255,150,72,70], # vanilla: [255,240,150,60]
 		"atmosphereColor":[255,140,60,210], # vanilla: [255,200,160,255]
 	},
@@ -39,11 +39,11 @@
 		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
 	},
 	"star_red_giant":{
-		"texture":"graphics/svfx/stars/svfx_star_red.jpg",
+		"texture":"graphics/svfx/stars/svfx_star_red_giant.jpg",
 		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
 	},
 	"star_red_supergiant":{
-		"texture":"graphics/svfx/stars/svfx_star_red.jpg",
+		"texture":"graphics/svfx/stars/svfx_star_red_supergiant.jpg",
 		"starCoronaColor":[255,72,36,90], # vanilla: [255,0,0,100]
 	},
 	"star_browndwarf":{

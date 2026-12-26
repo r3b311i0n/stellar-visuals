@@ -7,7 +7,7 @@ import com.fs.starfarer.campaign.CampaignPlanet;
 import com.fs.starfarer.combat.entities.terrain.Planet;
 import org.lwjgl.util.vector.Vector2f;
 
-/** How a planet stands on the screen and where its light comes from. Only reads. The drawing object counts, because GiantPainter turns some giants upside down. */
+/** How a planet stands on the screen and where its light comes from. Only reads. The drawing object counts, because GiantPainter and StarPainter turn some upside down. */
 final class PlanetAxis {
 
     private static boolean changed = false; // the game's classes, which are outside the API
@@ -17,17 +17,23 @@ final class PlanetAxis {
 
     /** @return see FieldRing.axes */
     static float[] of(PlanetAPI planet) {
+        float[] lean = lean(planet);
+        return FieldRing.axes(lean[0], lean[1], planet.getAngle(), StarLooks.seed(planet.getId() + "pole"), GiantLooks.isIce(planet));
+    }
+
+    /** @return tilt and pitch in degrees, the way it is drawn */
+    static float[] lean(PlanetAPI planet) {
         if (!changed) {
             try {
                 if (planet instanceof CampaignPlanet drawn) {
                     Planet graphics = drawn.getGraphics();
-                    return of(planet, graphics.getTilt(), graphics.getPitch());
+                    return new float[] {graphics.getTilt(), graphics.getPitch()};
                 }
             } catch (LinkageError e) {
                 changed = true;
             }
         }
-        return of(planet, planet.getSpec().getTilt(), planet.getSpec().getPitch());
+        return new float[] {planet.getSpec().getTilt(), planet.getSpec().getPitch()};
     }
 
     /** @return the picture of its night side that it is drawn with, or null */
@@ -67,9 +73,5 @@ final class PlanetAxis {
         }
         float up = 0.75f * (1.5f * height - 0.5f), length = (float) Math.sqrt(1f + up * up);
         return new float[] {x / far / length, y / far / length, up / length};
-    }
-
-    private static float[] of(PlanetAPI planet, float tilt, float pitch) {
-        return FieldRing.axes(tilt, pitch, planet.getAngle(), StarLooks.seed(planet.getId() + "pole"), GiantLooks.isIce(planet));
     }
 }

@@ -56,6 +56,12 @@ final class StarLooks {
         return pick(star.getSpec(), typeDefault(star.getSpec()), false, null) == Look.CORONA;
     }
 
+    /** Whether the star still has the picture of its type, and that is one of ours. */
+    static boolean hasOurPicture(PlanetSpecAPI spec) {
+        PlanetSpecAPI type = typeDefault(spec);
+        return type != null && type.getTexture() != null && type.getTexture().startsWith("graphics/svfx/") && type.getTexture().equals(spec.getTexture());
+    }
+
     /** Also true for the ones whose look another mod has changed. */
     static boolean isBlackHole(PlanetAPI star) {
         return BLACK_HOLE.equals(star.getSpec().getPlanetType());

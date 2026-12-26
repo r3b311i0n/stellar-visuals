@@ -30,6 +30,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         RockArt.registerWithGraphicsLib();
         CloudSheets.loadWithMipmaps();
         CloudSheets.loadGiants();
+        CloudSheets.loadStars();
         CloudSheets.copyAurora();
     }
 
@@ -60,6 +61,15 @@ public class StellarVisualsPlugin extends BaseModPlugin {
             }
         } catch (LinkageError e) {
             LOG.error("Giants keep the look of their type, the game's classes for planets have changed", e);
+        }
+        try {
+            if (!LunaCampaignRenderer.hasRendererOfClass(StarPainter.class)) {
+                StarPainter painter = new StarPainter();
+                painter.start();
+                LunaCampaignRenderer.addTransientRenderer(painter);
+            }
+        } catch (LinkageError e) {
+            LOG.error("Stars keep the surface of their type, the game's classes for planets have changed", e);
         }
         try {
             if (!LunaCampaignRenderer.hasRendererOfClass(CityPainter.class)) {

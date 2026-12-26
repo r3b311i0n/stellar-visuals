@@ -2,7 +2,9 @@ package stellarvisuals;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.fs.starfarer.api.GameState;
@@ -53,6 +55,10 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final StarShader NEUTRON = new StarShader("svfx_neutron.frag");
     private static final StarShader PURPLE_HOLE = new StarShader("svfx_blackhole.frag");
     private static final StarShader GARGANTUA = new StarShader("svfx_gargantua.frag");
+    private static StarSurface surface;
+    private static boolean surfaceAttempted = false;
+    /** The average colours of the pictures of stars, by their path. */
+    private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
     private final RingLight ringLight = new RingLight();
@@ -169,17 +175,47 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {
         Double brightness = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_starBrightness");
         float alpha = viewport.getAlphaMult() * (brightness == null ? 1f : brightness.floatValue());
+        boolean boils = front && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_starSurfaces")) && loadSurface();
 
         for (PlanetAPI planet : location.getPlanets()) {
             StarLooks.Look look = pickLook(planet);
             if (look == null) {
                 continue;
             }
+            if (boils && look == StarLooks.Look.CORONA) {
+                boil(planet, viewport); // first, the bright edge lies on top
+            }
             renderStar(planet, look, front, viewport, alpha);
             if (look == StarLooks.Look.GARGANTUA && GARGANTUA.load()) {
                 drawnGargantuas.add(planet);
             }
         }
+    }
+
+    /** Lets the surface that the game has just drawn boil. */
+    private void boil(PlanetAPI star, ViewportAPI viewport) {
+        float radius = star.getRadius();
+        if (radius <= 0f || !viewport.isNearViewport(star.getLocation(), radius)) {
+            return;
+        }
+        float[] lean = PlanetAxis.lean(star);
+        surface.draw(star.getLocation().x, star.getLocation().y, radius, lean[0], lean[1], star.getAngle(),
+                average(star.getSpec().getTexture()), StarLooks.seed(star.getId()), time, viewport.getViewMult(), viewport.getAlphaMult());
+    }
+
+    /** The shader tells kinds of stars apart by this colour. All pictures that StarPainter chooses from have that of their type. */
+    private static float[] average(String picture) {
+        return AVERAGES.computeIfAbsent(picture, path -> Global.getSettings().getSprite(path).getAverageColor().getRGBColorComponents(null));
+    }
+
+    /** Loads the shader on first use. */
+    private static boolean loadSurface() {
+        if (!surfaceAttempted) {
+            surfaceAttempted = true;
+            int program = ShaderFiles.load("svfx_star.vert", "svfx_common.frag", "svfx_surface.frag");
+            surface = program == 0 ? null : new StarSurface(program);
+        }
+        return surface != null;
     }
 
     private void renderStar(PlanetAPI star, StarLooks.Look look, boolean front, ViewportAPI viewport, float alpha) {

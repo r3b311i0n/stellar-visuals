@@ -43,7 +43,7 @@ public final class StarSurface {
     /**
      * @param radius of the star, in units
      * @param tilt   and the next two as the game's drawing object has them, in degrees
-     * @param tint   the star's corona colour, 3 values from 0 to 1
+     * @param tint   the average colour of the star's picture, 3 values from 0 to 1
      * @param pixel  units per pixel
      * @param alpha  0 for no change
      */

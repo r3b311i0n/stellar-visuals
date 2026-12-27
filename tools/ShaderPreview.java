@@ -23,7 +23,7 @@ import org.lwjgl.opengl.PixelFormat;
 /**
  * Compiles the star shaders and draws them off-screen, without starting the game. Run through tools/preview.sh.
  * Arguments: output.png, then one per tile: effect:star:time[:zoom]
- *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
+ *   effect = corona, neutron, blackhole, gargantua, game (how the star looks without us)     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
@@ -42,20 +42,28 @@ public class ShaderPreview {
 
     record Star(String surface, Color tint, Color atmosphere) {}
 
-    static Star star(String name) throws Exception {
-        String type = switch (name) {
+    static String type(String name) {
+        return switch (name) {
             case "blue", "orange", "red" -> "star_" + name + "_giant";
             case "brown" -> "star_browndwarf";
             case "blackhole" -> "black_hole";
             default -> "star_" + name;
         };
+    }
+
+    static Star star(String name) throws Exception {
+        String type = type(name);
         String surface = name.equals("blackhole") ? null : name;
         return new Star(surface, colour(type, "starCoronaColor"), colour(type, "atmosphereColor"));
     }
 
     /** A colour from planets.json: ours if we override it, otherwise vanilla's. */
     static Color colour(String type, String key) throws Exception {
-        for (Path root : List.of(mod, core)) {
+        return colour(type, key, List.of(mod, core));
+    }
+
+    static Color colour(String type, String key, List<Path> roots) throws Exception {
+        for (Path root : roots) {
             String json = Files.readString(root.resolve("data/config/planets.json"));
             var m = java.util.regex.Pattern.compile("\"" + type + "\":\\{(?:(?!\\n\\s*\\},).)*?\\n\\s*\"" + key
                     + "\":\\[(\\d+),(\\d+),(\\d+),(\\d+)", java.util.regex.Pattern.DOTALL).matcher(json);
@@ -163,7 +171,7 @@ public class ShaderPreview {
             case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], options(t, 3));
             case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
-            default -> star(t[0], star(t[1]), Float.parseFloat(t[2]), t.length > 3 ? Float.parseFloat(t[3]) : 3.2f);
+            default -> star(t[0], t[1], Float.parseFloat(t[2]), t.length > 3 ? Float.parseFloat(t[3]) : 3.2f);
         }
     }
 
@@ -180,12 +188,43 @@ public class ShaderPreview {
     }
 
     /** @param zoom half of what can be seen, in radii of the star */
-    static void star(String effect, Star star, float time, float zoom) throws Exception {
-        int program = shader("star", effect, true);
+    static void star(String effect, String name, float time, float zoom) throws Exception {
         Rocks.area(zoom);
         GL11.glClearColor(0.012f, 0.014f, 0.024f, 1f);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-        sun(star, effect, program, time);
+        if (effect.equals("game")) {
+            GL11.glEnable(GL11.GL_BLEND);
+            gameSun(name, time);
+        } else {
+            sun(star(name), effect, shader("star", effect, true), time);
+        }
+    }
+
+    /** A star with the colours the game gives it without us. */
+    static Star gameStar(String name) throws Exception {
+        String type = type(name);
+        return new Star(null, colour(type, "starCoronaColor", List.of(core)), colour(type, "atmosphereColor", List.of(core)));
+    }
+
+    /** The picture the game puts on it without us. Unknown Skies gives most generated stars another one. */
+    static Path gamePicture(String name) throws Exception {
+        String json = Files.readString(core.resolve("data/config/planets.json"));
+        return core.resolve(find(json.substring(json.indexOf("\"" + type(name) + "\":{")), "\"texture\":\"([^\"]+)\""));
+    }
+
+    /** A star of radius 1 as it looks without us, black holes and neutron stars too: game:name:seconds[:zoom] */
+    static void gameSun(String name, float time) throws Exception {
+        Star star = gameStar(name);
+        sunPrograms();
+        if (name.equals("blackhole")) {
+            black();
+        } else {
+            String key = "game " + name;
+            if (!surfaces.containsKey(key)) surfaces.put(key, texture(gamePicture(name)));
+            surface(surfaces.get(key), time);
+        }
+        band(star);
+        halo(star);
     }
 
     interface Drawing {
@@ -261,24 +300,33 @@ public class ShaderPreview {
             if (!surfaces.containsKey(star.surface())) {
                 surfaces.put(star.surface(), texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
             }
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, surfaces.get(star.surface()));
-            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
-            GL20.glUseProgram(disc);
-            GL20.glUniform1f(GL20.glGetUniformLocation(disc, "time"), time);
-            quad(1f, -1f, 1f);
-            GL20.glUseProgram(0);
+            surface(surfaces.get(star.surface()), time);
         } else {
-            GL11.glDisable(GL11.GL_TEXTURE_2D);
-            GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
-            GL11.glColor4f(0f, 0f, 0f, 1f);
-            GL11.glBegin(GL11.GL_TRIANGLE_FAN);
-            for (int n = 0; n < 90; n++) {
-                GL11.glVertex2d(Math.cos(n * Math.PI / 45), Math.sin(n * Math.PI / 45));
-            }
-            GL11.glEnd();
+            black();
         }
         band(star);
         effect(effect, star, time, extent(name, true), true);
+    }
+
+    static void surface(int picture, float time) {
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, picture);
+        GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
+        GL20.glUseProgram(disc);
+        GL20.glUniform1f(GL20.glGetUniformLocation(disc, "time"), time);
+        quad(1f, -1f, 1f);
+        GL20.glUseProgram(0);
+    }
+
+    static void black() {
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
+        GL11.glColor4f(0f, 0f, 0f, 1f);
+        GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+        for (int n = 0; n < 90; n++) {
+            GL11.glVertex2d(Math.cos(n * Math.PI / 45), Math.sin(n * Math.PI / 45));
+        }
+        GL11.glEnd();
     }
 
     static float extent(String effect, boolean front) throws Exception {
@@ -1807,7 +1855,7 @@ public class ShaderPreview {
     /**
      * Solar flares and coronas: flare:star:seconds:look[:option...]
      *   star  = yellow, orange, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
-     *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), ours
+     *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), game (the same, and the star is the game's too), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), large (the default), largest, small or calm (no flare), at30 (its direction),
      *             arc45, s0.3 (how far it has come up, 0 to 1), falling (it is on its way down again), life20 (it comes up in 20 seconds and goes away in the next 20, the game takes 10 to 20 for each with small and 30 to 100 with large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
      *             given more than once), look0.6 (the middle of the picture lies that far out, from the middle of the star to the end of the
@@ -1833,7 +1881,8 @@ public class ShaderPreview {
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             World w = WORLDS.get(name);
-            Star star = star(w.star);
+            boolean game = look.equals("game");
+            Star star = game ? gameStar(w.star) : star(w.star);
             float zoom = 0.33f, direction = 30, arc = 45, longer = 1.25f, flat = 350, strength = 1, middle = 0.6f, bright = 1, seed = 0.37f;
             boolean calm = false, falling = options.contains("falling");
             List<Planet> planets = new ArrayList<>();
@@ -1869,7 +1918,7 @@ public class ShaderPreview {
                 GL11.glPushMatrix();
                 GL11.glScalef(w.radius, w.radius, 1);
                 GL11.glEnable(GL11.GL_BLEND);
-                sun(star, "corona", shader("star", "corona", true), time);
+                if (game) gameSun(w.star, time); else sun(star, "corona", shader("star", "corona", true), time);
                 GL11.glPopMatrix();
                 GL11.glDisable(GL11.GL_TEXTURE_2D);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -1889,7 +1938,7 @@ public class ShaderPreview {
             var shadows = shadows(planets, outer);
             Color tint = new Color(star.tint().getRed(), star.tint().getGreen(), star.tint().getBlue());
             var flare = calm ? null : new stellarvisuals.FieldRing.Storm(direction, arc, strength, List.of(tint));
-            if (look.equals("vanilla")) {
+            if (look.equals("vanilla") || game) {
                 vanilla(inner, outer, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 25), flare, longer, flat, shadows, time, options.contains("hidden"));
                 return;
             }
@@ -1978,7 +2027,7 @@ public class ShaderPreview {
     /**
      * The surface of a star, as the game turns and draws it: sun:star:seconds:look[:option...]
      *   star  = as for flares
-     *   look  = vanilla (only its picture, with all our other effects), ours
+     *   look  = vanilla (only our picture, with all our other effects), game (nothing of ours, with the game's picture), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), look0.6 (the middle of the picture lies that many radii to the right of the
      *             star's middle), us-White_2 (the picture of that name from Unknown Skies), picture-file.jpg (from graphics/svfx/stars), radius300,
      *             tilt20, pitch10, seed0.3, plain (without corona, rim and halo), x0.5 (strength)
@@ -2005,10 +2054,11 @@ public class ShaderPreview {
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             Flares.World w = Flares.WORLDS.get(name);
-            Star star = star(w.star);
+            boolean game = look.equals("game");
+            Star star = game ? gameStar(w.star) : star(w.star);
             float zoom = 0.33f, middle = 0, seed = 0.37f, bright = 1, radius = w.radius, tilt = 0, pitch = 0;
             Path stars = draft("stars", "graphics/svfx/stars");
-            Path picture = stars.resolve("svfx_star_" + star.surface() + ".jpg");
+            Path picture = game ? gamePicture(w.star) : stars.resolve("svfx_star_" + star.surface() + ".jpg");
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 else if (option.startsWith("us-")) picture = core.resolve(Fields.US + "US_star_texture" + option.substring(3) + ".jpg");
@@ -2029,7 +2079,7 @@ public class ShaderPreview {
             int corona = shader("star", "corona", true);
             GL11.glPushMatrix();
             GL11.glScalef(radius, radius, 1);
-            if (!plain) {
+            if (!plain && !game) {
                 effect(corona, star, time, extent("corona", false), false);
             }
             GL11.glPopMatrix();
@@ -2062,13 +2112,13 @@ public class ShaderPreview {
                     for (int i = 0; i < 200; i++) surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, 0.0001f);
                     System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 200e6);
                 }
-            } else if (!look.equals("vanilla")) {
+            } else if (!look.equals("vanilla") && !game) {
                 throw new IllegalArgumentException("Unknown look " + look);
             }
             if (!plain) {
                 GL11.glPushMatrix();
                 GL11.glScalef(radius, radius, 1);
-                effect(corona, star, time, extent("corona", true), true);
+                if (!game) effect(corona, star, time, extent("corona", true), true);
                 halo(star);
                 GL11.glPopMatrix();
             }
@@ -2079,7 +2129,7 @@ public class ShaderPreview {
      * Lightning in hyperspace storms: storm:scene:seconds:look[:option...]. "strip" instead of the seconds makes one tile per moment in STRIP.
      *   scene = cloud (a flash with a bolt begins at 0 in the middle), strike (a storm strikes a moving fleet from 0 on), push (the same,
      *           but it does no damage)
-     *   look  = vanilla (only the game's flash, in our clouds), ours
+     *   look  = vanilla (only the game's flash, in our clouds), game (the same in the game's clouds), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), at3 (another place), seed3 (another flash), abyss0.5, still (nothing else
      *             flashes), black, buried0.5, glow1.2, core0.8, halo0.5 (try other values of BoltBatch)
      * Runs the classes in the jar frame by frame, so build first. Which cells storm is made up, about as many as in the game.
@@ -2279,9 +2329,9 @@ public class ShaderPreview {
             Rings.repeat(clouds());
         }
 
-        /** The same for both looks, so that they differ only in the lightning. */
-        static Path clouds() {
-            return Clouds.sheet("hyper", "ours");
+        /** The same for vanilla and ours, so that they differ only in the lightning. */
+        Path clouds() {
+            return Clouds.sheet("hyper", look.equals("game") ? "vanilla" : "ours");
         }
 
         void struck() {
@@ -2290,7 +2340,7 @@ public class ShaderPreview {
 
         /** Also checks that nothing is left changed for the game. */
         void bolts(Runnable drawing) {
-            if (look.equals("vanilla")) return;
+            if (!look.equals("ours")) return;
             String before = state();
             batch.begin(1f / zoom, 1f - Math.min(1f, abyss));
             drawing.run();
@@ -2317,7 +2367,7 @@ public class ShaderPreview {
             GL11.glTranslatef(-x, -y, 0f);
             Path sheet = clouds();
             Rings.repeat(sheet);
-            Clouds.hyper(x, y, half, options, "ours", sheet, 3f + time, light, this);
+            Clouds.hyper(x, y, half, options, look.equals("game") ? "vanilla" : "ours", sheet, 3f + time, light, this);
         }
     }
 
@@ -4870,7 +4920,7 @@ public class ShaderPreview {
      *             arrive (in open hyperspace after a transverse jump), arrivepoint (in a system), screen (the player's whole jump with what covers
      *             the screen)
      *   seconds = since the player gave the order, or strip, or film8
-     *   look    = vanilla, ours (JUMP=file in front of preview.sh tries another fragment shader)
+     *   look    = vanilla (in our clouds), game (in the game's clouds), ours (JUMP=file in front of preview.sh tries another fragment shader)
      *   options = a number (pixels per unit; the game allows 0.33 to 2), large (a fleet of 26 ships, otherwise 5), huge (30 ships, 5 of them capital
      *             ships), bright1.5 (the setting), nebula and amber (in front of clouds), static (only what covers the screen), inward (screen into a system instead of out of one), seed3 (another rhythm), x2 (campaign sped up),
      *             from4 (films begin after 4 seconds), five (as many fleets at once)
@@ -4970,16 +5020,16 @@ public class ShaderPreview {
                 }
             }
             if (hyper) {
-                Clouds.draw("hyper", "ours", List.of(zoom + "", "at4"));
+                Clouds.draw("hyper", look.equals("game") ? "vanilla" : "ours", List.of(zoom + "", "at4"));
             } else if (options.contains("nebula") || options.contains("amber")) {
-                Clouds.draw(options.contains("amber") ? "amber" : "nebula", "ours", List.of(zoom + "", "at1"));
+                Clouds.draw(options.contains("amber") ? "amber" : "nebula", look.equals("game") ? "vanilla" : "ours", List.of(zoom + "", "at1"));
             } else {
                 Booms.backdrop(zoom, false);
             }
             GL11.glLoadIdentity();
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glEnable(GL11.GL_BLEND);
-            boolean ours = !look.equals("vanilla");
+            boolean ours = look.equals("ours");
             var place = scene.equals("gate") ? stellarvisuals.JumpFx.Place.GATE : scene.endsWith("point") ? stellarvisuals.JumpFx.Place.POINT : stellarvisuals.JumpFx.Place.SPACE;
             if (place == stellarvisuals.JumpFx.Place.POINT) {
                 point(time);

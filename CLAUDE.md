@@ -32,6 +32,8 @@ sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
 The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
 
+`tools/readme_media.sh` makes the pictures and clips of `README.md` (`docs/images`). Run it with the names of those an effect appears in after changing its look (`bash tools/readme_media.sh storms`). In the scenes `sun`, `flare`, `storm` and `jump`, `vanilla` still has our star or our clouds, for fair comparisons of one effect. Use `game` (also `game:blackhole:5:4.6`) for the game without anything of ours.
+
 `tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids, `tools/make_giants.py` the giants (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
 ## Test

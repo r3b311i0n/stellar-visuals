@@ -29,17 +29,13 @@ public final class HullSpots {
     /**
      * Like FxPool.add, which fills in the rest.
      *
-     * @param depth how far inside the edge of the hull
      * @param angle of the picture in degrees
      */
-    int add(int tile, WeaponFx.Spot spot, float depth, float angle, float strength, float seconds) {
-        float x = spot.x() - depth * (float) Math.cos(spot.direction()), y = spot.y() - depth * (float) Math.sin(spot.direction());
-        int i = pool.add(tile, x, y, spot.driftX(), spot.driftY(), 0f, seconds);
-        float fromX = x - spot.shipX(), fromY = y - spot.shipY();
-        float cos = (float) Math.cos(spot.facing()), sin = (float) Math.sin(spot.facing());
+    int add(int tile, WeaponFx.Spot spot, float angle, float strength, float seconds) {
+        int i = pool.add(tile, spot.x(), spot.y(), spot.driftX(), spot.driftY(), 0f, seconds);
         ship[i] = spot.ship();
-        forward[i] = fromX * cos + fromY * sin;
-        left[i] = fromY * cos - fromX * sin;
+        forward[i] = spot.forward();
+        left[i] = spot.left();
         turned[i] = angle - (float) Math.toDegrees(spot.facing());
         pool.angle[i] = angle;
         pool.alpha[i] = alpha[i] = strength;

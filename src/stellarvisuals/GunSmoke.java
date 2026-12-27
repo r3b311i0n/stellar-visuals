@@ -170,7 +170,7 @@ public final class GunSmoke {
     /** It stays on the gun, so that one sees at a glance which one is out, even on a fast ship. */
     private void blacken(WeaponFx.Spot spot, Size size) {
         float life = between(1.2f, 1.8f);
-        int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), beside(spot, 2.5f * size.soot), 0f, between(0f, 360f), size.dark * strength, life);
+        int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), beside(spot, 2.5f * size.soot), between(0f, 360f), size.dark * strength, life);
         soot.pool.size[p] = TILE * 23f * size.soot * between(0.85f, 1.15f);
         soot.pool.rise[p] = 0.4f * life;
         soot.pool.solid[p] = 0.5f * life;
@@ -181,7 +181,7 @@ public final class GunSmoke {
     private void crack(WeaponFx.Spot spot, Size size) {
         FxPool pool = glow.pool;
         float life = between(1.2f, 1.6f);
-        int p = glow.add(FxTiles.EMBER, beside(spot, 4f * size.cracks), 0f, between(0f, 360f), Math.min(1f, 0.72f * strength), life);
+        int p = glow.add(FxTiles.EMBER, beside(spot, 4f * size.cracks), between(0f, 360f), Math.min(1f, 0.72f * strength), life);
         pool.size[p] = 21f * size.cracks * between(0.75f, 1.25f);
         pool.stretch[p] = 0.6f;
         pool.rise[p] = 0.45f * life;
@@ -190,8 +190,7 @@ public final class GunSmoke {
     }
 
     private WeaponFx.Spot beside(WeaponFx.Spot spot, float away) {
-        return new WeaponFx.Spot(spot.x() + between(-away, away), spot.y() + between(-away, away), spot.driftX(), spot.driftY(),
-                spot.direction(), spot.ship(), spot.shipX(), spot.shipY(), spot.facing());
+        return spot.moved(between(-away, away), between(-away, away));
     }
 
     private float between(float low, float high) {

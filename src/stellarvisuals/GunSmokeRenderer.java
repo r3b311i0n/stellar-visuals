@@ -78,7 +78,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
 
     /** Fighters are smaller than the smoke of a single gun. */
     private static boolean canSmoke(ShipAPI ship) {
-        return ship.isAlive() && !ship.isPiece() && !ship.isFighter() && !ship.isShuttlePod() && HitListener.isMetal(ship);
+        return ship.isAlive() && !ship.isPiece() && !ship.isFighter() && !ship.isShuttlePod() && Hull.isMetal(ship);
     }
 
     @Override
@@ -159,8 +159,8 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
             return;
         }
         try {
-            HitListener.follow(fx.soot);
-            HitListener.follow(fx.glow);
+            Hull.follow(fx.soot);
+            Hull.follow(fx.glow);
         } catch (RuntimeException | LinkageError e) {
             giveUp(e);
             return;

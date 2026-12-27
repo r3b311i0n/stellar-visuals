@@ -27,7 +27,7 @@ final class HitGlow {
     }
 
     /** For each kind of shot that has a size of ours now. */
-    private static final Map<Object, Size> CHANGED = new IdentityHashMap<>();
+    private static final Map<ProjectileSpecAPI, Size> CHANGED = new IdentityHashMap<>();
 
     private HitGlow() {
     }
@@ -39,10 +39,11 @@ final class HitGlow {
             // Each gun fires a copy of its own, made when the game started
             for (WeaponSpecAPI weapon : Global.getSettings().getActuallyAllWeaponSpecs()) {
                 if (weapon instanceof ProjectileWeaponSpecAPI gun && gun.getProjectileSpec() instanceof ProjectileSpecAPI shot) {
-                    if (BlastWatch.isAlien(weapon::hasTag)) {
+                    boolean isAlien = BlastWatch.isAlien(weapon::hasTag);
+                    if (isAlien) {
                         alien.add(shot.getId());
                     }
-                    resize(shot, BlastWatch.isAlien(weapon::hasTag) ? 1f : share);
+                    resize(shot, isAlien ? 1f : share);
                 }
             }
             // The originals are for shots that scripts create
@@ -56,34 +57,21 @@ final class HitGlow {
     }
 
     private static void resize(ProjectileSpecAPI shot, float share) {
-        float now = shot.getHitGlowRadius(), game = original(shot, now);
-        float wanted = choose(shot, game, game != 0f ? game : usual(shot), isInvisible(shot.getFringeColor()) ? 1f : share);
+        float now = shot.getHitGlowRadius();
+        Size last = CHANGED.get(shot);
+        float game = last != null && last.ours == now ? last.game : now; // or what a script has set since we were here last
+        float radius = game != 0f ? game : usual(shot); // 0 can mean that it depends on the shape. Negative if there is no glow
+        float ours = radius > 0f && share < 1f && !isInvisible(shot.getFringeColor()) ? WeaponFx.gameGlow(radius, share) : radius;
+        float wanted = game;
+        if (ours < radius) {
+            CHANGED.put(shot, new Size(game, ours));
+            wanted = ours;
+        } else {
+            CHANGED.remove(shot);
+        }
         if (wanted != now) {
             shot.setHitGlowRadius(wanted);
         }
-    }
-
-    /** The game's size, or what a script has set since we were here last. */
-    private static float original(Object spec, float now) {
-        Size size = CHANGED.get(spec);
-        return size != null && size.ours == now ? size.game : now;
-    }
-
-    /**
-     * Also takes a note if the size changes.
-     *
-     * @param game   as the game stores it, where 0 can mean that it depends on the shape of the shot
-     * @param radius what that comes to. Negative if there is no glow
-     * @return what to store
-     */
-    private static float choose(Object spec, float game, float radius, float share) {
-        float ours = radius > 0f && share < 1f ? WeaponFx.gameGlow(radius, share) : radius;
-        if (ours < radius) {
-            CHANGED.put(spec, new Size(game, ours));
-            return ours;
-        }
-        CHANGED.remove(spec);
-        return game;
     }
 
     /** What the game uses for shots without a size of their own. */
@@ -99,8 +87,8 @@ final class HitGlow {
         };
     }
 
-    /** We draw nothing for these, a script does. */
-    private static boolean isInvisible(Color colour) {
+    /** We draw nothing for shots, beams and flashes like that, a script does. */
+    static boolean isInvisible(Color colour) {
         return colour == null || colour.getAlpha() == 0;
     }
 }

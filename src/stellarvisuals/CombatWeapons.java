@@ -22,14 +22,17 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        boolean impacts = ModSettings.isOn("svfx_weaponImpacts"), flashes = ModSettings.isOn("svfx_weaponMuzzle");
         if (engine == null) {
             return;
         }
-        if (!impacts && !flashes) {
-            HitGlow.resize(1f);
-            return;
-        }
+        boolean impacts = ModSettings.isOn("svfx_weaponImpacts"), flashes = ModSettings.isOn("svfx_weaponMuzzle");
+        boolean ours = (impacts || flashes) && start(engine, impacts, flashes);
+        // Always, because it stays as it was in the last battle
+        HitGlow.resize(ours && impacts ? ModSettings.strength("svfx_hitGlowSize") : 1f);
+    }
+
+    /** @return whether it worked */
+    private boolean start(CombatEngineAPI engine, boolean impacts, boolean flashes) {
         float strength = ModSettings.strength("svfx_weaponStrength");
         WeaponFx fx = new WeaponFx(new Random(), strength);
         try {
@@ -43,10 +46,10 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
             if (flashes) {
                 muzzles = watch;
             }
-            HitGlow.resize(impacts ? ModSettings.strength("svfx_hitGlowSize") : 1f);
+            return true;
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Weapons have only the game's own effects in this battle", e);
-            HitGlow.resize(1f);
+            return false;
         }
     }
 

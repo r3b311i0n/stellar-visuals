@@ -30,7 +30,6 @@ final class BeamWatch {
     private final BeamGlow glow;
     /** For each place in BeamGlow: where the light points, from the direction of its weapon. In radians. */
     private final float[] swing = new float[MOST];
-    private final float[] lastAlpha = new float[MOST];
     private boolean broken = false;
 
     BeamWatch(CombatEngineAPI engine, float strength) {
@@ -82,7 +81,7 @@ final class BeamWatch {
                 // Warheads swing their beam from side to side without turning
                 float direction = from.x == to.x && from.y == to.y ? (float) Math.toRadians(weapon.getCurrAngle()) : (float) Math.atan2(to.y - from.y, to.x - from.x);
                 swing[i] = direction - (float) Math.toRadians(weapon.getCurrAngle());
-                place(i, from, direction, HitListener.alpha(weapon.getShip()) * Math.min(1f, colour.getAlpha() / 200f));
+                glow.place(i, from.x, from.y, direction, Hull.alpha(weapon.getShip()) * Math.min(1f, colour.getAlpha() / 200f));
             }
         }
     }
@@ -93,15 +92,11 @@ final class BeamWatch {
             if (glow.owner(i) instanceof WeaponAPI weapon && !glow.isFed(i)) {
                 ShipAPI ship = weapon.getShip();
                 if (ship != null && !ship.isPiece() && engine.isEntityInPlay(ship)) {
-                    place(i, weapon.getFirePoint(glow.barrel(i)), (float) Math.toRadians(weapon.getCurrAngle()) + swing[i], Math.min(lastAlpha[i], HitListener.alpha(ship)));
+                    Vector2f at = weapon.getFirePoint(glow.barrel(i));
+                    glow.place(i, at.x, at.y, (float) Math.toRadians(weapon.getCurrAngle()) + swing[i], Math.min(glow.visible(i), Hull.alpha(ship)));
                 }
             }
         }
-    }
-
-    private void place(int i, Vector2f at, float direction, float alpha) {
-        lastAlpha[i] = alpha;
-        glow.place(i, at.x, at.y, direction, alpha);
     }
 
     private static boolean isWanted(BeamAPI beam, WeaponAPI weapon) {
@@ -109,12 +104,14 @@ final class BeamWatch {
         Color colour = beam.getFringeColor();
         return ship != null && !ship.isPiece() && !ship.isNoMuzzleFlash() && !weapon.isDecorative() // lamps and dishes are beams, too
                 && weapon.getSpec() instanceof BeamWeaponSpecAPI spec && spec.getDamagePerSecond() >= WEAK && beam.getWidth() >= NARROW && !spec.isDarkCore()
-                && colour != null && colour.getAlpha() > 0 && Math.max(colour.getRed(), Math.max(colour.getGreen(), colour.getBlue())) >= DARK
-                && !HitListener.isAlien(spec, ship) && isGames(spec.getBeamEffect()) && isGames(weapon.getEffectPlugin());
+                && !HitGlow.isInvisible(colour) && Math.max(colour.getRed(), Math.max(colour.getGreen(), colour.getBlue())) >= DARK
+                && !BlastWatch.isAlien(spec, ship) && isGames(spec.getEffectClassName())
+                && (weapon.getEffectPlugin() == null || isGames(weapon.getEffectPlugin().getClass().getName()));
     }
 
-    private static boolean isGames(Object script) {
-        return script == null || script.getClass().getName().startsWith("com.fs.starfarer.");
+    /** @param script its class, null if there is none. Don't ask the weapon's data for the script itself, it makes a new one each time */
+    private static boolean isGames(String script) {
+        return script == null || script.startsWith("com.fs.starfarer.");
     }
 
     /** For the log. */

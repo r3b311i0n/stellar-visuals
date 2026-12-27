@@ -3,7 +3,6 @@ package stellarvisuals;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
@@ -28,7 +27,6 @@ final class MissileWatch implements DamageTakenModifier, DamageListener {
 
     private static final Logger LOG = Global.getLogger(MissileWatch.class);
 
-    private static final Set<String> FLARES = Set.of("FLARE", "FLARE_SEEKER", "FLARE_JAMMER");
     /** Sparks of a ship system. They look different on purpose. */
     private static final String MOTE = "MOTE";
 
@@ -94,7 +92,7 @@ final class MissileWatch implements DamageTakenModifier, DamageListener {
     /** Not if the missile has a look of its own, or a script made the puff invisible to draw something else. */
     private boolean canReplace(MissileAPI missile) {
         MissileSpecAPI spec = missile.getSpec();
-        if (spec == null || MOTE.equals(spec.getTypeString()) || HitListener.isAlien(missile)) {
+        if (spec == null || MOTE.equals(spec.getTypeString()) || BlastWatch.isAlien(missile)) {
             return false;
         }
         Color colour = colour(missile);
@@ -146,7 +144,7 @@ final class MissileWatch implements DamageTakenModifier, DamageListener {
     }
 
     private void explode(MissileAPI missile) {
-        boolean flare = FLARES.contains(String.valueOf(missile.getSpec().getTypeString()));
+        boolean flare = missile.isFlare();
         if (flare) {
             flares++;
         } else {

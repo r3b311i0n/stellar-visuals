@@ -224,7 +224,8 @@ public class MissileTest {
             this.hitpoints = hitpoints;
             glowed = spec.isUseHitGlowWhenDestroyed();
             api = pretend(MissileAPI.class, Map.of("getSpec", () -> spec, "getHitpoints", () -> this.hitpoints, "getLocation", () -> new Vector2f(10f, 20f),
-                    "getVelocity", () -> new Vector2f(300f, 0f), "getCollisionRadius", () -> 16f, "getDestroyedExplosionColorOverride", () -> own,
+                    "getVelocity", () -> new Vector2f(300f, 0f), "getCollisionRadius", () -> 16f, "isFlare", () -> String.valueOf(spec.getTypeString()).startsWith("FLARE"),
+                    "getDestroyedExplosionColorOverride", () -> own,
                     "getWeaponSpec", () -> weaponTag == null ? null : tagged(WeaponSpecAPI.class, weaponTag),
                     "getSource", () -> {
                         ShipHullSpecAPI hull = tagged(ShipHullSpecAPI.class, shipTag);

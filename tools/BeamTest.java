@@ -353,7 +353,7 @@ public class BeamTest {
         final BeamWeaponSpecAPI spec = type(BeamWeaponSpecAPI.class, (name, args) -> switch (name) {
             case "getDamagePerSecond" -> damage;
             case "isDarkCore" -> darkCore;
-            case "getBeamEffect" -> effect;
+            case "getEffectClassName" -> effect == null ? null : effect.getClass().getName();
             case "hasTag" -> args[0].equals(tag);
             default -> missing(name);
         });

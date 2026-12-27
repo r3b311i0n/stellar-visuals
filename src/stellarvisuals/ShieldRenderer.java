@@ -233,7 +233,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
         try {
             for (ShipAPI ship : ships) {
                 Vector2f at = ship.getShield().getLocation(), copy = ship.getCopyLocation();
-                draw(ship, at.x, at.y, HitListener.alpha(ship), viewport);
+                draw(ship, at.x, at.y, Hull.alpha(ship), viewport);
                 if (copy != null) { // while a ship skims through phase space, the game draws it at both ends. That comes last
                     draw(ship, at.x - ship.getLocation().x + copy.x, at.y - ship.getLocation().y + copy.y, ship.getCombinedAlphaMult(), viewport);
                 }

@@ -178,7 +178,8 @@ public final class BeamGlow {
     }
 
     private static float tone(float colour, float white, float deep) {
-        return ((float) Math.pow(colour, 1f / deep) * (1f - white) + white) * (0.4f + 0.6f * deep);
+        float hue = deep == 1f ? colour : (float) Math.pow(colour, 1f / deep);
+        return (hue * (1f - white) + white) * (0.4f + 0.6f * deep);
     }
 
     /** The weapon this place belongs to, or null. */
@@ -188,6 +189,11 @@ public final class BeamGlow {
 
     int barrel(int i) {
         return barrel[i];
+    }
+
+    /** As it was last placed. */
+    float visible(int i) {
+        return alpha[i];
     }
 
     /** Whether there was a beam since the last advance. */

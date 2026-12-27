@@ -10,9 +10,12 @@ import java.util.function.Predicate;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.DamagingProjectileAPI;
+import com.fs.starfarer.api.combat.MissileAPI;
+import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.combat.WeaponAPI;
 import com.fs.starfarer.api.loading.DamagingExplosionSpec;
+import com.fs.starfarer.api.loading.WeaponSpecAPI;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
@@ -59,7 +62,7 @@ final class BlastWatch {
                 DamagingExplosionSpec blast = projectile.getExplosionSpecIfExplosion();
                 if (blast != null) {
                     current.add(projectile);
-                    if (!known.contains(projectile) && brightness(blast) >= FAINT && !isFromAlien(projectile)
+                    if (!known.contains(projectile) && brightness(blast) >= FAINT && !isAlien(projectile)
                             && viewport.isNearViewport(projectile.getLocation(), blast.getRadius() * 1.5f)) {
                         start(projectile, blast);
                     }
@@ -96,10 +99,16 @@ final class BlastWatch {
         return false;
     }
 
-    /** Mines laid by a ship system have no weapon. */
-    private static boolean isFromAlien(DamagingProjectileAPI projectile) {
+    /** Omega, Threat and Dweller weapons keep their own look. */
+    static boolean isAlien(DamagingProjectileAPI projectile) {
         WeaponAPI weapon = projectile.getWeapon();
-        return HitListener.isAlien(weapon == null ? null : weapon.getSpec(), projectile.getSource());
+        return isAlien(weapon != null ? weapon.getSpec() : projectile instanceof MissileAPI missile ? missile.getWeaponSpec() : null,
+                projectile.getSource());
+    }
+
+    /** @param source counts if there is no weapon, as for mines of a ship system. Shots of scripts can have neither */
+    static boolean isAlien(WeaponSpecAPI spec, ShipAPI source) {
+        return spec != null ? isAlien(spec::hasTag) : source != null && isAlien(source.getHullSpec()::hasTag);
     }
 
     private void start(DamagingProjectileAPI projectile, DamagingExplosionSpec blast) {

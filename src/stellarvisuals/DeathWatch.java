@@ -20,6 +20,7 @@ import com.fs.starfarer.api.combat.listeners.HullDamageAboutToBeTakenListener;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import org.apache.log4j.Logger;
 import org.dark.graphics.plugins.ShipDestructionEffects;
+import org.lazywizard.lazylib.MathUtils;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -356,7 +357,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         for (ShipAPI ship : engine.getShips()) {
             // All pieces of a ship have the same ID, also this one. It broke off from the one beside it
             if (ship != piece && ship.isPiece() && ship.getId().equals(piece.getParentPieceId())) {
-                float distance = Vector2f.sub(ship.getLocation(), at, null).lengthSquared();
+                float distance = MathUtils.getDistanceSquared(ship.getLocation(), at);
                 if (distance < nearest) {
                     nearest = distance;
                     rest = ship;

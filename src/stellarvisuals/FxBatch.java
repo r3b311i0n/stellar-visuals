@@ -443,14 +443,14 @@ public final class FxBatch {
 
     /** Works out what the three bands of a glow have in common. @return how many steps it has */
     private int corners(ShieldArcs arcs, int i) {
-        float spread = arcs.spread(i) / arcs.radius[i];
+        float spread = arcs.spread(i) / arcs.radius[i], fade = arcs.fade(i);
         int steps = Math.min(STEPS, 6 + (int) (arcs.spread(i) / 12f));
         for (int n = 0; n <= steps; n++) {
             float along = 2f * n / steps - 1f;
             float turn = arcs.direction[i] + along * spread;
             arcCos[n] = (float) Math.cos(turn);
             arcSin[n] = (float) Math.sin(turn);
-            arcLight[n] = Math.min(1f, arcs.brightness(i, along) * alphaMult);
+            arcLight[n] = Math.min(1f, arcs.brightness(i, along, fade) * alphaMult);
         }
         return steps;
     }

@@ -155,16 +155,22 @@ public final class ShieldArcs {
         return reach[i] * (1f - 0.7f * left * left);
     }
 
+    /** How much of its light is left. */
+    float fade(int i) {
+        return (float) Math.pow(1f - progress(i), 0.8f);
+    }
+
     /**
      * @param along from -1 to 1, end to end
+     * @param fade  see there, the same all along
      * @return how bright it is there: at first in the middle, then two waves run outward
      */
-    float brightness(int i, float along) {
+    float brightness(int i, float along, float fade) {
         float p = progress(i), out = along * along;
         float shape = (1f - out) * (1f - p + p * (0.15f + 2.4f * out));
         float side = Math.abs(ShieldSkin.between(facing[i], direction[i] + along * spread(i) / radius[i]));
         // The game fades the last 10 degrees of a shield too
         float inside = covered[i] >= TURN / 2f ? 1f : Math.max(0f, Math.min(1f, (covered[i] - side) / 0.17f));
-        return alpha[i] * shape * inside * (float) Math.pow(1f - p, 0.8f);
+        return alpha[i] * shape * inside * fade;
     }
 }

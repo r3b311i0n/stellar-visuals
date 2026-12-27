@@ -27,7 +27,7 @@ final class BeamHits {
         boolean shield, hull;
         /** Per second. */
         float damage;
-        float hold = HOLD;
+        float hold;
         /** Where the beam ended when it was last drawn, null before that. */
         WeaponFx.Spot spot;
     }
@@ -60,7 +60,7 @@ final class BeamHits {
                 i.remove(); // it moved on to something else
             } else {
                 Vector2f end = beam.getTo();
-                contact.spot = HitListener.spot(contact.ship, end.x, end.y, Vector2f.sub(end, beam.getFrom(), null));
+                contact.spot = Hull.spot(contact.ship, end, Vector2f.sub(end, beam.getFrom(), null));
             }
         }
     }

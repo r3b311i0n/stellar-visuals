@@ -56,6 +56,21 @@ public final class WeaponFx {
      * @param facing    where its bow points, in radians
      */
     public record Spot(float x, float y, float driftX, float driftY, float direction, Object ship, float shipX, float shipY, float facing) {
+
+        /** Another place on the same ship. */
+        Spot moved(float byX, float byY) {
+            return new Spot(x + byX, y + byY, driftX, driftY, direction, ship, shipX, shipY, facing);
+        }
+
+        /** How far it is from the ship's centre towards the bow. */
+        float forward() {
+            return (x - shipX) * (float) Math.cos(facing) + (y - shipY) * (float) Math.sin(facing);
+        }
+
+        /** How far it is from the ship's centre to the left. */
+        float left() {
+            return (y - shipY) * (float) Math.cos(facing) - (x - shipX) * (float) Math.sin(facing);
+        }
     }
 
     public WeaponFx(Random random, float strength) {
@@ -96,24 +111,23 @@ public final class WeaponFx {
      * @param red        green, blue: colour of the shot. Only energy weapons show it, metal always glows orange
      */
     public void hit(Spot spot, Kind kind, boolean hull, float damage, float brightness, float red, float green, float blue) {
-        float reach = reach(damage);
+        float force = (float) Math.sqrt(damage), reach = 6.5f * force; // how far sparks fly
         float some = Math.min(1f, reach / (SMALL * unitsPerPixel)) * brightness * Math.max(1f, strength);
-        float force = (float) Math.sqrt(damage);
-        float metal = hull ? 0.45f : 1f, soot = Math.min(1f, damage / 80f);
+        float metal = hull ? 0.45f : 1f, dark = Math.min(1f, damage / 80f);
         switch (kind) {
             case KINETIC -> {
                 streaks(spot, 0.32f, reach * 1.25f, 0.45f, metal * some * (2.5f + 0.24f * force), brightness);
-                molten(spot, reach * 0.34f, 0.45f, soot, brightness);
+                molten(spot, reach * 0.34f, 0.45f, dark, brightness);
             }
             case EXPLOSIVE -> {
-                flash(spot, FxTiles.FLASH, reach * 1.1f, 0.13f, 0.9f * brightness, 1f, 0.84f, 0.60f);
+                flash(spot, reach * 1.1f, 0.13f, 0.9f * brightness, 1f, 0.84f, 0.60f);
                 streaks(spot, 1.0f, reach, 0.60f, metal * some * (3f + 0.30f * force), brightness);
-                molten(spot, reach * 0.42f, 0.7f, soot, brightness);
+                molten(spot, reach * 0.42f, 0.7f, dark, brightness);
                 puffs(spot, reach * 0.9f, some * damage / 100f, brightness);
             }
             case ENERGY -> {
-                flash(spot, FxTiles.FLASH, reach * 0.8f, 0.12f, 0.7f * brightness, red, green, blue);
-                molten(spot, reach * 0.60f, 1.3f, soot, brightness);
+                flash(spot, reach * 0.8f, 0.12f, 0.7f * brightness, red, green, blue);
+                molten(spot, reach * 0.60f, 1.3f, dark, brightness);
                 streaks(spot, 0.8f, reach * 0.85f, 0.55f, metal * some * (1.5f + 0.15f * force), brightness);
             }
             case FRAGMENTS -> streaks(spot, 1.2f, reach * 0.9f, 0.60f, metal * some * (2f + 0.12f * force), brightness);
@@ -146,8 +160,7 @@ public final class WeaponFx {
      * @param aside in radians from the way straight in
      */
     private static Spot inside(Spot spot, float aside, float distance) {
-        float x = -distance * (float) Math.cos(spot.direction + aside), y = -distance * (float) Math.sin(spot.direction + aside);
-        return new Spot(spot.x + x, spot.y + y, spot.driftX, spot.driftY, spot.direction, spot.ship, spot.shipX, spot.shipY, spot.facing);
+        return spot.moved(-distance * (float) Math.cos(spot.direction + aside), -distance * (float) Math.sin(spot.direction + aside));
     }
 
     /**
@@ -187,7 +200,7 @@ public final class WeaponFx {
         float force = (float) Math.sqrt(damage), reach = Math.min(150f, 28f + 5f * force);
         float some = seconds * brightness * Math.max(1f, strength);
         for (int i = count(18f * some); i > 0; i--) {
-            flash(spot, FxTiles.FLASH, width * between(2.2f, 4.2f), 0.09f, between(0.3f, 0.6f) * brightness, red, green, blue);
+            flash(spot, width * between(2.2f, 4.2f), 0.09f, between(0.3f, 0.6f) * brightness, red, green, blue);
         }
         // Many weak spots that overlap. If the beam moves they leave a glowing line
         for (int i = count(14f * some); i > 0; i--) {
@@ -232,7 +245,7 @@ public final class WeaponFx {
             streaks(spot, 0.4f, length * 1.6f, 0.5f, detail * length / 22f, 0.9f);
             smokeTrail(spot, length, detail * Math.min(3f, length / 28f));
         } else {
-            flash(spot, FxTiles.FLASH, length * 1.2f, 0.14f, 0.8f, red, green, blue);
+            flash(spot, length * 1.2f, 0.14f, 0.8f, red, green, blue);
         }
     }
 
@@ -271,11 +284,6 @@ public final class WeaponFx {
         }
     }
 
-    /** How far sparks fly. */
-    private static float reach(float damage) {
-        return 6.5f * (float) Math.sqrt(damage);
-    }
-
     /** Bright metal that is thrown back and cools down at once. */
     private void streaks(Spot spot, float spread, float reach, float width, float expected, float brightness) {
         for (int i = count(expected, sparks); i > 0; i--) {
@@ -302,10 +310,10 @@ public final class WeaponFx {
      * @param dark how likely there is a dark spot under it. Without, the glow looks pale on a bright hull
      */
     private void molten(Spot spot, float size, float seconds, float dark, float brightness) {
-        float depth = 0.09f * size; // a shot is stopped at the edge of the hull, and there is nothing outside it that could glow
+        Spot at = inside(spot, 0f, 0.09f * size); // a shot is stopped at the edge of the hull, and there is nothing outside it that could glow
         if (count(dark, soot.pool) > 0) {
             FxPool pool = soot.pool;
-            int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot, depth, between(0f, 360f),
+            int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), at, between(0f, 360f),
                     Math.min(1f, 0.85f * brightness * strength), seconds * 1.4f);
             pool.size[p] = size * 0.55f;
             pool.solid[p] = 0.5f * pool.life[p];
@@ -313,7 +321,7 @@ public final class WeaponFx {
         }
         if (count(1f, glow.pool) > 0) {
             FxPool pool = glow.pool;
-            int p = glow.add(FxTiles.EMBER, spot, depth, 0f, Math.min(1f, 0.9f * brightness * strength), seconds * between(0.85f, 1.15f));
+            int p = glow.add(FxTiles.EMBER, at, 0f, Math.min(1f, 0.9f * brightness * strength), seconds * between(0.85f, 1.15f));
             pool.size[p] = size;
             pool.growth[p] = -0.35f * size / pool.life[p];
             pool.solid[p] = 0.3f * pool.life[p];
@@ -322,11 +330,11 @@ public final class WeaponFx {
         }
     }
 
-    private void flash(Spot spot, int tile, float size, float seconds, float alpha, float red, float green, float blue) {
+    private void flash(Spot spot, float size, float seconds, float alpha, float red, float green, float blue) {
         if (count(1f, flashes) == 0) {
             return;
         }
-        int p = flashes.add(tile, spot.x, spot.y, spot.driftX, spot.driftY, 0f, seconds);
+        int p = flashes.add(FxTiles.FLASH, spot.x, spot.y, spot.driftX, spot.driftY, 0f, seconds);
         flashes.size[p] = size;
         flashes.angle[p] = between(0f, 360f);
         flashes.alpha[p] = Math.min(1f, alpha * strength);

@@ -12,6 +12,7 @@ import com.fs.starfarer.api.loading.MuzzleFlashSpec;
 import com.fs.starfarer.api.loading.ProjectileSpecAPI;
 import com.fs.starfarer.api.loading.ProjectileWeaponSpecAPI;
 import org.apache.log4j.Logger;
+import org.lazywizard.lazylib.MathUtils;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -45,7 +46,6 @@ final class MuzzleWatch {
             return; // while time stands still, new shots stay new and would flash in every frame
         }
         try {
-            lastWeapon = null;
             for (DamagingProjectileAPI projectile : engine.getProjectiles()) {
                 if (projectile.getElapsed() == 0f && !(projectile instanceof MissileAPI) && !projectile.isFromMissile()) {
                     flash(projectile);
@@ -63,14 +63,14 @@ final class MuzzleWatch {
         Vector2f muzzle = projectile.getSpawnLocation();
         if (weapon == null || muzzle == null || weapon.getType() == WeaponAPI.WeaponType.MISSILE
                 || !(weapon.getSpec() instanceof ProjectileWeaponSpecAPI spec) || !isOwnShot(projectile, spec)
-                || weapon == lastWeapon && isNear(muzzle, lastMuzzle, 2f) || !isNear(muzzle, weapon.getLocation(), NEAR)
+                || weapon == lastWeapon && MathUtils.getDistanceSquared(muzzle, lastMuzzle) < 2f * 2f
+                || MathUtils.getDistanceSquared(muzzle, weapon.getLocation()) >= NEAR * NEAR
                 || !engine.getViewport().isNearViewport(muzzle, 100f)) {
             return;
         }
         ShipAPI ship = weapon.getShip();
         MuzzleFlashSpec flash = spec.getMuzzleFlashSpec();
-        if (ship == null || ship.isNoMuzzleFlash() || flash == null || flash.getParticleColor() == null
-                || flash.getParticleColor().getAlpha() == 0 || HitListener.isAlien(projectile)) {
+        if (ship == null || ship.isNoMuzzleFlash() || flash == null || HitGlow.isInvisible(flash.getParticleColor()) || BlastWatch.isAlien(projectile)) {
             return;
         }
         lastWeapon = weapon;
@@ -79,7 +79,7 @@ final class MuzzleWatch {
         float pause = spec.getBurstSize() > 2 && spec.getBurstDelay() > 0f ? spec.getBurstDelay()
                 : spec.getRefireDelay() + spec.getChargeTime();
         Color colour = flash.getParticleColor();
-        fx.muzzle(HitListener.spot(ship, muzzle, (float) Math.toRadians(projectile.getFacing())),
+        fx.muzzle(Hull.spot(ship, muzzle, (float) Math.toRadians(projectile.getFacing())),
                 Math.abs(flash.getLength()) + flash.getParticleSizeMin() + 0.5f * flash.getParticleSizeRange(), // plasma cannons: -34
                 projectile.getDamage().getBaseDamage(), pause, weapon.getType() == WeaponAPI.WeaponType.BALLISTIC,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
@@ -88,10 +88,6 @@ final class MuzzleWatch {
     /** Not the warheads of a missile or the extras of a script, which also name the weapon they came from. */
     private static boolean isOwnShot(DamagingProjectileAPI projectile, ProjectileWeaponSpecAPI weapon) {
         return weapon.getProjectileSpec() instanceof ProjectileSpecAPI own && own.getId().equals(projectile.getProjectileSpecId());
-    }
-
-    private static boolean isNear(Vector2f a, Vector2f b, float distance) {
-        return Vector2f.sub(a, b, null).lengthSquared() < distance * distance;
     }
 
     /** For the log. */

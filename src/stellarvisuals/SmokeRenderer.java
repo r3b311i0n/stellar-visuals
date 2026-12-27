@@ -100,7 +100,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     }
 
     private static boolean canSmoke(ShipAPI ship) {
-        if (ship.isFighter() || ship.isShuttlePod() || ship.isStation() || !HitListener.isMetal(ship)) { // stations smoke at their modules
+        if (ship.isFighter() || ship.isShuttlePod() || ship.isStation() || !Hull.isMetal(ship)) { // stations smoke at their modules
             return false;
         }
         return !BlastWatch.isAlien(ship.getHullSpec()::hasTag);
@@ -138,7 +138,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
 
     /** Fog of war is no reason: the game draws ships in it too. */
     static boolean isHidden(ShipAPI ship) {
-        return ship.isPhased() || ship.isDoNotRender() || ship.isDoNotRenderSprite() || HitListener.alpha(ship) < VISIBLE;
+        return ship.isPhased() || ship.isDoNotRender() || ship.isDoNotRenderSprite() || Hull.alpha(ship) < VISIBLE;
     }
 
     private static boolean isAtSmokingWeapon(ShipAPI ship, float x, float y) {
@@ -160,7 +160,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
             return;
         }
         try {
-            HitListener.follow(fx.glow);
+            Hull.follow(fx.glow);
         } catch (RuntimeException | LinkageError e) {
             giveUp(e);
             return;

@@ -110,9 +110,8 @@ public final class HurtFx {
         FxPool pool = glow.pool;
         boolean wide = random.nextFloat() < 0.4f;
         float life = between(0.9f, 1.6f), away = wide ? 2f : 6f;
-        WeaponFx.Spot at = new WeaponFx.Spot(spot.x() + between(-away, away), spot.y() + between(-away, away), spot.driftX(), spot.driftY(),
-                spot.direction(), spot.ship(), spot.shipX(), spot.shipY(), spot.facing());
-        int p = glow.add(wide ? FxTiles.GLOW : FxTiles.EMBER, at, 0f, 0f, Math.min(1f, (wide ? 0.30f : 0.55f) * strength * share), life);
+        WeaponFx.Spot at = spot.moved(between(-away, away), between(-away, away));
+        int p = glow.add(wide ? FxTiles.GLOW : FxTiles.EMBER, at, 0f, Math.min(1f, (wide ? 0.30f : 0.55f) * strength * share), life);
         pool.size[p] = (wide ? 34f + 1.4f * size.from : 10f + 0.9f * size.from) * between(0.6f, 1.2f);
         pool.rise[p] = 0.35f * life;
         pool.solid[p] = 0.45f * life;

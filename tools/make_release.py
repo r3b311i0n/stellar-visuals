@@ -1,9 +1,9 @@
-"""Makes the zip for a release: build/release/Stellar-Visuals.zip
+"""Makes the zip for a release: build/release/Stellar-Visuals-<version>.zip
 
 Usage: python tools/make_release.py     (build first and commit everything)
 
-Takes the files of the last commit, except those that only the repository needs. Always the same file name, because the version file
-points to releases/latest/download/Stellar-Visuals.zip. Stops if version numbers differ, if the jar is older than its source, or if
+Takes the files of the last commit, except those that only the repository needs. The version file points to
+exactly this file name in the release. Stops if version numbers differ, if the jar is older than its source, or if
 something in the zip is wrong. Then prints what is left to do on GitHub.
 """
 import json
@@ -14,7 +14,6 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "build" / "release" / "Stellar-Visuals.zip"
 FOLDER = "Stellar Visuals/"
 # Only what the game, update checkers and the licenses need goes in. LunaLib reads the changelog from GitHub, and NOTICE.txt says
 # where the source is, as the MPL asks.
@@ -37,6 +36,8 @@ def main():
     remote = json.loads((ROOT / "stellar_visuals.version").read_text("utf-8"))
     parts = ".".join(str(remote["modVersion"][part]) for part in ("major", "minor", "patch"))
     check(parts == version, f"mod_info.json says {version}, stellar_visuals.version {parts}")
+    out = ROOT / "build" / "release" / f"Stellar-Visuals-{version}.zip"
+    check(remote["directDownloadURL"].endswith(f"/releases/download/v{version}/{out.name}"), "directDownloadURL names another version")
     check(remote["starsectorVersion"] == info["gameVersion"], "the two files name different versions of the game")
     check((ROOT / "changelog.txt").read_text("utf-8").startswith(f"Version {version}\n"), f"changelog.txt doesn't begin with Version {version}")
     newest = int(git("log", "-1", "--format=%ct", "--", "src"))
@@ -45,12 +46,12 @@ def main():
           "a commit has another name or email than r3b311i0n")
 
     files = [name for name in git("ls-files", "-z").decode().split("\0") if name and not name.startswith(LEAVE_OUT)]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as pack:
         for name in files:
             pack.write(ROOT / name, FOLDER + name)
 
-    with zipfile.ZipFile(OUT) as pack:
+    with zipfile.ZipFile(out) as pack:
         check(pack.testzip() is None, "the zip is damaged")
         inside = set(pack.namelist())
         for name in ("mod_info.json", "stellar_visuals.version", "data/config/version/version_files.csv", "LICENSE", "LICENSE-ART.txt", "NOTICE.txt", *info["jars"]):
@@ -61,7 +62,7 @@ def main():
                     check(FOLDER + used.decode() in inside, f"{name} uses {used.decode()}, which is missing")
         personal = [name for name in inside if re.search(rb"[A-Z]:[\\/]Users[\\/]", pack.read(name))]
         check(not personal, f"paths of this computer in {personal}")
-    print(f"{OUT}: {version}, {len(files)} files, {OUT.stat().st_size / 2**20:.1f} MB")
+    print(f"{out}: {version}, {len(files)} files, {out.stat().st_size / 2**20:.1f} MB")
     print(f"On GitHub: push master, then make a release with the tag v{version} and add this zip without renaming it.")
 
 

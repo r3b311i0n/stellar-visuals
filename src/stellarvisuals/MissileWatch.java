@@ -28,7 +28,7 @@ final class MissileWatch implements DamageTakenModifier, DamageListener {
     private static final Logger LOG = Global.getLogger(MissileWatch.class);
 
     /** Sparks of a ship system. They look different on purpose. */
-    private static final String MOTE = "MOTE";
+    static final String MOTE = "MOTE";
 
     /** Width of the game's puff compared to the radius for collisions, see ExplosionParticleSystem.getExplosionSizeForCollidable. */
     private static final float PUFF = 4f;

@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
@@ -38,8 +37,6 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
 
     /** Black, because in the abyss the game shifts all colours towards solid black, which has to stay invisible too. */
     private static final Color HIDDEN = new Color(0, 0, 0, 0);
-
-    private static final Set<String> FLARES = Set.of("FLARE", "FLARE_SEEKER", "FLARE_JAMMER", "MOTE");
 
     private final CombatEngineAPI engine;
     private final float strength;
@@ -73,7 +70,9 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
             for (int i = 0; i < slots.length; i++) {
                 seeds[i] = random.nextFloat();
             }
-            state = slots.length > 0 && canDraw(missile) && !hasOwnLook(slots) ? new FlameState(slots.length, random.nextFloat() * 100f) : null;
+            // Some look different on purpose. They are rare, so if we can't tell, all get ours
+            state = slots.length > 0 && canDraw(missile) && !ShipFlames.hasOwnLook(slots, false)
+                    ? new FlameState(slots.length, random.nextFloat() * 100f) : null;
         }
 
         void hide() {
@@ -97,7 +96,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
     }
 
     private static boolean canDraw(MissileAPI missile) {
-        if (missile.getSpec() == null || FLARES.contains(String.valueOf(missile.getSpec().getTypeString()))) {
+        if (missile.getSpec() == null || missile.isFlare() || MissileWatch.MOTE.equals(missile.getSpec().getTypeString())) {
             return false;
         }
         // Flown by a script, like the Dragonfire. DEMScript switches its flame off in a way that can't be read
@@ -105,16 +104,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
                 && "CUSTOM".equals(missile.getSpec().getBehaviorSpec().getBehavorString())) {
             return false;
         }
-        return missile.getWeaponSpec() == null || !BlastWatch.isAlien(missile.getWeaponSpec()::hasTag);
-    }
-
-    /** Such flames look different on purpose. The API doesn't show the style of a missile's engines. */
-    private static boolean hasOwnLook(EngineSlotAPI[] slots) {
-        try {
-            return ShipFlames.hasOwnLook(slots);
-        } catch (LinkageError e) {
-            return false; // the game's own class has changed. Such missiles are rare, so all others keep our flames
-        }
+        return !BlastWatch.isAlien(missile.getWeaponSpec(), null);
     }
 
     @Override
@@ -162,10 +152,8 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
     private static void advance(Engines engines, float seconds) {
         MissileAPI missile = engines.missile;
         ShipEngineControllerAPI controls = missile.getEngineController();
-        boolean brakes = controls.isStrafingLeft() || controls.isStrafingRight() || controls.isAcceleratingBackwards()
-                || controls.isDecelerating();
         engines.state.advance(seconds, controls.isAccelerating(),
-                brakes && !missile.isDoNotFlareEnginesWhenStrafingOrDecelerating(), false, false);
+                ShipFlames.isBraking(controls) && !missile.isDoNotFlareEnginesWhenStrafingOrDecelerating(), false, false);
         boolean flamedOut = missile.isFizzling() && !missile.isNoFlameoutOnFizzling();
         for (int i = 0; i < engines.slots.length; i++) {
             engines.state.advanceEngine(i, seconds, flamedOut);

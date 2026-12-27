@@ -12,17 +12,20 @@ import org.json.JSONException;
 /** Tells ships of mods from the game's own. */
 final class ModHulls {
 
-    /** By hull ID: whether a mod made it out of a ship of the game. */
-    private final Map<String, Boolean> moddedSkins = new HashMap<>();
+    /** By hull ID: whether a mod made it out of a ship of the game. Kept for all battles, because hulls and mods only change when the game starts. */
+    private static final Map<String, Boolean> MODDED_SKINS = new HashMap<>();
+
+    private ModHulls() {
+    }
 
     /** Skins have the source of the ship they were made from. So for a mod's skin of a ship of the game, look who has its file. */
-    boolean isFromMod(ShipHullSpecAPI hull) {
+    static boolean isFromMod(ShipHullSpecAPI hull) {
         if (hull.getSourceMod() != null) {
             return true;
         }
         String file = hull.getShipFilePath();
         return file != null && file.endsWith(".skin")
-                && moddedSkins.computeIfAbsent(hull.getHullId(), id -> isInMod(file.replace('\\', '/')));
+                && MODDED_SKINS.computeIfAbsent(hull.getHullId(), id -> isInMod(file.replace('\\', '/')));
     }
 
     /** @param file with slashes. On Windows the game's own paths have backslashes, but it refuses to load those */

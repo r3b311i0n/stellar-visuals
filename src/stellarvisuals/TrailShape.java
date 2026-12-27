@@ -41,9 +41,8 @@ public final class TrailShape {
     private float[] width = new float[128];
 
     private float unitsPerPixel;
-    /** The last point that was left out. It is still needed if it turns out to be the last one of its kind. */
+    /** The last point was left out. It waits behind those that count, and is still needed if it turns out to be the last one of its kind. */
     private boolean skipped;
-    private final float[] spare = new float[6];
 
     /** @param unitsPerPixel how far the map is zoomed out */
     public void begin(float unitsPerPixel) {
@@ -69,23 +68,22 @@ public final class TrailShape {
                 float bx = this.x[last] - this.x[last - 1], by = this.y[last] - this.y[last - 1];
                 float straight = (dx * bx + dy * by) / (distance * (float) Math.sqrt(bx * bx + by * by));
                 if (straight > TURN) {
-                    keep(x, y, width, age, light, along);
+                    set(x, y, width, age, light, along);
+                    skipped = true;
                     return;
                 }
             }
             if (switches && skipped) {
-                put(spare[0], spare[1], spare[2], spare[3], spare[4], spare[5]);
+                size++;
             }
         }
-        put(x, y, width, age, light, along);
+        set(x, y, width, age, light, along);
+        size++;
+        skipped = false;
     }
 
-    private void keep(float... values) {
-        System.arraycopy(values, 0, spare, 0, spare.length);
-        skipped = true;
-    }
-
-    private void put(float x, float y, float width, float age, float light, float along) {
+    /** Writes a point behind the last one. It counts once size grows. */
+    private void set(float x, float y, float width, float age, float light, float along) {
         if (size == this.x.length) {
             grow();
         }
@@ -95,8 +93,6 @@ public final class TrailShape {
         this.age[size] = age;
         this.light[size] = light;
         this.along[size] = along;
-        size++;
-        skipped = false;
     }
 
     private void grow() {
@@ -117,7 +113,7 @@ public final class TrailShape {
     /** @return false if there is nothing to draw */
     public boolean finish() {
         if (skipped) {
-            put(spare[0], spare[1], spare[2], spare[3], spare[4], spare[5]);
+            size++;
         }
         if (size < 2) {
             return false;
@@ -146,9 +142,13 @@ public final class TrailShape {
             if (before != i && after != i) {
                 float cross = Math.abs(inX * outY - inY * outX) / (in * out);
                 float dot = (inX * outX + inY * outY) / (in * out);
-                float turn = (float) Math.atan2(cross, dot);
-                if (turn > 1e-3f) {
-                    half[i] = Math.min(half[i], INSIDE * 0.5f * (in + out) / turn);
+                float room = INSIDE * 0.5f * (in + out);
+                // Most bends are gentle and leave room enough. An angle is never larger than its tangent, so that shows without atan2, which is slow
+                if (dot <= 0f || half[i] * cross * 1.001f > room * dot) {
+                    float turn = (float) Math.atan2(cross, dot);
+                    if (turn > 1e-3f) {
+                        half[i] = Math.min(half[i], room / turn);
+                    }
                 }
             }
         }

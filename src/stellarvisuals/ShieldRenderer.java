@@ -45,7 +45,6 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     private final CombatEngineAPI engine;
     private final float strength;
     private final Random random = new Random();
-    private final ModHulls hulls = new ModHulls();
     /** All ships that have had a shield. Those that keep the game's have null, so that nobody asks again. */
     private final Map<ShipAPI, ShieldSkin> skins = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
@@ -141,7 +140,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
                 LOG.warn("Can't tell which shields have a picture of a mod, so only the game's own ships get new ones", e);
             }
         }
-        return !picturesUnknown || !hulls.isFromMod(ship.getHullSpec());
+        return !picturesUnknown || !ModHulls.isFromMod(ship.getHullSpec());
     }
 
     /** @param point where it hit */

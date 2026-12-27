@@ -47,21 +47,19 @@ public class CampaignTrailRenderer implements LunaCampaignRenderingPlugin {
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
         try {
             LocationAPI location = Global.getSector().getCurrentLocation();
-            if (layer == AFTER) {
-                trails.restore();
-            } else if (layer == BEFORE) {
-                trails.restore(); // should never be necessary here
-                // The settings are read every frame so changes in the settings menu show immediately.
-                if (broken || location == null || FlameShader.TRAIL.program() == 0
-                        || !ModSettings.isOn("svfx_campaignTrails")) {
-                    return;
-                }
+            if (layer != FLEETS) {
+                trails.restore(); // should never be necessary before the fleets
+            }
+            if (location == null) {
+                return;
+            }
+            // The settings are read every frame so changes in the settings menu show immediately.
+            if (layer == BEFORE && !broken && FlameShader.TRAIL.program() != 0 && ModSettings.isOn("svfx_campaignTrails")) {
                 trails.hide(location, viewport);
-                if (!location.isHyperspace()) {
-                    draw(viewport); // below all ships
-                }
-            } else if (location != null && location.isHyperspace()) {
-                draw(viewport); // slipstreams would cover them in the layer before
+            }
+            // Below all ships. In hyperspace slipstreams would cover them there
+            if (layer == (location.isHyperspace() ? FLEETS : BEFORE)) {
+                draw(viewport);
             }
         } catch (RuntimeException | LinkageError e) {
             broken = true;

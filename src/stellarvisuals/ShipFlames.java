@@ -26,6 +26,7 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.combat.listeners.ShipRenderListener;
 import com.fs.starfarer.api.impl.campaign.ids.HullMods;
 import com.fs.starfarer.api.util.ColorShifterAPI;
+import com.fs.starfarer.api.util.Misc;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
@@ -69,13 +70,11 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private final Random random = new Random();
     private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
-    private final ModHulls hulls = new ModHulls();
     private final FlameBatch batch = new FlameBatch();
     private final FlameShape shape = new FlameShape();
     private final int noise = FlameShader.noise();
+    /** 0 unless the game is drawing its ships and ours can be used. */
     private int program = 0;
-    /** The game is drawing its ships, and ours can be used. */
-    private boolean open = false;
     private int replaced = 0, left = 0, late = 0;
     private boolean broken = false;
 
@@ -164,18 +163,14 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         boolean wantedOwn = ship.isFighter() ? fighters : largeShips;
         boolean steers = hasEngineToSteer(all.slots);
         // Finding out who made a ship can take a while, so only ask if it matters
-        if (ownStyles || (steers || modded != wantedOwn) && hulls.isFromMod(hull)) {
+        if (ownStyles || (steers || modded != wantedOwn) && ModHulls.isFromMod(hull)) {
             if (!modded || steers) {
                 return false;
             }
         } else if (!wantedOwn) {
             return false;
         }
-        try {
-            return !ownStyles || !hasOwnLook(all.slots) && !isLamp(all.slots);
-        } catch (LinkageError e) {
-            return false; // the game's own class has changed, so we can't tell
-        }
+        return !ownStyles || !hasOwnLook(all.slots, true) && !isLamp(all.slots); // if we can't tell, the ship keeps the game's
     }
 
     /**
@@ -194,16 +189,20 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     /**
      * Whether an engine style changes more than the colour of the flame, such as its picture. The API doesn't show that.
      *
-     * @throws LinkageError if the game's own class has changed
+     * @param unknown the answer if the game's own class has changed, so that we can't tell
      */
-    static boolean hasOwnLook(EngineSlotAPI[] slots) {
-        for (EngineSlotAPI each : slots) {
-            if (each instanceof EngineSlot slot && (isSet(slot.getGlowTexture()) || isSet(slot.getOutlineTexture())
-                    || slot.isOmegaMode() || !slot.isWithSpread())) {
-                return true;
+    static boolean hasOwnLook(EngineSlotAPI[] slots, boolean unknown) {
+        try {
+            for (EngineSlotAPI each : slots) {
+                if (each instanceof EngineSlot slot && (isSet(slot.getGlowTexture()) || isSet(slot.getOutlineTexture())
+                        || slot.isOmegaMode() || !slot.isWithSpread())) {
+                    return true;
+                }
             }
+            return false;
+        } catch (LinkageError e) {
+            return unknown;
         }
-        return false;
     }
 
     private static boolean isLamp(EngineSlotAPI[] slots) {
@@ -243,14 +242,15 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 for (Iterator<Map.Entry<ShipAPI, Engines>> it = ships.entrySet().iterator(); it.hasNext(); ) {
                     Map.Entry<ShipAPI, Engines> entry = it.next();
                     ShipAPI ship = entry.getKey();
+                    Engines engines = entry.getValue();
                     if (ship.isHulk() || ship.wasRemoved()) {
                         it.remove();
-                    } else if (entry.getValue().state != null && entry.getValue().areScripted()) {
-                        entry.getValue().state = null;
+                    } else if (engines.state != null && engines.areScripted()) {
+                        engines.state = null;
                         replaced--;
                         left++;
-                    } else if (entry.getValue().state != null) {
-                        advance(ship, entry.getValue(), amount * ship.getMutableStats().getTimeMult().getModifiedValue());
+                    } else if (engines.state != null) {
+                        advance(ship, engines, amount * ship.getMutableStats().getTimeMult().getModifiedValue());
                     }
                 }
             } catch (RuntimeException | LinkageError e) {
@@ -278,8 +278,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         ShipEngineControllerAPI controls = ship.getEngineController();
         boolean forward = controls.isAccelerating();
         // Stations only turn. The game shows that as braking
-        boolean brakes = controls.isStrafingLeft() || controls.isStrafingRight() || controls.isAcceleratingBackwards()
-                || controls.isDecelerating() || forward && ship.isStation();
+        boolean brakes = isBraking(controls) || forward && ship.isStation();
         if (engines.kind == FlameShape.Kind.FIGHTER) {
             engines.thrust.advance(seconds, ship.getFacing(), ship.getVelocity().x, ship.getVelocity().y,
                     controls.getMaxSpeedWithoutBoost());
@@ -304,6 +303,11 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
                 engines.state.cut(i);
             }
         }
+    }
+
+    /** All of these fan the flames out. */
+    static boolean isBraking(ShipEngineControllerAPI controls) {
+        return controls.isStrafingLeft() || controls.isStrafingRight() || controls.isAcceleratingBackwards() || controls.isDecelerating();
     }
 
     /** Same rule as in the game: hidden engines need a system that also makes flames longer, wider or brighter. */
@@ -348,7 +352,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         if (bay == null) {
             return false;
         }
-        float distance = Vector2f.sub(bay, fighter.getLocation(), null).length();
+        float distance = Misc.getDistance(bay, fighter.getLocation());
         return distance > 0.165f * fighter.getMaxSpeed() * (0.1f + 0.9f * Math.min(1f, distance / 50f))
                 || landing.bay.getShip().getEngineController().isAccelerating();
     }
@@ -359,16 +363,15 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
             late += hidden.size(); // should never happen
             restoreAll();
             program = broken ? 0 : FlameShader.ENGINE.program();
-            open = program != 0;
         } else {
-            open = false;
+            program = 0;
             restoreAll();
         }
     }
 
     @Override
     public void reportRenderedShipSprite(ShipAPI ship, CombatEngineLayers layer, ViewportAPI viewport, boolean withModules) {
-        if (!open || ship.isHulk() || ship.isPiece()) {
+        if (program == 0 || ship.isHulk() || ship.isPiece()) {
             return;
         }
         try {
@@ -432,15 +435,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
     private static Color tinted(Color own, ColorShifterAPI colours, float share) {
         Color full = colours.getCurrForBase(own);
-        if (full == own || share >= 1f) {
-            return full;
-        }
-        return new Color(mix(own.getRed(), full.getRed(), share), mix(own.getGreen(), full.getGreen(), share),
-                mix(own.getBlue(), full.getBlue(), share), mix(own.getAlpha(), full.getAlpha(), share));
-    }
-
-    private static int mix(int from, int to, float share) {
-        return Math.round(from + (to - from) * share);
+        return full == own || share >= 1f ? full : Misc.interpolateColor(own, full, share);
     }
 
     @Override
@@ -460,7 +455,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
     private void giveUp(Throwable e) {
         broken = true;
-        open = false;
+        program = 0;
         restoreAll();
         LOG.error("The rest of this battle has the game's own engine flames", e);
     }

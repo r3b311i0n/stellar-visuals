@@ -65,13 +65,8 @@ public final class FlameState {
 
     /** Call it for each engine after {@link #advance}. @param broken shot or flamed out */
     public void advanceEngine(int i, float seconds, boolean broken) {
-        if (broken) {
-            level[i] = towards(level[i], 0f, seconds);
-        } else if (level[i] < IDLE) {
-            level[i] = towards(level[i], IDLE, seconds);
-        } else {
-            level[i] = towards(level[i], thrusting ? 1f : IDLE, seconds);
-        }
+        // An engine that starts again gets to idle first
+        level[i] = towards(level[i], broken ? 0f : thrusting && level[i] >= IDLE ? 1f : IDLE, seconds);
     }
 
     /** For engines the game has switched off. */

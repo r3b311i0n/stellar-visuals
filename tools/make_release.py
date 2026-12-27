@@ -16,8 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "release" / "Stellar-Visuals.zip"
 FOLDER = "Stellar Visuals/"
-# The README shows its pictures from docs, which are as large as the mod itself. Players read it on GitHub.
-LEAVE_OUT = ("CLAUDE.md", "README.md", "build.ps1", ".gitattributes", ".gitignore", ".claude/", "docs/", "tools/")
+# Only what the game, update checkers and the licenses need goes in. LunaLib reads the changelog from GitHub, and NOTICE.txt says
+# where the source is, as the MPL asks.
+LEAVE_OUT = ("CLAUDE.md", "README.md", "build.ps1", ".gitattributes", ".gitignore", ".claude/", "changelog.txt", "docs/", "src/", "tools/")
 
 
 def git(*args):

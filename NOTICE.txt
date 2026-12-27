@@ -1,10 +1,10 @@
 Stellar Visuals
 Copyright (c) 2026 r3b311i0n
-Source: https://github.com/r3b311i0n/stellar-visuals
+The source code is available at https://github.com/r3b311i0n/stellar-visuals
 
 Code and everything not listed below
     Mozilla Public License 2.0, see LICENSE.
-    This covers src/, jars/, data/ (shaders included), and in the repository tools/ and build.ps1.
+    This covers jars/, data/ (shaders included), and in the repository src/, tools/ and build.ps1.
     This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
     If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 

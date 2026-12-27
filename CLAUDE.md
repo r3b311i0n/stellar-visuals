@@ -152,8 +152,8 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Preview: `storm:cloud:strip:ours`, `storm:strike:0.06:ours:2`, `storm:push:...`, with `vanilla` for the game's flash alone.
 
 ## Combat effects
-- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `ShipFire`, `Blaze`, `ShipSize`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces`, `HurtFx` and `GunSmoke` are shared with the preview tool and must not import game classes.
-- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`, smoke on damaged ships and knocked out guns `ShipSmoke`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
+- Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `ShipFire`, `Blaze`, `ShipSize`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces`, `HurtFx`, `GunSmoke`, `ShieldSkin` and `ShieldBatch` are shared with the preview tool and must not import game classes.
+- Who shows what: ship deaths `DeathWatch`, blasts of torpedoes and mines `BlastWatch`, hits on ships `HitListener`, gun flashes `MuzzleWatch`, hits on asteroids `RockDebris`, shields `ShieldRenderer`, smoke on damaged ships and knocked out guns `ShipSmoke`. Lights and shield ripples belong to GraphicsLib, shell trails to Trailer Moments.
 - **Ship explosions:** `DeathWatch` hides the game's explosion by lowering the ship's explosion scale to 0.004, only between `notifyAboutToTakeHullDamage` and `reportDamageApplied` of the same hit. The first must always return `false`, `true` would save the ship. At 0 the sound would be gone too.
 - **Look of ship explosions**, chosen by the user on 2026-12-26 in two rounds: a short white core and a wide halo (first of three drafts), then the fire of the super-capital draft "Fireball" for all ships: rolling billows, white-gold to orange with dark soot at the rim, never red, and burning pieces of hull. The user plays without the game's full screen whiteout, so the first second counts. Not brighter than this: at zoom 1 an Onslaught turns up to 42% of the screen white.
 - **One kind of fire for all ships.** Two kinds beside each other clashed (the Invictus burned lemon yellow, the slightly larger Perseverance golden). `ShipFire` plans billows, smoke and pieces, `Blaze` holds and moves them, `FxBatch.drawBlaze` and `svfx_blaze.frag` draw them. `ExplosionFx` adds light, ring and embers of ordinary ships. The older fire (`svfx_fire.frag`) is only for blasts and fighters.
@@ -186,7 +186,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Hidden engines light up only if the system also changes the size or glow of flames.
 - `ShipFlames` hides the game's flames only between `BELOW_SHIPS_LAYER` and `BELOW_INDICATORS_LAYER`, because menus also call `ShipRenderListener`. It uses a ship's full transparency, or flames would give away a ship that fades out.
 - Modded ships get our flames if their engine style only changes the colour (`ShipFlames.canDraw`). Leave the whole ship to the game if it has its own pictures, Omega drawing, a huge glow, an engine that points forward or sideways (scripts light those one by one) or one that a script swivels. The game itself never changes an engine slot after loading.
-- `getSourceMod()` is null for a mod's skin of one of the game's ships. `ShipFlames.isFromMod` looks for its file. `getShipFilePath()` has backslashes on Windows, `loadText` refuses them.
+- `getSourceMod()` is null for a mod's skin of one of the game's ships. `ModHulls` looks for its file. `getShipFilePath()` has backslashes on Windows, `loadText` refuses them.
 - `MissileFlames` blanks colour and glow size of the engine slots from `BELOW_INDICATORS_LAYER` to `ABOVE_SHIPS_AND_MISSILES_LAYER`. The colour has to be transparent black: colour shifts make any other visible again.
 - **Fleet trails:** the game's points and colours are part of the save. Only `Contrail.color` may change, and only within a frame. Multiply by view, sensor and contact alpha, or unidentified fleets show.
 - `FleetTrails`, `ShipFlames` and `MissileFlames` use game classes outside the API (`campaign.fleet.*`, `loading.specs.EngineSlot`). Check them after a game update.
@@ -225,6 +225,22 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Not on fighters (one gun's smoke is larger than they are) and Dwellers. On Omega and Threat ships it does, because GraphicsLib's did.
 - Preview: `hurt:eagle:6:ours:weapon`, `weapons` for three guns, `allweapons`, `back3` for guns that work again after 3 seconds, with `vanilla` for GraphicsLib's. At its densest spot (the 50th densest pixel) a small or medium gun hides about 0.85 of what is behind it, a large one 0.91, GraphicsLib's 0.94. Don't make it denser. Measure it with `only:white`, `only:black` and `hull0.9` (no smoke from the hull), on the Eagle and the Onslaught.
 - Cost on the test computer: 0.2 ms per frame for 22 guns, 0.6 ms for 330. Finding the way off the hull takes up to 0.2 ms per gun, so only 4 new ones per look.
+
+## Shields
+`CombatShields` is the plugin, `ShieldRenderer` hides the game's shields and draws ours, `ShieldHits` tells it about hits, `ShieldSkin` holds the state of one shield, `ShieldBatch` and `svfx_shield.frag` draw it. `ShieldPicture` finds out whose picture a shield has.
+- Chosen by the user on 2026-12-27: **nothing large inside the bubble**, everything happens at the edge. Plasma strands, a thin film, hexagons and a mere refinement of the game's were all turned down. The body is as plain as the game's.
+- **The outline moves like the game's**, as far and as fast (`alive`). The user likes that far more than a perfect circle. How far and how fast follows the game's rule for the size of the shield, only the shape is less regular.
+- High flux (from 70%, `CALM`) shows as loops of light at the edge, a quarter shorter than in the first draft. **The higher the flux, the calmer the outline**, because loops and a moving outline together were too distracting.
+- Hits: the edge gives way a little, a wave runs to both sides, warmth stays for 5 s as in the game. Beams only warm. Opening: light at both ends. Overload: the edge breaks into pieces, all gone after half a second. A normal switch-off fades as in the game.
+- **The arc the player sees is where the ship is protected.** Our light has to end where the game's does, also while the shield opens.
+- The glow of `WeaponFx` at hits is weaker on our shields (`OTHER_GLOW`), both together were plain white.
+- The game draws a shield right after its ship. Ours come at the start of the next layer, on `CONTRAILS_LAYER` for ships with modules, whose own shield the game draws above them.
+- Hide shields with `setDoNotRenderShield`, never with `setSkipRendering`, which our hits obey. If it is set already, a script wants no shield. It is always put back before anything else on `BELOW_INDICATORS_LAYER`.
+- Aliens and shields with a mod's own picture keep their look (Knights of Ludd, VIC, Diable, RAT, Tahlan). Mods change pictures during a fight, so `ShieldPicture` looks in every frame (38 ns). The names of pictures are not reliable, texture IDs are. If it fails, only the game's own ships get new shields.
+- `ShieldPicture` reads fields of `combat.systems.G`. After a game update run `python tools/check_shields.py`, it names the class to look for.
+- Known limits: ships that shake with coloured copies (some systems) don't shake their shield, and a mod that replaces the game's picture file itself isn't noticed.
+- After every change: `python tools/check_shields.py` (50 seconds) tests hiding and putting back with pretended ships, then light, ends of the arc and flicker. Then look at `shield:eagle:film5:ours:struck`, `opens`, `rises` and `overloads` beside `vanilla`, and at a frigate and the Paragon, whose shield closes all around.
+- Cost on the test computer: 0.1 to 0.2 ms for a shield that fills the screen, 0.5 to 0.9 ms for 30.
 
 ## Data override rules
 Files under `data/` merge with the vanilla file at the same path. Include only the fields being changed.

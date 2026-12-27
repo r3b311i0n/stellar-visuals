@@ -4344,7 +4344,8 @@ public class ShaderPreview {
      *             ring255-200-80 (colour of the edge), arc120, open0.3 (how far it has opened), flux0.9 (of the ship), edge (looks at the edge in
      *             front), bare (no ship), plain (no shield)
      *   what happens = opens (from 0.3 s on), closes (at 1 s), struck (machine gun from 0.3 s, large shell at 2 s, two medium ones at 3.2 s),
-     *             rises (flux from 65%, full after 5 s), overloads (at 1.5 s)
+     *             rapid (two fast guns at one place, all the time), beamed (a high intensity laser from 0.3 s to 2 s), rises (flux from 65%, full after 5 s), overloads (at 1.5 s)
+     * MEASURE=300 in front prints the time per frame, for this shield and for 30 small ones that cover the picture twice. TILE=1440 is about a whole screen.
      * Runs ShieldSkin from the jar step by step, so build first.
      */
     static class Shields {
@@ -4368,6 +4369,13 @@ public class ShaderPreview {
             if (options.contains("overloads")) {
                 strikes.add(new Strike(1.5f, -15, "hellbore"));
             }
+            if (options.contains("rapid")) {
+                Random random = new Random(5);
+                for (int i = 0; i < 60; i++) {
+                    strikes.add(new Strike(0.1f + 0.09f * i, 12 + 20 * (random.nextFloat() - 0.5f), "chaingun"));
+                    strikes.add(new Strike(0.1f + 0.07f * i, -5 + 24 * (random.nextFloat() - 0.5f), "multineedler"));
+                }
+            }
             return strikes;
         }
 
@@ -4385,6 +4393,14 @@ public class ShaderPreview {
                 float flux = options.contains("rises") ? Math.min(1f, 0.65f + 0.07f * t) : options.contains("overloads") ? Math.min(1f, 0.97f + 0.02f * t) : steadyFlux;
                 skin.advance(DT, on, share, unfolds, flux, ours && options.contains("overloads") && !on);
                 fx.advance(DT);
+                if (options.contains("beamed") && t > 0.3f && t < 2f) {
+                    float angle = (float) Math.toRadians(-14), damage = 500f;
+                    if (Math.floor(t / 0.1f) != Math.floor((t + DT) / 0.1f)) { // the game counts beams ten times a second
+                        skin.hit(angle, radius, 0.8f * 0.5f * 0.1f * damage, true);
+                    }
+                    fx.shield("shield", "beam", radius, (float) Math.PI / 2 + angle, 0.2f * damage, ours ? stellarvisuals.ShieldSkin.OTHER_GLOW : 1f,
+                            colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+                }
                 for (Strike strike : strikes) {
                     if (strike.time() > t && strike.time() <= t + DT) {
                         var gun = Weapons.gun(strike.weapon(), "ours");
@@ -4445,7 +4461,7 @@ public class ShaderPreview {
                 else if (option.startsWith("flux")) flux = Float.parseFloat(option.substring(4));
                 else if (option.matches("open[0-9.]+")) opened = Float.parseFloat(option.substring(4));
                 else if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-                else if (!List.of("bright", "black", "edge", "bare", "plain", "opens", "closes", "struck", "rises", "overloads").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+                else if (!List.of("bright", "black", "edge", "bare", "plain", "opens", "closes", "struck", "rapid", "beamed", "rises", "overloads").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
             if (options.contains("black")) {
                 Rocks.view(zoom);
@@ -4478,6 +4494,24 @@ public class ShaderPreview {
                 int noise = Booms.sheet("shield");
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
                 var batch = new stellarvisuals.ShieldBatch();
+                if (Integer.getInteger("measure", 0) > 0) {
+                    for (int count : new int[]{1, 30}) {
+                        double sum = 0;
+                        for (int frame = -20; frame < Integer.getInteger("measure"); frame++) {
+                            GL11.glFinish();
+                            long start = System.nanoTime();
+                            batch.begin(program, noise, 1f / zoom, Booms.STRENGTH);
+                            for (int i = 0; i < count; i++) { // together they cover the picture twice, in a real battle ships keep away from each other
+                                float side = TILE / zoom, wide = count == 1 ? radius : 0.12f * side;
+                                batch.draw(skin, count == 1 ? 0f : ((i % 6 + 0.5f) / 6 - 0.5f) * side, count == 1 ? 0f : ((i / 6 + 0.5f) / 5 - 0.5f) * side, wide, up, arc, inner, ring, 1f);
+                            }
+                            batch.end();
+                            GL11.glFinish();
+                            sum += frame < 0 ? 0 : (System.nanoTime() - start) / 1e6;
+                        }
+                        System.out.printf(java.util.Locale.ROOT, "%s: %.2f ms per frame for %d shield%s%n", name, sum / Integer.getInteger("measure"), count, count == 1 ? "" : "s");
+                    }
+                }
                 batch.begin(program, noise, 1f / zoom, Booms.STRENGTH);
                 batch.draw(skin, 0f, 0f, radius, up, arc, inner, ring, 1f);
                 batch.end();

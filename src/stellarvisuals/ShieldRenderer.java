@@ -14,6 +14,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
+import com.fs.starfarer.api.combat.DamageAPI;
 import com.fs.starfarer.api.combat.ShieldAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
@@ -157,11 +158,8 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
         }
     }
 
-    /**
-     * @param point where it hit
-     * @param flux  that it costs the ship
-     */
-    void hit(ShipAPI ship, Vector2f point, float flux, boolean beam) {
+    /** @param point where it hit */
+    void hit(ShipAPI ship, Vector2f point, DamageAPI damage, boolean beam) {
         ShieldSkin skin = broken ? null : skins.get(ship);
         if (skin == null) {
             return;
@@ -169,7 +167,8 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
         try {
             ShieldAPI shield = ship.getShield();
             Vector2f centre = shield.getLocation();
-            skin.hit((float) (Math.atan2(point.y - centre.y, point.x - centre.x) - Math.toRadians(shield.getFacing())), shield.getRadius(), flux, beam);
+            skin.hit((float) (Math.atan2(point.y - centre.y, point.x - centre.x) - Math.toRadians(shield.getFacing())),
+                    shield.getRadius(), ShieldHits.flux(ship, damage), beam);
             hits += beam ? 0 : 1;
         } catch (RuntimeException | LinkageError e) {
             giveUp(e);

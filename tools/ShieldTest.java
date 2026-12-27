@@ -380,6 +380,12 @@ public class ShieldTest {
         ship.movingFails = true;
         battle.advance(DT);
         check(battle.frame(false, "crash while moving").isEmpty(), "goes on after a crash while moving");
+
+        ship = new Ship(CombatEngineLayers.CRUISERS_LAYER);
+        battle = new Battle(ship);
+        battle.advance(1f);
+        String answer = new ShieldHits(battle.renderer).modifyDamageTaken(null, ship.api, pretend(DamageAPI.class, Map.of()), new Vector2f(), true); // knows nothing
+        check(answer == null && battle.frame(false, "crash at a hit").isEmpty(), "goes on after a crash at a hit");
     }
 
     private static void life() {

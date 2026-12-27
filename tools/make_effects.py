@@ -1,6 +1,6 @@
 """Generates the pictures for fire, smoke and light in combat, in graphics/svfx/fx/.
 
-Usage: python tools/make_effects.py [--draft] [light] [smoke] [fire] [blaze] [pieces] [boil] [noise]     (no names = all)
+Usage: python tools/make_effects.py [--draft] [light] [smoke] [fire] [blaze] [pieces] [boil] [noise] [shield]     (no names = all)
 --draft works at half the resolution: about 8x faster, for tuning only.
 
 The first three are sheets of 1024x1024 px, the largest size the game makes mipmaps for. Smaller mipmaps mix neighbouring
@@ -12,6 +12,7 @@ tiles, so every tile keeps an empty margin. FxTiles.java knows where each tile i
   svfx_fx_pieces 4x4 torn pieces of hull in colour. For normal drawing
   svfx_fx_boil   512x512 px, repeats in both directions. Billows that roll over the fire of ships
   svfx_fx_noise  256x256 px, repeats in both directions. For engine flames and trails: red = fine, green and blue = coarse
+  svfx_fx_shield 256x256 px, repeats in both directions. For shields: red = fine, green = broad and blue = narrower waves without any detail
 """
 import os
 import sys
@@ -351,11 +352,11 @@ def boil(size, pool):
     print(f"{path.name}  {path.stat().st_size // 1024} KiB")
 
 
-def cloud(size, seed, lowest, falloff):
-    """Noise that repeats at the edges, evenly spread over 0..1. lowest: how many of its largest lumps fit across."""
+def cloud(size, seed, lowest, falloff, highest=None):
+    """Noise that repeats at the edges, evenly spread over 0..1. lowest: how many of its largest lumps fit across. highest: of its smallest."""
     across = np.fft.fftfreq(size, 1 / size)
     f = np.hypot(*np.meshgrid(across, across))
-    strength = np.where(f >= lowest, np.maximum(f, 1) ** -falloff, 0) * np.exp(-(f / (size * 0.3)) ** 4)
+    strength = np.where(f >= lowest, np.maximum(f, 1) ** -falloff, 0) * np.exp(-(f / (highest or size * 0.3)) ** 4)
     rng = np.random.default_rng(seed)
     waves = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size, size))) * strength).real
     rank = np.empty(size * size, np.float32)
@@ -370,7 +371,16 @@ def noise(size, pool):
     print(f"{path.name}  {path.stat().st_size // 1024} KiB")
 
 
-SHEETS = {"light": light, "smoke": smoke, "fire": fire, "blaze": blaze, "pieces": pieces, "boil": boil, "noise": noise}
+def shield(size, pool):
+    # Lines along smooth waves stay smooth. Blurring the other sheet instead gives them kinks, and depends on the zoom
+    channels = [cloud(256, 21, 5, 1.6), cloud(256, 61, 2, 1.0, 4), cloud(256, 62, 4, 1.0, 9)]
+    path = OUT / "svfx_fx_shield.png"
+    Image.fromarray((np.stack(channels, -1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
+    print(f"{path.name}  {path.stat().st_size // 1024} KiB")
+
+
+SHEETS = {"light": light, "smoke": smoke, "fire": fire, "blaze": blaze, "pieces": pieces, "boil": boil, "noise": noise,
+          "shield": shield}
 
 
 def main():

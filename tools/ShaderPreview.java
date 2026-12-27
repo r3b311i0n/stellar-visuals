@@ -28,7 +28,8 @@ import org.lwjgl.opengl.PixelFormat;
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
- * or hurt:hull:seconds:look[:option...], see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails, Weapons and Hurts at the end.
+ * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...],
+ * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails, Weapons, Hurts and Shields at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -82,6 +83,8 @@ public class ShaderPreview {
                 Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
                 tiles.addAll(Hurts.tiles(arg));
+            } else if (arg.startsWith("shield:") && arg.split(":")[2].matches("film[0-9]+")) {
+                tiles.addAll(Shields.film(arg));
             } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
                 tiles.addAll(Flares.film(arg));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
@@ -105,7 +108,7 @@ public class ShaderPreview {
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -122,6 +125,7 @@ public class ShaderPreview {
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
                     case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -3667,39 +3671,11 @@ public class ShaderPreview {
             }
         }
 
-        /** Like systems.G.render: two pictures that turn, and the ring. Both light up within 50 units of a hit. */
+        /** The game's shield. It lights up within 50 units of a hit. */
         static void shieldBubble(Color colour, float middle, float half, float hit, float flux, float time) throws Exception {
             float share = Math.min(1f, Math.max(0f, flux - 20f * time) / 100f);
-            int steps = 90;
-            for (int part = 0; part < 3; part++) {
-                Rocks.bind(core.resolve(part < 2 ? "graphics/fx/shields256.png" : "graphics/hud/line8x8.png"));
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-                GL11.glBegin(part < 2 ? GL11.GL_TRIANGLE_FAN : GL11.GL_QUAD_STRIP);
-                if (part < 2) {
-                    GL11.glColor4f(colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 0f);
-                    GL11.glTexCoord2f(0.5f, 0.5f);
-                    GL11.glVertex2f(0f, SHIELD_Y);
-                }
-                for (int i = 0; i <= steps; i++) {
-                    float angle = middle - half + 2f * half * i / steps, side = Math.min(angle - middle + half, middle + half - angle);
-                    float light = 0.55f + 0.45f * share * Math.max(0f, 1f - Math.abs(angle - hit) * SHIELD / 50f);
-                    light *= half > 3f ? 1f : Math.min(1f, side / 0.17f);
-                    float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
-                    if (part < 2) {
-                        GL11.glColor4f(colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f, 75f / 255f * light);
-                        float turned = angle + (part == 0 ? 1f : -2f);
-                        GL11.glTexCoord2f(0.5f + (float) Math.cos(turned) / 2f, 0.5f + (float) Math.sin(turned) / 2f);
-                        GL11.glVertex2f(1.07f * SHIELD * cos, SHIELD_Y + 1.07f * SHIELD * sin);
-                    } else {
-                        GL11.glColor4f(1f, 1f, 1f, light);
-                        GL11.glTexCoord2f(0f, 0f);
-                        GL11.glVertex2f(SHIELD * cos, SHIELD_Y + SHIELD * sin);
-                        GL11.glTexCoord2f(0f, 1f);
-                        GL11.glVertex2f((SHIELD - 5f) * cos, SHIELD_Y + (SHIELD - 5f) * sin);
-                    }
-                }
-                GL11.glEnd();
-            }
+            Shields.vanilla(0f, SHIELD_Y, SHIELD, 5f, middle, 2f * (float) Math.toDegrees(half) - 10f, 1f, 1f, new Color(colour.getRed(), colour.getGreen(), colour.getBlue(), 75),
+                    Color.WHITE, 2f + time, angle -> 0.55f + 0.45f * share * Math.max(0f, 1f - Math.abs(Shields.between(angle, hit)) * SHIELD / 50f));
         }
 
         /** Speed and turning speed that a small ship can gain in a second. */
@@ -4358,6 +4334,231 @@ public class ShaderPreview {
             batch.drawLight(fx.glow.pool, light);
             batch.drawSmoke(fx.smoke, smoke);
             batch.end();
+        }
+    }
+
+    /**
+     * Shields of ships: shield:hull:seconds:look[:option...]. "film4" instead of the seconds makes the pictures of four seconds, for tools/film.sh.
+     *   look    = vanilla (exactly as the game draws it), ours (SHIELD=file in front of preview.sh takes another shader)
+     *   options = a number (pixels per unit), bright (in front of a nebula), black, red or blue or rgb120-255-160-75 (colour of the body),
+     *             ring255-200-80 (colour of the edge), arc120, open0.3 (how far it has opened), flux0.9 (of the ship), edge (looks at the edge in
+     *             front), bare (no ship), plain (no shield)
+     *   what happens = opens (from 0.3 s on), closes (at 1 s), struck (machine gun from 0.3 s, large shell at 2 s, two medium ones at 3.2 s),
+     *             rises (flux from 65%, full after 5 s), overloads (at 1.5 s)
+     * Runs ShieldSkin from the jar step by step, so build first.
+     */
+    static class Shields {
+        static final float DT = 1 / 60f;
+        static int program;
+
+        /** A shot that hits the shield, in degrees to the left of the bow. */
+        record Strike(float time, float left, String weapon) {}
+
+        static List<Strike> strikes(List<String> options) {
+            List<Strike> strikes = new ArrayList<>();
+            if (options.contains("struck")) {
+                Random random = new Random(3);
+                for (int i = 0; i < 12; i++) {
+                    strikes.add(new Strike(0.3f + 0.1f * i, 42 + 10 * (random.nextFloat() - 0.5f), "lightmg"));
+                }
+                strikes.add(new Strike(2f, -24, "hellbore"));
+                strikes.add(new Strike(3.2f, 12, "heavymauler"));
+                strikes.add(new Strike(3.45f, 18, "heavymauler"));
+            }
+            if (options.contains("overloads")) {
+                strikes.add(new Strike(1.5f, -15, "hellbore"));
+            }
+            return strikes;
+        }
+
+        /** How the game and our plugin see a shield, step by step up to this time. */
+        static stellarvisuals.ShieldSkin play(float time, float edge, float radius, float arc, boolean front, float open, float steadyFlux, List<String> options,
+                                              boolean ours, stellarvisuals.WeaponFx fx, Color colour) throws Exception {
+            var skin = new stellarvisuals.ShieldSkin(0.37f, edge);
+            float unfolds = (float) Math.toRadians(arc) * radius / 100f / (front ? 2f : 1f), share = options.contains("opens") ? 0f : open;
+            var strikes = strikes(options);
+            for (float t = -2f; t < time; t += DT) { // time to come to rest
+                boolean on = !(options.contains("opens") && t < 0.3f || options.contains("closes") && t > 1f || options.contains("overloads") && t > 1.5f);
+                if (options.contains("opens") && on) {
+                    share = Math.min(1f, share + DT / unfolds);
+                }
+                float flux = options.contains("rises") ? Math.min(1f, 0.65f + 0.07f * t) : options.contains("overloads") ? Math.min(1f, 0.97f + 0.02f * t) : steadyFlux;
+                skin.advance(DT, on, share, unfolds, flux, ours && options.contains("overloads") && !on);
+                fx.advance(DT);
+                for (Strike strike : strikes) {
+                    if (strike.time() > t && strike.time() <= t + DT) {
+                        var gun = Weapons.gun(strike.weapon(), "ours");
+                        float angle = (float) Math.toRadians(strike.left());
+                        skin.hit(angle, radius, flux(gun), false);
+                        fx.shield("shield", null, radius, (float) Math.PI / 2 + angle, gun.damage(), ours ? stellarvisuals.ShieldSkin.OTHER_GLOW : 1f,
+                                colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
+                    }
+                }
+            }
+            return skin;
+        }
+
+        /** For a shield that lets 0.8 flux through for each point of damage. */
+        static float flux(Weapons.Gun gun) {
+            return 0.8f * gun.damage() * switch (gun.type()) { case "KINETIC" -> 2f; case "HIGH_EXPLOSIVE" -> 0.5f; case "FRAGMENTATION" -> 0.25f; default -> 1f; };
+        }
+
+        /** The shots on their way, and the game's glow where they hit. */
+        static void shots(float time, float radius, List<String> options) throws Exception {
+            for (Strike strike : strikes(options)) {
+                var gun = Weapons.gun(strike.weapon(), "ours");
+                float ago = time - strike.time(), angle = (float) Math.toRadians(90 + strike.left()), cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                if (ago < 0f && ago > -0.5f) {
+                    float away = radius - 600f * ago, wide = gun.damage() > 100 ? 7 : 3;
+                    Rocks.picture(core.resolve("graphics/fx/hit_glow.png"), away * cos, away * sin, 7 * wide, 2.2f * wide, 90 + strike.left(), gun.colour(), 0.9f, true);
+                    Rocks.picture(core.resolve("graphics/fx/hit_glow.png"), away * cos, away * sin, 5 * wide, wide, 90 + strike.left(), Color.WHITE, 0.9f, true);
+                } else if (ago >= 0f) {
+                    Weapons.glow(gun, radius * cos, radius * sin, Weapons.glowSize(1.25f * gun.glow(), gun, 0f, flux(gun)), ago);
+                }
+            }
+        }
+
+        static List<String> film(String arg) {
+            String film = arg.split(":")[2];
+            List<String> result = new ArrayList<>();
+            for (int i = 0; i < 30 * Integer.parseInt(film.substring(4)); i++) {
+                result.add(arg.replace(":" + film + ":", ":" + i / 30f + ":"));
+            }
+            return result;
+        }
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            var body = Engines.body(name);
+            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            float radius = Float.parseFloat(Booms.find(json, "\"shieldRadius\":\\s*([0-9.]+)"));
+            float[] middle = Booms.numbers(Booms.find(json, "\"shieldCenter\":\\s*\\[([^\\]]*)\\]"));
+            String size = Booms.hull(name).size();
+            float edge = size.equals("FIGHTER") ? 3f : size.equals("FRIGATE") ? 4f : 5f;
+            float arc = arc(name), zoom = TILE / (2.25f * radius), opened = 1f, flux = 0f;
+            Color inner = json.contains("\"style\": \"LOW_TECH\"") ? new Color(255, 125, 125, 75) : new Color(125, 125, 255, 75), ring = Color.WHITE;
+            for (String option : options) {
+                if (option.equals("red")) inner = new Color(255, 125, 125, 75);
+                else if (option.equals("blue")) inner = new Color(125, 125, 255, 75);
+                else if (option.startsWith("rgb")) inner = Engines.rgba(option.substring(3));
+                else if (option.startsWith("ring")) ring = Engines.rgba(option.substring(4));
+                else if (option.startsWith("arc")) arc = Float.parseFloat(option.substring(3));
+                else if (option.startsWith("flux")) flux = Float.parseFloat(option.substring(4));
+                else if (option.matches("open[0-9.]+")) opened = Float.parseFloat(option.substring(4));
+                else if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (!List.of("bright", "black", "edge", "bare", "plain", "opens", "closes", "struck", "rises", "overloads").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            if (options.contains("black")) {
+                Rocks.view(zoom);
+            } else {
+                Booms.backdrop(zoom, options.contains("bright"));
+            }
+            // The bow is up, the middle of the shield in the middle of the picture
+            if (options.contains("edge")) {
+                GL11.glTranslatef(0f, -radius + 0.25f * TILE / zoom, 0f);
+            }
+            if (!options.contains("bare")) {
+                Rocks.picture(body.sprite(), middle[1] + body.width() / 2 - body.centreX(), -middle[0] + body.height() / 2 - body.centreY(), body.width(), body.height(), 0f, Color.WHITE, 1f, false);
+            }
+            float up = (float) Math.PI / 2;
+            if (options.contains("plain")) {
+                return;
+            }
+            var fx = new stellarvisuals.WeaponFx(new Random(1), Booms.STRENGTH);
+            var skin = play(time, edge, radius, arc, isFront(name), opened, flux, options, look.equals("ours"), fx, inner);
+            if (look.equals("vanilla")) {
+                if (skin.fade() > 0f) {
+                    vanilla(0f, 0f, radius, edge, up, arc, skin.opened(), skin.fade(), inner, ring, time, angle -> 0.55f + 0.45f * skin.warmth((float) angle - up));
+                }
+            } else if (look.equals("ours")) {
+                if (program == 0) {
+                    String own = System.getProperty("shield", "");
+                    program = program(Files.readString(mod.resolve("data/shaders/svfx_shield.vert")),
+                            Files.readString(own.isEmpty() ? mod.resolve("data/shaders/svfx_shield.frag") : Path.of(own)), "shield");
+                }
+                int noise = Booms.sheet("shield");
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+                var batch = new stellarvisuals.ShieldBatch();
+                batch.begin(program, noise, 1f / zoom, Booms.STRENGTH);
+                batch.draw(skin, 0f, 0f, radius, up, arc, inner, ring, 1f);
+                batch.end();
+            } else {
+                throw new IllegalArgumentException("Unknown look " + look);
+            }
+            for (int i = 0; i < fx.shields.capacity; i++) {
+                if (skin.isOn()) fx.shields.place(i, 0f, 0f, radius, up, (float) Math.toRadians(arc / 2f));
+                else fx.shields.remove(i);
+            }
+            Weapons.light(fx);
+            shots(time, radius, options);
+        }
+
+        static boolean isFront(String name) throws Exception {
+            return cell(name, "shield type").equals("FRONT");
+        }
+
+        static float arc(String name) throws Exception {
+            return Float.parseFloat(cell(name, "shield arc"));
+        }
+
+        static String cell(String name, String column) throws Exception {
+            List<String> lines = Files.readAllLines(core.resolve("data/hulls/ship_data.csv"));
+            List<String> columns = List.of(lines.get(0).split(","));
+            for (String line : lines) {
+                String[] cells = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
+                if (cells.length > 1 && cells[columns.indexOf("id")].equals(name)) return cells[columns.indexOf(column)];
+            }
+            throw new IllegalArgumentException("No ship " + name);
+        }
+
+        /** The shortest way from one angle to another. */
+        static float between(double from, double to) {
+            return (float) Math.IEEEremainder(to - from, 2 * Math.PI);
+        }
+
+        /**
+         * Exactly as combat.systems.G.render draws it.
+         *
+         * @param edge    width of the edge
+         * @param facing  in radians
+         * @param arc     of the whole shield, in degrees. The game shows 10 more
+         * @param opened  share of the arc
+         * @param light   how bright it is at an angle, 0.55 at rest, 1 right after a hit
+         */
+        static void vanilla(float x, float y, float radius, float edge, float facing, float arc, float opened, float fade, Color inner, Color ring, float time,
+                            java.util.function.DoubleUnaryOperator light) throws Exception {
+            float visible = (arc + 10f) * opened;
+            int steps = Math.max(1, Math.min((int) (Math.toRadians(arc) * radius / 20), (int) (arc / 5))); // the same while it opens
+            for (int part = 0; part < 3; part++) {
+                boolean body = part < 2;
+                Rocks.bind(core.resolve(body ? radius >= 128 ? "graphics/fx/shields256.png" : radius >= 64 ? "graphics/fx/shields128c.png" : "graphics/fx/shields64.png"
+                        : "graphics/hud/line8x8.png"));
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, body ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glBegin(body ? GL11.GL_TRIANGLE_FAN : GL11.GL_QUAD_STRIP);
+                if (body) {
+                    GL11.glColor4f(inner.getRed() / 255f, inner.getGreen() / 255f, inner.getBlue() / 255f, 0f);
+                    GL11.glTexCoord2f(0.5f, 0.5f);
+                    GL11.glVertex2f(x, y);
+                }
+                float turned = 0.3927f * time * (part == 0 ? 1f : -1f), wobble = Math.min(1f, 0.25f + 0.75f * radius / 256f);
+                for (int i = 0; i <= steps; i++) {
+                    float at = visible * i / steps, side = (float) Math.toRadians(at - visible / 2);
+                    float bright = fade * (float) light.applyAsDouble(facing + side) * Math.min(1f, Math.min(at, visible - at) / 10f);
+                    float cos = (float) Math.cos(facing + side), sin = (float) Math.sin(facing + side);
+                    if (body) {
+                        GL11.glColor4f(inner.getRed() / 255f, inner.getGreen() / 255f, inner.getBlue() / 255f, inner.getAlpha() / 255f * bright);
+                        GL11.glTexCoord2f(0.5f + (float) Math.cos(side + turned) / 2f, 0.5f + (float) Math.sin(side + turned) / 2f);
+                        GL11.glVertex2f(x + 1.07f * radius * cos, y + 1.07f * radius * sin);
+                    } else {
+                        float outer = radius + wobble * (float) Math.sin(10 * Math.sqrt(62.83 / radius) * time + 10 * Math.toRadians(at));
+                        GL11.glColor4f(ring.getRed() / 255f, ring.getGreen() / 255f, ring.getBlue() / 255f, bright);
+                        GL11.glTexCoord2f(0f, 0f);
+                        GL11.glVertex2f(x + outer * cos, y + outer * sin);
+                        GL11.glTexCoord2f(0f, 1f);
+                        GL11.glVertex2f(x + (outer - edge) * cos, y + (outer - edge) * sin);
+                    }
+                }
+                GL11.glEnd();
+            }
         }
     }
 }

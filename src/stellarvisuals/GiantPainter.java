@@ -4,6 +4,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,10 +24,8 @@ import org.lwjgl.opengl.GLContext;
 import org.lwjgl.util.vector.Vector3f;
 
 /**
- * Gives gas and ice giants the looks that GiantLooks chooses, and lets the clouds of those in view drift.
- * <p>
- * A planet has two sets of values: its own (PlanetAPI.getSpec), which the save compares with the type, and the one its drawing
- * object uses (CampaignPlanet.getGraphics), which is never saved. Only the second one gets a changed copy.
+ * Gives gas and ice giants the looks that GiantLooks chooses, and lets the clouds of those in view drift. Nothing of it is saved, see
+ * PlanetCopy.
  */
 public class GiantPainter implements LunaCampaignRenderingPlugin {
 
@@ -36,7 +35,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers BEFORE_PLANETS = CampaignEngineLayers.TERRAIN_2;
     /** The clouds drift so slowly that more pictures a second would not look smoother. */
     private static final float REDRAW = 1f / 30f;
-    /** Frames after which all systems are looked at again. Some only appear during a game, for example in the Abyss. */
+    /** Frames in which all systems are looked at once, a few in each. Some only appear during a game, for example in the Abyss. */
     private static final int REPAINT = 60;
     /** Giants smaller than this on screen, in pixels across, stand still. */
     private static final float SMALLEST = 60f;
@@ -60,7 +59,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
             endFlows();
             storms = GiantLooks.findStorms();
             varied = ModSettings.isOn("svfx_giantsVaried");
-            paintAll();
+            paintSystems(1);
             Map<GiantLooks.Look, Integer> counts = new EnumMap<>(GiantLooks.Look.class);
             painted.values().forEach(copy -> counts.merge(GiantLooks.Look.of(copy.getTexture()), 1, Integer::sum));
             LOG.info("Giants: " + counts);
@@ -97,11 +96,8 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
                 painted.clear(); // so that every giant gets a new copy
                 frames = 0;
             }
-            if (frames++ % REPAINT == 0) {
-                paintAll();
-            } else {
-                paint(location);
-            }
+            paint(location);
+            paintSystems(frames++ == 0 ? 1 : REPAINT);
             boolean due = seconds >= REDRAW;
             flow(location, viewport, due ? Math.min(seconds, 0.2f) : 0f);
             if (due) {
@@ -125,18 +121,16 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
 
     // ---------------------------------------------------------------- looks
 
-    /** Also the systems the player isn't in: their giants show in hyperspace, in lists and in the first frame after a jump. */
-    private void paintAll() {
-        Set<String> giants = new HashSet<>();
-        for (StarSystemAPI system : Global.getSector().getStarSystems()) {
-            paint(system);
-            for (PlanetAPI planet : system.getPlanets()) {
-                if (planet.isGasGiant()) {
-                    giants.add(planet.getId());
-                }
-            }
+    /**
+     * Also the systems the player isn't in: their giants show in hyperspace, in lists and in the first frame after a jump.
+     *
+     * @param step 1 for all systems at once, otherwise every so many, beginning with another one in each frame
+     */
+    private void paintSystems(int step) {
+        List<StarSystemAPI> systems = Global.getSector().getStarSystems();
+        for (int i = frames % step; i < systems.size(); i += step) {
+            paint(systems.get(i));
         }
-        painted.keySet().retainAll(giants); // forget systems that are gone
     }
 
     private void paint(LocationAPI location) {
@@ -158,34 +152,28 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
 
     /** @return the changed copy that the planet is drawn with from now on */
     static PlanetSpec dress(CampaignPlanet giant, GiantLooks.Style style) {
-        // Has to come first: without values of its own, the planet would copy ours the next time somebody asks, and save them
-        PlanetSpec own = giant.getSpec();
-        PlanetSpec copy = own.clone();
-        copy.setTexture(style.look().picture);
-        copy.setPlanetColor(style.tint());
-        copy.setAtmosphereColor(style.edge());
-        copy.setCloudTexture(style.cloudPicture());
-        copy.setCloudColor(style.clouds());
-        copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
-        if (CloudSheets.auroraReady && GiantLooks.OLD_AURORA.equals(own.getGlowTexture())) {
-            copy.setGlowTexture(GiantLooks.AURORA); // looks the same, but PolarRenderer can hide it
-        }
-        if (style.flipped()) {
-            copy.setTilt(copy.getTilt() + 180f);
-        }
-        // Only counts in battle. Ice giants are lit from straight above there, which makes them look flat
-        copy.lightPosition = new Vector3f(5f, -2f, 3f);
-        giant.getGraphics().setSpec(copy);
-        return copy;
+        return PlanetCopy.give(giant, copy -> {
+            copy.setTexture(style.look().picture);
+            copy.setPlanetColor(style.tint());
+            copy.setAtmosphereColor(style.edge());
+            copy.setCloudTexture(style.cloudPicture());
+            copy.setCloudColor(style.clouds());
+            copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
+            if (CloudSheets.auroraReady && GiantLooks.OLD_AURORA.equals(copy.getGlowTexture())) {
+                copy.setGlowTexture(GiantLooks.AURORA); // looks the same, but PolarRenderer can hide it
+            }
+            if (style.flipped()) {
+                copy.setTilt(copy.getTilt() + 180f);
+            }
+            // Only counts in battle. Ice giants are lit from straight above there, which makes them look flat
+            copy.lightPosition = new Vector3f(5f, -2f, 3f);
+        });
     }
 
     private void unpaint() {
         for (StarSystemAPI system : Global.getSector().getStarSystems()) {
             for (PlanetAPI planet : system.getPlanets()) {
-                PlanetSpec copy = painted.get(planet.getId());
-                if (copy != null && planet instanceof CampaignPlanet giant && giant.getGraphics().getSpec() == copy) {
-                    giant.getGraphics().setSpec(giant.getSpec());
-                }
+                PlanetCopy.takeBack(planet, painted.get(planet.getId()));
             }
         }
         painted.clear();
@@ -214,15 +202,13 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
                 }
             }
         }
-        if (!here.containsAll(FLOWS.keySet())) {
-            FLOWS.entrySet().removeIf(flow -> {
-                if (!here.contains(flow.getKey())) {
-                    flow.getValue().end();
-                    return true;
-                }
-                return false;
-            });
-        }
+        FLOWS.entrySet().removeIf(flow -> {
+            if (!here.contains(flow.getKey())) {
+                flow.getValue().end();
+                return true;
+            }
+            return false;
+        });
         for (String picture : seen) {
             GiantFlow flow = FLOWS.get(picture);
             boolean begins = flow == null;

@@ -66,16 +66,7 @@ public final class StarSurface {
             GL20.glUniform3f(uX, to[0][0], to[0][1], to[0][2]);
             GL20.glUniform3f(uY, to[1][0], to[1][1], to[1][2]);
             GL20.glUniform3f(uZ, to[2][0], to[2][1], to[2][2]);
-            GL11.glBegin(GL11.GL_QUADS);
-            GL11.glTexCoord2f(-1f, -1f);
-            GL11.glVertex2f(x - radius, y - radius);
-            GL11.glTexCoord2f(-1f, 1f);
-            GL11.glVertex2f(x - radius, y + radius);
-            GL11.glTexCoord2f(1f, 1f);
-            GL11.glVertex2f(x + radius, y + radius);
-            GL11.glTexCoord2f(1f, -1f);
-            GL11.glVertex2f(x + radius, y - radius);
-            GL11.glEnd();
+            StarShader.square(x, y, radius, 1f);
         } finally {
             GL20.glUseProgram(0);
             GL11.glPopAttrib();

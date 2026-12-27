@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
@@ -50,13 +51,12 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     /** More than the glow of a black hole in hyperspace ever reaches. */
     private static final float WELL_GLOW = 1000f;
 
-    // Static: the plugin makes a new renderer on every game load, but shaders only need compiling once.
-    private static final StarShader CORONA = new StarShader("svfx_corona.frag");
-    private static final StarShader NEUTRON = new StarShader("svfx_neutron.frag");
-    private static final StarShader PURPLE_HOLE = new StarShader("svfx_blackhole.frag");
-    private static final StarShader GARGANTUA = new StarShader("svfx_gargantua.frag");
-    private static final LazyShader<StarSurface> SURFACE =
-            new LazyShader<>(() -> ShaderFiles.load("svfx_star.vert", "svfx_common.frag", "svfx_surface.frag"), StarSurface::new);
+    // If one can't be used, the star just keeps its normal look
+    private static final LazyShader<StarShader> CORONA = shader("svfx_corona.frag", StarShader::new);
+    private static final LazyShader<StarShader> NEUTRON = shader("svfx_neutron.frag", StarShader::new);
+    private static final LazyShader<StarShader> PURPLE_HOLE = shader("svfx_blackhole.frag", StarShader::new);
+    private static final LazyShader<StarShader> GARGANTUA = shader("svfx_gargantua.frag", StarShader::new);
+    private static final LazyShader<StarSurface> SURFACE = shader("svfx_surface.frag", StarSurface::new);
     /** The average colours of the pictures of stars, by their path. */
     private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
@@ -65,6 +65,10 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private double time = 0;
     private Set<String> gargantuas; // worked out once per game load
     private List<PlanetAPI> warmLights = List.of(); // the Gargantuas drawn in this frame
+
+    private static <T> LazyShader<T> shader(String file, IntFunction<T> drawing) {
+        return new LazyShader<>(() -> ShaderFiles.load("svfx_star.vert", "svfx_common.frag", file), drawing);
+    }
 
     @Override
     public boolean isExpired() {
@@ -134,7 +138,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
                 continue;
             }
             StarLooks.Look look = pickLook(planet);
-            if (look != null && animated && (look == StarLooks.Look.GARGANTUA ? GARGANTUA : PURPLE_HOLE).load()) {
+            if (look != null && animated && (look == StarLooks.Look.GARGANTUA ? GARGANTUA : PURPLE_HOLE).get() != null) {
                 continue;
             }
             if (layer == ABOVE) {
@@ -155,7 +159,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
                     || !well.isStarAnchor() || !(well.getDestinationVisualEntity() instanceof PlanetAPI star) || !StarLooks.isBlackHole(star)) {
                 continue;
             }
-            HoleGlow.drawWell(well, star, viewport, animated && pickLook(star) == StarLooks.Look.GARGANTUA && GARGANTUA.load());
+            HoleGlow.drawWell(well, star, viewport, animated && pickLook(star) == StarLooks.Look.GARGANTUA && GARGANTUA.get() != null);
         }
     }
 
@@ -184,7 +188,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
                 boil(planet, viewport); // first, the bright edge lies on top
             }
             renderStar(planet, look, front, viewport, alpha);
-            if (look == StarLooks.Look.GARGANTUA && GARGANTUA.load()) {
+            if (look == StarLooks.Look.GARGANTUA && GARGANTUA.get() != null) {
                 drawnGargantuas.add(planet);
             }
         }
@@ -207,7 +211,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     }
 
     private void renderStar(PlanetAPI star, StarLooks.Look look, boolean front, ViewportAPI viewport, float alpha) {
-        StarShader shader = CORONA;
+        LazyShader<StarShader> shader = CORONA;
         float extent = front ? RIM_EXTENT : CORONA_EXTENT;
         switch (look) {
             case NEUTRON -> {
@@ -227,11 +231,10 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         }
 
         float radius = star.getRadius();
-        if (radius <= 0f || !viewport.isNearViewport(star.getLocation(), radius * extent)) {
+        if (alpha <= 0f || radius <= 0f || !viewport.isNearViewport(star.getLocation(), radius * extent) || shader.get() == null) {
             return;
         }
-
-        shader.draw(star.getLocation().x, star.getLocation().y, radius, extent, front,
+        shader.get().draw(star.getLocation().x, star.getLocation().y, radius, extent, front,
                 star.getSpec().getCoronaColor(), StarLooks.seed(star.getId()), time, alpha);
     }
 }

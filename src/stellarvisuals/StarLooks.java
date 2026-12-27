@@ -1,6 +1,7 @@
 package stellarvisuals;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.PlanetAPI;
@@ -34,7 +36,7 @@ final class StarLooks {
     /** Texture paths of the celestial-only mods: Unknown Skies and Kaleidoscope. */
     private static final List<String> CELESTIAL_MODS = List.of("/US_", "/kaleidoscope/");
 
-    private static final int MAX_GARGANTUAS = 3;
+    private static final int MAX_RARE = 3;
 
     private static Map<String, PlanetSpecAPI> typeDefaults;
 
@@ -47,13 +49,12 @@ final class StarLooks {
      * @param gargantuas result of findGargantuas()
      */
     static Look pick(PlanetAPI star, String blackHoleStyle, Set<String> gargantuas) {
-        PlanetSpecAPI spec = star.getSpec();
-        return pick(spec, typeDefault(spec), gargantuas.contains(star.getId()), blackHoleStyle);
+        return pick(star.getSpec(), gargantuas.contains(star.getId()), blackHoleStyle);
     }
 
     /** Whether it is one of the game's normal stars, with a corona of ours. */
     static boolean isNormal(PlanetAPI star) {
-        return pick(star.getSpec(), typeDefault(star.getSpec()), false, null) == Look.CORONA;
+        return pick(star.getSpec(), false, null) == Look.CORONA;
     }
 
     /** Whether the star still has the picture of its type, and that is one of ours. */
@@ -67,7 +68,8 @@ final class StarLooks {
         return BLACK_HOLE.equals(star.getSpec().getPlanetType());
     }
 
-    private static PlanetSpecAPI typeDefault(PlanetSpecAPI spec) {
+    /** @return the values that all planets of this type begin with, or null for an unknown type */
+    static PlanetSpecAPI typeDefault(PlanetSpecAPI spec) {
         if (typeDefaults == null) {
             typeDefaults = new HashMap<>();
             for (PlanetSpecAPI type : Global.getSettings().getAllPlanetSpecs()) {
@@ -77,7 +79,7 @@ final class StarLooks {
         return typeDefaults.get(spec.getPlanetType());
     }
 
-    static Look pick(PlanetSpecAPI spec, PlanetSpecAPI typeDefault, boolean gargantua, String blackHoleStyle) {
+    private static Look pick(PlanetSpecAPI spec, boolean gargantua, String blackHoleStyle) {
         String type = spec.getPlanetType();
         Look look;
         if (NORMAL_STARS.contains(type)) {
@@ -90,40 +92,49 @@ final class StarLooks {
         } else {
             return null;
         }
+        PlanetSpecAPI typeDefault = typeDefault(spec);
         return typeDefault == null || isRestyled(spec, typeDefault) ? null : look;
     }
 
-    /**
-     * The IDs of this game's few Gargantuas. Only looks at black holes made during map generation, in systems the
-     * player can find. Those never change, so neither does the result. Black holes that appear later, while
-     * exploring the Abyss, could otherwise take the place of an existing Gargantua.
-     */
+    /** The IDs of this game's few Gargantuas. */
     static Set<String> findGargantuas() {
-        List<String> candidates = new ArrayList<>();
+        return findRare(star -> pick(star.getSpec(), true, null) == Look.GARGANTUA);
+    }
+
+    /**
+     * The IDs of the 1 to 3 stars or planets of this game that get a rare look: the ones with the lowest seeds. How many depends on the
+     * sector's own seed, but never more than a quarter of the candidates, so they stay rare in sectors with few of them.
+     * <p>
+     * Only looks at those made during map generation, in systems the player can find. Those never change, so neither does the result. Others
+     * that appear later, while exploring the Abyss, could otherwise take the place of an existing one.
+     */
+    static Set<String> findRare(Predicate<PlanetAPI> candidate) {
+        List<String> found = new ArrayList<>();
         for (StarSystemAPI system : Global.getSector().getStarSystems()) {
             if (!system.isProcgen() || system.hasTag(Tags.SYSTEM_ABYSSAL) || system.hasTag(Tags.THEME_HIDDEN)) {
                 continue;
             }
             for (PlanetAPI planet : system.getPlanets()) {
-                if (pick(planet.getSpec(), typeDefault(planet.getSpec()), true, null) == Look.GARGANTUA) {
-                    candidates.add(planet.getId());
+                if (candidate.test(planet)) {
+                    found.add(planet.getId());
                 }
             }
         }
-        return chooseGargantuas(candidates, Global.getSector().getSeedString());
+        int count = 1 + (int) (seed(String.valueOf(Global.getSector().getSeedString())) * MAX_RARE);
+        count = Math.max(1, Math.min(count, found.size() / 4));
+        found.sort(Comparator.comparing(StarLooks::seed).thenComparing(Comparator.naturalOrder()));
+        return new HashSet<>(found.subList(0, Math.min(count, found.size())));
     }
 
-    /**
-     * Picks 1 to 3 of the candidates: the ones with the lowest seeds. How many depends on the sector's own seed,
-     * but never more than a quarter of them, so they stay rare in sectors with few black holes.
-     */
-    static Set<String> chooseGargantuas(List<String> candidates, String sectorSeed) {
-        int count = 1 + (int) (seed(String.valueOf(sectorSeed)) * MAX_GARGANTUAS);
-        count = Math.max(1, Math.min(count, candidates.size() / 4));
-
-        List<String> sorted = new ArrayList<>(candidates);
-        sorted.sort(Comparator.comparing(StarLooks::seed).thenComparing(Comparator.naturalOrder()));
-        return new HashSet<>(sorted.subList(0, Math.min(count, sorted.size())));
+    /** One that the system doesn't have yet if there is any, beginning with the first. @param used those it has */
+    static <T> T unused(List<T> all, int first, Collection<T> used) {
+        for (int i = 0; i < all.size(); i++) {
+            T next = all.get((first + i) % all.size());
+            if (!used.contains(next)) {
+                return next;
+            }
+        }
+        return all.get(first);
     }
 
     /** True if another mod changed how this particular star looks. */

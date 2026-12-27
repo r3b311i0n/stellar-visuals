@@ -178,7 +178,6 @@ public class SaveTest {
             types.put(name, type);
         }
         field(StarLooks.class, "typeDefaults").set(null, new HashMap<String, PlanetSpecAPI>(types));
-        field(GiantLooks.class, "types").set(null, new HashMap<String, PlanetSpecAPI>(types));
         return types;
     }
 

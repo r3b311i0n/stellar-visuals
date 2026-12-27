@@ -21,7 +21,7 @@ import org.apache.log4j.Logger;
 
 /**
  * Gives stars of the same type different surfaces and lets them stand at different angles. Only stars that still have the picture of their type:
- * Unknown Skies has already given many others one of their own. Works like GiantPainter, so nothing of it is saved.
+ * Unknown Skies has already given many others one of their own. Nothing of it is saved, see PlanetCopy.
  */
 public class StarPainter implements LunaCampaignRenderingPlugin {
 
@@ -29,7 +29,7 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
 
     /** Right before the stars are drawn. */
     private static final CampaignEngineLayers BEFORE_PLANETS = CampaignEngineLayers.TERRAIN_2;
-    /** Frames after which all systems are looked at again. Some only appear during a game, for example in the Abyss. */
+    /** Frames in which all systems are looked at once, a few in each. Some only appear during a game, for example in the Abyss. */
     private static final int REPAINT = 60;
     /** How far a star leans to a side and towards the viewer at most, in degrees. Nodding further shows the pole, where the game's coarse sphere tears the picture. */
     private static final float LEAN = 25f, NOD = 8f;
@@ -68,7 +68,7 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
     /** Paints all systems at once, because after a jump the game draws the new system before it calls us. */
     void start() {
         try {
-            paintAll();
+            paintSystems(1);
             Map<String, Integer> counts = new TreeMap<>();
             painted.values().forEach(copy -> counts.merge(copy.getTexture().replace(FOLDER, "").replace(".jpg", ""), 1, Integer::sum));
             LOG.info("Star surfaces: " + counts);
@@ -98,11 +98,8 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
             return;
         }
         try {
-            if (frames++ % REPAINT == 0) {
-                paintAll();
-            } else {
-                paint(location);
-            }
+            paint(location);
+            paintSystems(frames++ == 0 ? 1 : REPAINT);
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         }
@@ -113,30 +110,20 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
         LOG.error("Stars keep the surface of their type until a game is loaded again", e);
     }
 
-    /** Also the systems the player isn't in: their stars show in hyperspace. */
-    private void paintAll() {
-        Set<String> stars = new HashSet<>();
-        for (StarSystemAPI system : Global.getSector().getStarSystems()) {
-            paint(system);
-            for (PlanetAPI planet : system.getPlanets()) {
-                if (planet.isStar()) {
-                    stars.add(planet.getId());
-                }
-            }
+    /**
+     * Also the systems the player isn't in: their stars show in hyperspace.
+     *
+     * @param step 1 for all systems at once, otherwise every so many, beginning with another one in each frame
+     */
+    private void paintSystems(int step) {
+        List<StarSystemAPI> systems = Global.getSector().getStarSystems();
+        for (int i = frames % step; i < systems.size(); i += step) {
+            paint(systems.get(i));
         }
-        painted.keySet().retainAll(stars); // forget systems that are gone
     }
 
     private void paint(LocationAPI location) {
-        Map<String, CampaignPlanet> stars = null;
-        for (PlanetAPI planet : location.getPlanets()) {
-            // The game replaces our copy when something about the star changes
-            if (planet.isStar() && planet instanceof CampaignPlanet star && star.getGraphics().getSpec() != painted.get(planet.getId()) && isOurs(planet)) {
-                stars = stars == null ? new TreeMap<>() : stars;
-                stars.put(planet.getId(), star);
-            }
-        }
-        if (stars == null) {
+        if (location.getPlanets().stream().noneMatch(this::needsCopy)) {
             return;
         }
         // Twins look different. All of a system count, also those that still have their copy, and the order must not depend on the game's list
@@ -144,41 +131,32 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
         location.getPlanets().stream().filter(planet -> planet.isStar() && isOurs(planet)).forEach(planet -> all.put(planet.getId(), planet));
         Set<String> used = new HashSet<>();
         for (PlanetAPI planet : all.values()) {
-            String picture = choose(planet.getId(), PICTURES.get(planet.getSpec().getPlanetType()), used);
+            List<String> pictures = PICTURES.get(planet.getSpec().getPlanetType());
+            String picture = StarLooks.unused(pictures, (int) (StarLooks.seed(planet.getId() + "surface") * pictures.size()), used);
             used.add(picture);
-            CampaignPlanet star = stars.get(planet.getId());
-            if (star != null) {
-                painted.put(planet.getId(), dress(star, path(picture)));
+            if (needsCopy(planet)) {
+                painted.put(planet.getId(), dress((CampaignPlanet) planet, path(picture)));
             }
         }
+    }
+
+    /** The game replaces our copy when something about the star changes. */
+    private boolean needsCopy(PlanetAPI planet) {
+        return planet.isStar() && planet instanceof CampaignPlanet star && star.getGraphics().getSpec() != painted.get(planet.getId()) && isOurs(planet);
     }
 
     /** A normal star with the picture of its type, which is ours. */
     private static boolean isOurs(PlanetAPI star) {
-        return PICTURES.containsKey(star.getSpec().getPlanetType()) && StarLooks.isNormal(star) && StarLooks.hasOurPicture(star.getSpec());
-    }
-
-    /** By chance, but one that the system doesn't have yet if there is any. */
-    private static String choose(String id, List<String> pictures, Set<String> used) {
-        int first = (int) (StarLooks.seed(id + "surface") * pictures.size());
-        for (int i = 0; i < pictures.size(); i++) {
-            String picture = pictures.get((first + i) % pictures.size());
-            if (!used.contains(picture)) {
-                return picture;
-            }
-        }
-        return pictures.get(first);
+        return PICTURES.containsKey(star.getSpec().getPlanetType()) && StarLooks.hasOurPicture(star.getSpec()) && StarLooks.isNormal(star);
     }
 
     /** @return the changed copy that the star is drawn with from now on */
     static PlanetSpec dress(CampaignPlanet star, String picture) {
         String id = star.getId();
-        // Has to come first: without values of its own, the star would copy ours the next time somebody asks, and save them
-        PlanetSpec copy = star.getSpec().clone();
-        copy.setTexture(picture);
-        copy.setTilt(copy.getTilt() + (StarLooks.seed(id + "lean") * 2f - 1f) * LEAN + (StarLooks.seed(id + "flipped") < 0.5f ? 180f : 0f));
-        copy.setPitch(copy.getPitch() + (StarLooks.seed(id + "nod") * 2f - 1f) * NOD);
-        star.getGraphics().setSpec(copy);
-        return copy;
+        return PlanetCopy.give(star, copy -> {
+            copy.setTexture(picture);
+            copy.setTilt(copy.getTilt() + (StarLooks.seed(id + "lean") * 2f - 1f) * LEAN + (StarLooks.seed(id + "flipped") < 0.5f ? 180f : 0f));
+            copy.setPitch(copy.getPitch() + (StarLooks.seed(id + "nod") * 2f - 1f) * NOD);
+        });
     }
 }

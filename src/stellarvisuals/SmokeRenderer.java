@@ -25,7 +25,6 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     /** Above all ships and their shields, but below fighters, missiles, shots and the marks for friend and foe. */
     private static final CombatEngineLayers LAYER = CombatEngineLayers.CONTRAILS_LAYER;
 
-
     private final CombatEngineAPI engine;
     private final HurtFx fx;
     private final FxBatch batch = new FxBatch();

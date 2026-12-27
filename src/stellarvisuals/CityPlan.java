@@ -71,21 +71,17 @@ public final class CityPlan {
         width = surface.width();
         height = surface.height();
         byte[] rgba = surface.rgba();
-        Kind kind = look.kind();
-        boolean[] dry = look.wet() ? findLand(rgba, width, height) : null; // on cold and airless worlds, blue is ice or rock
-        double land = survey(rgba, dry);
-        if (land < 0.03) {
+        boolean[] land = look.wet() ? findLand(rgba, width, height) : null; // on cold and airless worlds, blue is ice or rock
+        if (survey(rgba, land) < 0.03) {
             kind = Kind.AFLOAT;
-        }
-        if (kind == Kind.AFLOAT) {
             dry = null;
-            Arrays.fill(water, false);
             for (int i = 0; i < W * H; i++) {
                 ground[i] = climate(i / W);
             }
+        } else {
+            kind = look.kind();
+            dry = land;
         }
-        this.dry = dry;
-        this.kind = kind;
         settle(look.few());
         if (kind != Kind.AFLOAT) {
             connect();

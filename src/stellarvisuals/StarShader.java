@@ -7,41 +7,24 @@ import org.lwjgl.opengl.GL20;
 
 /**
  * One star effect: a fragment shader drawn as a glowing (additive) square centred on a star.
- * Compiled on first use, because GraphicsLib may not be ready any earlier.
  */
-public class StarShader {
+final class StarShader {
 
     /** Seconds after which the animation loops. See NOISE_PERIOD in svfx_common.frag. */
     public static final double TIME_PERIOD = 5780.0;
 
-    private final String fragmentFile;
-    private boolean loadAttempted = false;
-    private int program = 0;
-    private int uTime, uSeed, uTint, uAlpha, uExtent, uFront;
+    private final int program;
+    private final int uTime, uSeed, uTint, uAlpha, uExtent, uFront;
 
-    public StarShader(String fragmentFile) {
-        this.fragmentFile = fragmentFile;
-    }
-
-    /** False if the shader can't be used, in which case the star just keeps its normal look. */
-    boolean load() {
-        if (loadAttempted) {
-            return program != 0;
-        }
-        loadAttempted = true;
-
-        program = ShaderFiles.load("svfx_star.vert", "svfx_common.frag", fragmentFile);
-        if (program == 0) {
-            return false;
-        }
-
+    /** @param program svfx_star.vert with the fragment shader of the effect */
+    StarShader(int program) {
+        this.program = program;
         uTime = GL20.glGetUniformLocation(program, "time");
         uSeed = GL20.glGetUniformLocation(program, "seed");
         uTint = GL20.glGetUniformLocation(program, "tint");
         uAlpha = GL20.glGetUniformLocation(program, "alpha");
         uExtent = GL20.glGetUniformLocation(program, "extent");
         uFront = GL20.glGetUniformLocation(program, "front");
-        return true;
     }
 
     /**
@@ -51,12 +34,7 @@ public class StarShader {
      * @param extent half the size of the drawn square, in star radii
      * @param front  true for the pass drawn over the star's disc, false for the one behind it
      */
-    public void draw(float x, float y, float radius, float extent, boolean front,
-                     Color tint, float seed, double time, float alpha) {
-        if (alpha <= 0f || !load()) {
-            return;
-        }
-
+    void draw(float x, float y, float radius, float extent, boolean front, Color tint, float seed, double time, float alpha) {
         float size = radius * extent;
 
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
@@ -71,18 +49,26 @@ public class StarShader {
         GL20.glUniform1f(uExtent, extent);
         GL20.glUniform1f(uFront, front ? 1f : 0f);
 
-        GL11.glBegin(GL11.GL_QUADS);
-        GL11.glTexCoord2f(-extent, -extent);
-        GL11.glVertex2f(x - size, y - size);
-        GL11.glTexCoord2f(-extent, extent);
-        GL11.glVertex2f(x - size, y + size);
-        GL11.glTexCoord2f(extent, extent);
-        GL11.glVertex2f(x + size, y + size);
-        GL11.glTexCoord2f(extent, -extent);
-        GL11.glVertex2f(x + size, y - size);
-        GL11.glEnd();
+        square(x, y, size, extent);
 
         GL20.glUseProgram(0);
         GL11.glPopAttrib();
+    }
+
+    /**
+     * @param size half its width, in units
+     * @param edge what the shader gets as the place of its sides
+     */
+    static void square(float x, float y, float size, float edge) {
+        GL11.glBegin(GL11.GL_QUADS);
+        GL11.glTexCoord2f(-edge, -edge);
+        GL11.glVertex2f(x - size, y - size);
+        GL11.glTexCoord2f(-edge, edge);
+        GL11.glVertex2f(x - size, y + size);
+        GL11.glTexCoord2f(edge, edge);
+        GL11.glVertex2f(x + size, y + size);
+        GL11.glTexCoord2f(edge, -edge);
+        GL11.glVertex2f(x + size, y - size);
+        GL11.glEnd();
     }
 }

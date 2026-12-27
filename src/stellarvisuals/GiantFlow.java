@@ -21,7 +21,7 @@ public final class GiantFlow {
 
     private static int frame = 0;
 
-    public final int picture;
+    private final int picture;
     private final int program, wind, width, height;
     private int still = 0;
     private double time;

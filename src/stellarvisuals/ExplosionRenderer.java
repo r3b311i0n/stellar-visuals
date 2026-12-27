@@ -16,8 +16,9 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     /** Where the game draws the flares of its own ship explosions. For flashes, sparks and the quick fire of blasts. */
     private static final CombatEngineLayers LIGHT = CombatEngineLayers.ABOVE_PARTICLES_LOWER;
 
-    private final ExplosionFx ships, blasts;
+    private final ExplosionFx ships, blasts, missiles;
     private final DeathWatch deathWatch;
+    private final MissileWatch missileWatch;
     private final BlastWatch blastWatch;
     private final FxBatch batch = new FxBatch();
     private final int smokeTexture = texture("smoke");
@@ -27,13 +28,17 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final int piecesTexture = texture("pieces");
     private final int boilTexture = texture("boil");
 
-    ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts) {
+    ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts, ExplosionFx missiles,
+                      MissileWatch missileWatch) {
         this.ships = ships;
         this.blasts = blasts;
+        this.missiles = missiles;
         this.deathWatch = deathWatch;
+        this.missileWatch = missileWatch;
         this.blastWatch = new BlastWatch(engine, blasts);
         BattleLog.add(engine, () -> deathWatch + ", most particles at once: " + ships);
         BattleLog.add(engine, () -> blastWatch + ", most particles at once: " + blasts);
+        BattleLog.add(engine, () -> missileWatch + ", most particles at once: " + missiles);
     }
 
     private static int texture(String name) {
@@ -55,7 +60,9 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     public void advance(float amount) {
         ships.advance(amount);
         blasts.advance(amount);
+        missiles.advance(amount);
         deathWatch.advance(amount);
+        missileWatch.advance();
     }
 
     @Override
@@ -71,13 +78,16 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
             if (layer == DENSE) {
                 batch.drawSmoke(ships.smoke, smokeTexture);
                 batch.drawSmoke(blasts.smoke, smokeTexture);
+                batch.drawSmoke(missiles.smoke, smokeTexture);
                 batch.drawBlaze(ships.blaze, blazeTexture, boilTexture, lightTexture, piecesTexture, blaze);
             } else {
                 batch.drawFire(ships.fire, fireTexture, true, program);
                 batch.drawFire(blasts.fire, fireTexture, false, program); // the game draws a flash of its own
+                batch.drawFire(missiles.fire, fireTexture, true, program); // many at one place must not add up to white
                 batch.drawLight(ships.light, lightTexture);
                 batch.drawFlash(ships.blaze, lightTexture);
                 batch.drawLight(blasts.light, lightTexture);
+                batch.drawLight(missiles.light, lightTexture);
             }
         } finally {
             batch.end();

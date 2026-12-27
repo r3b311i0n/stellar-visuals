@@ -15,12 +15,14 @@ faults = 0
 
 
 def render(scenes):
-    out = os.path.join(tempfile.mkdtemp(), "f.png")
     env = dict(os.environ, TILE=str(T), COLS="8")
-    run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=env, capture_output=True, text=True)
-    if run.returncode:
-        sys.exit(run.stdout + run.stderr)
-    sheet = np.asarray(Image.open(out).convert("RGB")).astype(float)
+    with tempfile.TemporaryDirectory() as folder:
+        out = os.path.join(folder, "f.png")
+        run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=env, capture_output=True, text=True)
+        if run.returncode:
+            sys.exit(run.stdout + run.stderr)
+        with Image.open(out) as picture:
+            sheet = np.asarray(picture.convert("RGB")).astype(float)
     return [sheet[i // 8 * T:(i // 8 + 1) * T, i % 8 * T:(i % 8 + 1) * T] for i in range(len(scenes))]
 
 

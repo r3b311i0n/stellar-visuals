@@ -18,13 +18,12 @@ def render(scenes):
     """The brightness of each picture, red, green and blue together."""
     if len(scenes) > 300:  # Windows allows no longer command
         return np.concatenate([render(scenes[:300]), render(scenes[300:])])
-    out = os.path.join(tempfile.mkdtemp(), "f.raw")
-    run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=dict(os.environ, TILE=str(T)), capture_output=True, text=True)
-    if run.returncode:
-        sys.exit(run.stdout + run.stderr)
-    light = np.fromfile(out, np.uint8).reshape(len(scenes), T, T, 3)[:, ::-1].sum(-1, dtype=np.uint16)
-    os.remove(out)
-    return light
+    with tempfile.TemporaryDirectory() as folder:
+        out = os.path.join(folder, "f.raw")
+        run = subprocess.run(["sh", "tools/preview.sh", out.replace("\\", "/"), *scenes], cwd=MOD, env=dict(os.environ, TILE=str(T)), capture_output=True, text=True)
+        if run.returncode:
+            sys.exit(run.stdout + run.stderr)
+        return np.fromfile(out, np.uint8).reshape(len(scenes), T, T, 3)[:, ::-1].sum(-1, dtype=np.uint16)
 
 
 def by_game(name, scenes):

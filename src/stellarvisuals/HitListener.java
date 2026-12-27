@@ -96,7 +96,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /** @return null if there is nothing to draw */
     private Shot shot(Object param, ShipAPI ship, DamageAPI damage, Vector2f point) {
-        if (point == null || ship.isHulk() || damage.getBaseDamage() < TINY || !engine.getViewport().isNearViewport(point, 100f)) {
+        if (point == null || Hull.isWreck(ship) || damage.getBaseDamage() < TINY || !engine.getViewport().isNearViewport(point, 100f)) {
             return null;
         }
         if (param instanceof BeamAPI beam) {

@@ -44,6 +44,14 @@ final class Hull {
         return ship.isSpawnDebris() && !ship.isNoDamagedExplosions();
     }
 
+    /**
+     * Some mods mark living armour plates as wrecks, so that computer ships don't aim at them (Knights of Ludd, and Scy Nation through
+     * MagicLib). A real wreck has no hit points left or belongs to nobody (owner 100).
+     */
+    static boolean isWreck(ShipAPI ship) {
+        return ship.isHulk() && !(ship.isStationModule() && ship.getHitpoints() > 0f && ship.getOwner() != 100);
+    }
+
     /** @param flight which way the shot came */
     static WeaponFx.Spot spot(ShipAPI ship, Vector2f point, Vector2f flight) {
         float fromX = point.x - ship.getLocation().x, fromY = point.y - ship.getLocation().y;
@@ -59,10 +67,10 @@ final class Hull {
 
     /**
      * Any place on a ship, with the speed at which it moves there. A turning ship swings its bow around. The game moves modules
-     * along with their ship, but says that they stand still.
+     * along with their ship, but says that they stand still. One that has broken off has no slot any more and moves by itself.
      */
     static WeaponFx.Spot spot(ShipAPI ship, Vector2f point, float direction) {
-        ShipAPI moving = ship.isStationModule() && ship.getParentStation() != null ? ship.getParentStation() : ship;
+        ShipAPI moving = ship.getStationSlot() != null && ship.getParentStation() != null ? ship.getParentStation() : ship;
         Vector2f centre = ship.getLocation(), axis = moving.getLocation(), velocity = moving.getVelocity();
         float turning = (float) Math.toRadians(moving.getAngularVelocity());
         return new WeaponFx.Spot(point.x, point.y, velocity.x - turning * (point.y - axis.y),

@@ -103,6 +103,9 @@ final class JumpWatch {
         if (jump == null) {
             jump = new Jump(here && (shaking || missing));
             jumps.put(fleet, jump);
+            // The game draws a layer in the order in which things came to the place. Fleets that were there before LunaLib's renderer would
+            // already be in our copy without ships. This only puts the fleet last in that order, which isn't saved. Jumping does the same
+            location.renderingLayersUpdated(fleet);
         } else if (here && !jump.arrives && MathUtils.getDistance(fleet.getLocation(), jump.last) > LEAP) {
             jump = new Jump(true); // it jumps within one system, and there may be no frame without ships in between
             jumps.put(fleet, jump);

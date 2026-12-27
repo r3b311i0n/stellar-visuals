@@ -131,15 +131,14 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         }
         try {
             Hull.follow(fx.glow);
+            batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(), viewport.getAlphaMult());
+            try {
+                fx.draw(batch, smokeTexture, lightTexture);
+            } finally {
+                batch.end();
+            }
         } catch (RuntimeException | LinkageError e) {
             giveUp(e);
-            return;
-        }
-        batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(), viewport.getAlphaMult());
-        try {
-            fx.draw(batch, smokeTexture, lightTexture);
-        } finally {
-            batch.end();
         }
     }
 

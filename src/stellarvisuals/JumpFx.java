@@ -205,9 +205,13 @@ public final class JumpFx {
      */
     public static final class Passage {
         private static final float THIRD = 1f / 3f, LAST = 0.25f;
+        /** The map fades in by small steps. If it shows completely after less than this, that may be only for one frame. */
+        private static final float NEARLY = 0.85f;
         private float at = -1f, before = 1f;
         private Object from;
         private boolean through;
+        /** Seconds of a frame that suddenly showed the whole map, below 0 if the last one didn't do that. */
+        private float held = -1f;
 
         /**
          * @param jumping whether the player's fleet is on a jump
@@ -226,6 +230,12 @@ public final class JumpFx {
                 at = 0f;
                 through = where != from;
             }
+            if (shown >= 1f && before < (through ? NEARLY : 1f) && held < 0f) {
+                held = seconds; // the end of any other fleet's jump shows the whole map for one frame, so wait for the next one
+                return at;
+            }
+            float late = Math.max(0f, held);
+            held = -1f;
             through |= where != from || shown > before;
             before = shown;
             if (!through) {
@@ -233,7 +243,7 @@ public final class JumpFx {
             } else if (shown < 1f) {
                 at = Math.max(at, (1f + shown) * THIRD);
             } else {
-                at = Math.max(at, 2f * THIRD) + seconds / LAST * THIRD;
+                at = Math.max(at, 2f * THIRD) + (seconds + late) / LAST * THIRD;
                 if (at >= 1f) {
                     at = -1f;
                     from = where;

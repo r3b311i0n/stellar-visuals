@@ -52,9 +52,10 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
     /**
      * Hullmods that tint flames in every frame, but often with a strength of 0 (Dassault-Mikoyan, Arma Armatura). Nothing tells us the
-     * strength, so ours would always show the full tint.
+     * strength, so ours would always show the full tint. The last one is on all ships of Scy Nation: their flames are weapons, which that mod
+     * switches off as soon as the flames of the ship are hidden.
      */
-    private static final Set<String> TINTING_HULLMODS = Set.of("istl_bbassault", "armaa_bellatorFormationDrive");
+    private static final Set<String> TINTING_HULLMODS = Set.of("istl_bbassault", "armaa_bellatorFormationDrive", "SCY_engineering");
 
     /** How far all engines fan out unless a script changes it, in degrees. */
     private static final float SPREAD = 90f;
@@ -359,13 +360,17 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
-        if (layer == BEFORE) {
-            late += hidden.size(); // should never happen
-            restoreAll();
-            program = broken ? 0 : FlameShader.ENGINE.program();
-        } else {
-            program = 0;
-            restoreAll();
+        try {
+            if (layer == BEFORE) {
+                late += hidden.size(); // should never happen
+                restoreAll();
+                program = broken ? 0 : FlameShader.ENGINE.program();
+            } else {
+                program = 0;
+                restoreAll();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
         }
     }
 

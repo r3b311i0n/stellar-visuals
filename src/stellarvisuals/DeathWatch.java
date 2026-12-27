@@ -98,7 +98,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         /** @param before the ship with all of its sections, null if it never had any */
         Death(ShipAPI ship, boolean gone, ShipSize.Whole before) {
             this.gone = gone;
-            wreck = ship.isHulk();
+            wreck = Hull.isWreck(ship);
             parent = ship.getParentStation();
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
@@ -159,7 +159,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             add(whole, ship); // first
             if (ship.getChildModulesCopy() != null) {
                 for (ShipAPI module : ship.getChildModulesCopy()) {
-                    if (module.isAlive() && module.getStationSlot() != null && !hasOwnExplosion(module) && ships.add(module)) {
+                    boolean alive = module.isAlive() || module.isHulk() && !Hull.isWreck(module);
+                    if (alive && module.getStationSlot() != null && !hasOwnExplosion(module) && ships.add(module)) {
                         add(whole, module);
                     }
                 }
@@ -242,7 +243,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
      * the hitpoints to 0 themselves and then finish the ship with a small hit.
      */
     private static boolean canBeDeadly(ShipAPI ship, float damageAmount) {
-        return ship.isHulk() ? ship.getCollisionRadius() <= SMALL_WRECK : damageAmount >= ship.getHitpoints();
+        return Hull.isWreck(ship) ? ship.getCollisionRadius() <= SMALL_WRECK : damageAmount >= ship.getHitpoints();
     }
 
     /** Some ships are meant to vanish without one, and scripts give others a special one. The Dwellers aren't ships at all. */
@@ -275,6 +276,9 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             ShipDestructionEffects.suppressEffects(ship, true, remains); // for one frame, or for good if it is gone
             if (remains && ship.isFighter()) {
                 fighterWrecks.add(new FighterWreck(ship, time + BURNT_OUT));
+            }
+            if (remains && death.parent != null) {
+                death.velocity.set(Death.velocity(ship, death.location)); // it may have broken off its ship in this very hit
             }
             explode(ship, death);
         } catch (RuntimeException | LinkageError e) {

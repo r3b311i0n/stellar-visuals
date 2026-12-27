@@ -174,6 +174,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
             if (layer == BEFORE) {
                 late += hidden.size(); // should never happen
                 restoreAll();
+                toDraw.values().forEach(List::clear); // also if there are no shaders any more
                 if (!broken && FlameShader.SHIELD.program() != 0) {
                     hideAll();
                 }
@@ -189,7 +190,6 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     }
 
     private void hideAll() {
-        toDraw.values().forEach(List::clear);
         for (ShipAPI ship : engine.getShips()) {
             ShieldAPI shield = ship.getShield();
             ShieldSkin skin = shield == null ? null : skins.get(ship);

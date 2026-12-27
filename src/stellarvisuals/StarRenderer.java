@@ -63,6 +63,8 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
     final RingLight ringLight = new RingLight();
     private double time = 0;
+    /** After the first one HoleGlow still gives black holes the glow back that planets.json has made weaker. */
+    private int errors = 0;
     private Set<String> gargantuas; // worked out once per game load
 
     private static <T> LazyShader<T> shader(String file, IntFunction<T> drawing) {
@@ -90,13 +92,23 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         if (Global.getCurrentState() == GameState.CAMPAIGN) {
             BattleLog.writeRest(); // of a simulation, which ends without telling anybody. Here and not in advance, the game is paused then
         }
-        if (layer == AFTER_RINGS) {
+        if (layer == AFTER_RINGS || errors > 1) {
             return;
         }
+        try {
+            draw(layer, viewport);
+        } catch (RuntimeException | LinkageError e) {
+            ringLight.restore();
+            errors++;
+            LOG.error(errors == 1 ? "Stars have the game's look until a game is loaded again"
+                    : "Black holes have a fainter glow than the game's until a game is loaded again", e);
+        }
+    }
 
+    private void draw(CampaignEngineLayers layer, ViewportAPI viewport) {
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
-        boolean animated = ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_starsEnabled");
+        boolean animated = errors == 0 && ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_starsEnabled");
         if (location != null && location.isHyperspace() && layer == AFTER_WELLS) {
             restoreWells(location, viewport, animated);
         } else if (location != null && !location.isHyperspace() && (layer == ABOVE || layer == IN_FRONT)) {

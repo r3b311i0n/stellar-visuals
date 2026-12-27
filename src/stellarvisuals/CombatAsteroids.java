@@ -55,8 +55,13 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        if (engine != null && ModSettings.isOn("svfx_asteroidsCombat")) {
+        if (engine == null || !ModSettings.isOn("svfx_asteroidsCombat")) {
+            return;
+        }
+        try {
             engine.addLayeredRenderingPlugin(new Renderer(engine));
+        } catch (RuntimeException | LinkageError e) {
+            LOG.error("Asteroids keep the game's look in this battle", e);
         }
     }
 
@@ -95,7 +100,7 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
         private final RockDebris debris = new RockDebris();
         private RockArt.Material clusterMaterial;
         private Vector2f toLight; // null until the first frame, when the engine knows what kind of battle this is
-        private boolean logged = false;
+        private boolean logged = false, broken = false;
 
         Renderer(CombatEngineAPI engine) {
             this.engine = engine;
@@ -125,6 +130,17 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
         // Not called while the game is paused.
         @Override
         public void advance(float amount) {
+            if (broken) {
+                return;
+            }
+            try {
+                watch(amount);
+            } catch (RuntimeException | LinkageError e) {
+                giveUp(e);
+            }
+        }
+
+        private void watch(float amount) {
             for (Iterator<Asteroid> it = asteroids.values().iterator(); it.hasNext(); ) {
                 Asteroid a = it.next();
                 float now = a.entity.getHitpoints();
@@ -154,6 +170,24 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
 
         @Override
         public void render(CombatEngineLayers layer, ViewportAPI viewport) {
+            if (broken) {
+                return;
+            }
+            try {
+                draw(layer, viewport);
+            } catch (RuntimeException | LinkageError e) {
+                giveUp(e);
+            }
+        }
+
+        /** The game draws those that already have our picture as it is, without the light of the star. */
+        private void giveUp(Throwable e) {
+            broken = true;
+            showAgain();
+            LOG.error("Asteroids have the game's drawing for the rest of this battle", e);
+        }
+
+        private void draw(CombatEngineLayers layer, ViewportAPI viewport) {
             if (toLight == null) {
                 findSurroundings();
             }

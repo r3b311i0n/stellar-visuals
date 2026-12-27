@@ -28,7 +28,7 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
         boolean impacts = ModSettings.isOn("svfx_weaponImpacts"), flashes = ModSettings.isOn("svfx_weaponMuzzle");
         boolean ours = (impacts || flashes) && start(engine, impacts, flashes);
         // Always, because it stays as it was in the last battle
-        HitGlow.resize(ours && impacts ? ModSettings.strength("svfx_hitGlowSize") : 1f);
+        HitGlow.resize(ours && impacts ? ModSettings.strength("svfx_hitGlowSize", HitGlow.USUAL) : 1f);
     }
 
     /** @return whether it worked */

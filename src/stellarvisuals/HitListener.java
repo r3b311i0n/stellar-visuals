@@ -254,7 +254,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
     }
 
-    private void giveUp(Throwable e) {
+    void giveUp(Throwable e) {
         broken = true;
         open.clear();
         beams.clear();

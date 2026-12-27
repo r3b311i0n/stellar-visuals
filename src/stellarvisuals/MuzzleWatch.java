@@ -53,9 +53,13 @@ final class MuzzleWatch {
             }
             lastWeapon = null;
         } catch (RuntimeException | LinkageError e) {
-            broken = true;
-            LOG.error("The rest of this battle has only the game's own muzzle flashes", e);
+            giveUp(e);
         }
+    }
+
+    void giveUp(Throwable e) {
+        broken = true;
+        LOG.error("The rest of this battle has only the game's own muzzle flashes", e);
     }
 
     private void flash(DamagingProjectileAPI projectile) {

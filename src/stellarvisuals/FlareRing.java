@@ -20,6 +20,8 @@ public final class FlareRing {
     /** The calm corona fades out until this many times the width of the zone in which it damages. */
     private static final float FADE = 1.12f;
     private static final float NO_LIMIT = 1e6f;
+    /** Coronas are never narrower, as in the game. */
+    private static final float LEAST = 60f;
     /** Gas flies up to this much farther than the flare is long, and to its sides. The same numbers as in svfx_flare.frag. */
     private static final float LONGER = 1.4f, WIDER = 1.25f;
 
@@ -52,6 +54,7 @@ public final class FlareRing {
 
     /** @return how far from the middle of the star anything is drawn */
     static float radius(float radius, float end, float reach) {
+        end = Math.max(end, radius + LEAST);
         return Math.max(radius + FADE * (end - radius), radius + LONGER * (reach - radius));
     }
 
@@ -85,7 +88,7 @@ public final class FlareRing {
      */
     public void draw(float x, float y, float radius, float end, Color tint, Flare flare, Shadows shadows, float seed, double time, float pixel,
                      float alpha) {
-        end = Math.max(end, radius + 60f); // as the game does it
+        end = Math.max(end, radius + LEAST);
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
         try {
             GL11.glEnable(GL11.GL_BLEND);

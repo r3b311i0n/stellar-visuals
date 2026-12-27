@@ -22,6 +22,7 @@ import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidBeltTerrainPlugin;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidFieldTerrainPlugin;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
+import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -37,6 +38,8 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers AFTER_ASTEROIDS = CampaignEngineLayers.TERRAIN_5;
     private static final CampaignEngineLayers BEFORE_DISGUISES = CampaignEngineLayers.TERRAIN_6B;
     private static final CampaignEngineLayers AFTER_DISGUISES = CampaignEngineLayers.TERRAIN_SLIPSTREAM;
+    private static final Logger LOG = Global.getLogger(CampaignAsteroidRenderer.class);
+
     /** Everything the game draws between the two layers above. */
     private static final EnumSet<CampaignEngineLayers> DISGUISE_LAYERS =
             EnumSet.range(CampaignEngineLayers.BELOW_STATIONS, CampaignEngineLayers.TERRAIN_7A);
@@ -62,6 +65,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
     private List<Hidden> hidden = new ArrayList<>();
     private double seconds = 0;
     private double days = 0;
+    private boolean broken = false;
 
     /** @param ringLight the one that lights the rings, so that rocks get the same light */
     CampaignAsteroidRenderer(RingLight ringLight) {
@@ -86,7 +90,20 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
 
     @Override
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
-        List<Hidden> rocks = restore();
+        List<Hidden> rocks = restore(); // first, so that everything is back whatever went wrong before
+        if (broken) {
+            return;
+        }
+        try {
+            draw(layer, rocks, viewport);
+        } catch (RuntimeException | LinkageError e) {
+            broken = true;
+            restore();
+            LOG.error("Asteroids on the map have the game's look until a game is loaded again", e);
+        }
+    }
+
+    private void draw(CampaignEngineLayers layer, List<Hidden> rocks, ViewportAPI viewport) {
         if (layer == AFTER_ASTEROIDS || layer == AFTER_DISGUISES) {
             draw(rocks);
             return;

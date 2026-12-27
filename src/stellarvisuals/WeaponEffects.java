@@ -21,6 +21,7 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     /** Null if the player has turned off flashes. */
     private final BeamWatch beams;
     private final FxBatch batch = new FxBatch();
+    private boolean broken = false;
     private final int smokeTexture = FlameShader.texture("smoke");
     private final int lightTexture = FlameShader.texture("light");
 
@@ -46,16 +47,40 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     // Not called while the game is paused.
     @Override
     public void advance(float amount) {
-        fx.zoom(engine.getViewport().getViewMult());
-        fx.advance(amount);
-        hits.advance(amount);
-        if (beams != null) {
-            beams.advance(amount);
+        if (broken) {
+            return;
+        }
+        try {
+            fx.zoom(engine.getViewport().getViewMult());
+            fx.advance(amount);
+            hits.advance(amount);
+            if (beams != null) {
+                beams.advance(amount);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
         }
     }
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
+        if (broken) {
+            return;
+        }
+        try {
+            draw(layer, viewport);
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
+    private void giveUp(Throwable e) {
+        broken = true;
+        hits.giveUp(e); // also gives the game's glow its size back
+        muzzles.giveUp(e);
+    }
+
+    private void draw(CombatEngineLayers layer, ViewportAPI viewport) {
         if (layer == SMOKE) {
             hits.followShips();
         } else {

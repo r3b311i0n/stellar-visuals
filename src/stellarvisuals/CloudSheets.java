@@ -7,6 +7,7 @@ import org.apache.log4j.Logger;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.ContextCapabilities;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLContext;
 
 import java.io.IOException;
@@ -28,7 +29,6 @@ public class CloudSheets {
     static boolean auroraReady = false;
     private static final String[] KEYS = {"nebula", "nebula_blue", "nebula_amber"};
 
-    /** Only while the game starts: whoever already holds one of the pictures would go on drawing the old, deleted one. */
     static void loadWithMipmaps() {
         SettingsAPI settings = Global.getSettings();
         for (String key : KEYS) {
@@ -37,7 +37,7 @@ public class CloudSheets {
                 LOG.info("Clouds of " + key + " come from " + path);
                 continue;
             }
-            boolean smooth = reload(path);
+            boolean smooth = smooth(path);
             LOG.info("Clouds of " + key + ": " + path + ", " + (int) settings.getSprite(path).getWidth() + " px, mipmaps " + smooth);
         }
     }
@@ -58,7 +58,7 @@ public class CloudSheets {
         }
         int smooth = 0;
         for (String path : pictures) {
-            smooth += (loaded.contains(path) ? reload(path) : load(path)) ? 1 : 0;
+            smooth += (loaded.contains(path) ? smooth(path) : load(path)) ? 1 : 0;
         }
         for (String path : pictures) {
             String wind = GiantLooks.windOf(path);
@@ -106,7 +106,35 @@ public class CloudSheets {
         }
     }
 
-    /** @return whether it has mipmaps now */
+    /**
+     * For a picture that the game has loaded without mipmaps. Reading and unpacking it a second time would take up to 0.3 s.
+     *
+     * @return whether it has mipmaps now
+     */
+    private static boolean smooth(String path) {
+        if (!GLContext.getCapabilities().OpenGL30) {
+            return reload(path);
+        }
+        SettingsAPI settings = Global.getSettings();
+        try {
+            settings.forceMipmapsFor(path, true); // only a note for the game, in case it loads the picture again
+        } catch (IOException e) {
+            return reload(path);
+        }
+        addMipmaps(settings.getSprite(path).getTextureId());
+        return true;
+    }
+
+    /** The same as the game does while it loads smaller pictures, see TextureLoader. */
+    static void addMipmaps(int texture) {
+        int before = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+        GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, before);
+    }
+
+    /** Only while the game starts: whoever already holds the picture would go on drawing the old, deleted one. @return whether it has mipmaps now */
     private static boolean reload(String path) {
         SettingsAPI settings = Global.getSettings();
         int old = settings.getSprite(path).getTextureId();

@@ -71,7 +71,7 @@ final class BlastWatch {
             Set<DamagingProjectileAPI> previous = known;
             known = current;
             current = previous;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             broken = true;
             LOG.error("The rest of this battle has no blasts of ours", e);
         }

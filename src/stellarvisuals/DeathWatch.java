@@ -103,8 +103,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             scale = ship.getExplosionScale();
             // The pieces of a wreck share one shield, which stays with the first of them
             location = new Vector2f(wreck || ship.isStationModule() ? ship.getLocation() : ship.getShieldCenterEvenIfNoShield());
-            velocity = new Vector2f(ship.getExplosionVelocityOverride() != null
-                    ? ship.getExplosionVelocityOverride() : ship.getVelocity());
+            velocity = velocity(ship, location);
             facing = (float) Math.toRadians(ship.getFacing());
             spin = (float) Math.toRadians(ship.getAngularVelocity());
             // They also keep the picture of the whole ship. For ships of the game the radius is 0.7 times as large as their size
@@ -115,6 +114,17 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             extent = wreck ? 1.4f * ship.getCollisionRadius() : extent(ship, seen);
             size = small ? pop(ship) : ExplosionFx.fireball(extent) * scale * (wreck ? 0.7f : 1f);
             giant = wreck || parent != null || small ? null : Giant.of(ship, before);
+        }
+
+        private static Vector2f velocity(ShipAPI ship, Vector2f at) {
+            if (ship.getExplosionVelocityOverride() != null) {
+                return new Vector2f(ship.getExplosionVelocityOverride());
+            }
+            if (ship.isStationModule()) { // the game says that it stands still, and its fire would stay behind a moving ship
+                WeaponFx.Spot spot = Hull.spot(ship, at, 0f);
+                return new Vector2f(spot.driftX(), spot.driftY());
+            }
+            return new Vector2f(ship.getVelocity());
         }
     }
 
@@ -373,7 +383,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         pending.clear();
     }
 
-    private void giveUp(Throwable e) {
+    void giveUp(Throwable e) {
         broken = true;
         restoreAll();
         LOG.error("The rest of this battle has the game's own explosions", e);

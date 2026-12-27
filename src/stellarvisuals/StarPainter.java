@@ -108,6 +108,16 @@ public class StarPainter implements LunaCampaignRenderingPlugin {
     private void fail(Throwable e) {
         broken = true;
         LOG.error("Stars keep the surface of their type until a game is loaded again", e);
+        try {
+            for (StarSystemAPI system : Global.getSector().getStarSystems()) {
+                for (PlanetAPI planet : system.getPlanets()) {
+                    PlanetCopy.takeBack(planet, painted.get(planet.getId()));
+                }
+            }
+            painted.clear();
+        } catch (RuntimeException | LinkageError again) {
+            LOG.error("Some stars may keep the look they have", again);
+        }
     }
 
     /**

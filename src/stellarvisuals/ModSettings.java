@@ -15,7 +15,11 @@ final class ModSettings {
 
     /** @return 1 if the setting is missing */
     static float strength(String setting) {
+        return strength(setting, 1f);
+    }
+
+    static float strength(String setting, float ifMissing) {
         Double value = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, setting);
-        return value == null ? 1f : value.floatValue();
+        return value == null ? ifMissing : value.floatValue();
     }
 }

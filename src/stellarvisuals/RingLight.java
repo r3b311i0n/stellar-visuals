@@ -8,10 +8,12 @@ import java.util.Map;
 import java.util.Set;
 
 import com.fs.graphics.util.GLListManager;
+import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.RingBandAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
+import org.apache.log4j.Logger;
 
 /**
  * Lights the rings around Gargantuas in a warm colour. The game tints rings with the light of the system's main
@@ -22,6 +24,8 @@ import com.fs.starfarer.api.campaign.SectorEntityToken;
  */
 final class RingLight {
 
+    private static final Logger LOG = Global.getLogger(RingLight.class);
+
     private static final Color WARM = new Color(255, 172, 104);
 
     /** After this long without a call, the game may have drawn the rings without us. */
@@ -31,11 +35,26 @@ final class RingLight {
     private final Map<RingBandAPI, Color> originals = new IdentityHashMap<>();
     private Set<RingBandAPI> lastWarmed = Set.of();
     private long lastTime;
-    private boolean cacheSuspended = false;
+    private boolean cacheSuspended = false, broken = false;
 
     /** @param gargantuas may be empty, which gives rings that were warm before their own light back */
     void warm(LocationAPI location, List<PlanetAPI> gargantuas) {
-        this.gargantuas = gargantuas;
+        if (broken) {
+            return;
+        }
+        try {
+            this.gargantuas = gargantuas;
+            warm(location);
+            refreshCache();
+        } catch (RuntimeException | LinkageError e) {
+            broken = true;
+            this.gargantuas = List.of();
+            restore();
+            LOG.error("Rings around Gargantuas have the game's light until a game is loaded again", e);
+        }
+    }
+
+    private void warm(LocationAPI location) {
         for (PlanetAPI star : gargantuas) {
             for (SectorEntityToken entity : location.getAllEntities()) {
                 if (entity instanceof RingBandAPI ring && surrounds(ring, star) && ring.getLightColor() != null) {
@@ -46,7 +65,6 @@ final class RingLight {
                 }
             }
         }
-        refreshCache();
     }
 
     /** Whether rings around this star are drawn in warm light. Correct from the layer of the rings until the next frame. */

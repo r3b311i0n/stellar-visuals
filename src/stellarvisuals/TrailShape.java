@@ -24,6 +24,8 @@ public final class TrailShape {
     private static final float INSIDE = 0.9f;
     /** Half the width may change by this much per unit of length, so that sharp turns don't pinch the ribbon. */
     private static final float SLOPE = 0.35f;
+    /** Stands for a length of 0. */
+    private static final float NOWHERE = 1e-6f;
 
     int size;
     /** Middle of the ribbon, and the direction across it with length 1. */
@@ -139,7 +141,7 @@ public final class TrailShape {
             float normal = 0.5f * width[i] * (CORE_START + CORE_GROWTH * age[i]);
             coreHalf[i] = Math.max(normal, 0.5f * CORE_PIXELS * unitsPerPixel);
             core[i] = normal / coreHalf[i];
-            if (before != i && after != i) {
+            if (before != i && after != i && in > NOWHERE && out > NOWHERE) { // where two points coincide there is no turn to measure
                 float cross = Math.abs(inX * outY - inY * outX) / (in * out);
                 float dot = (inX * outX + inY * outY) / (in * out);
                 float room = INSIDE * 0.5f * (in + out);
@@ -163,6 +165,6 @@ public final class TrailShape {
 
     /** Never 0, so that the direction at the ends comes from the other side alone. */
     private static float length(float x, float y) {
-        return Math.max(1e-6f, (float) Math.sqrt(x * x + y * y));
+        return Math.max(NOWHERE, (float) Math.sqrt(x * x + y * y));
     }
 }

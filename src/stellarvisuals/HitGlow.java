@@ -29,6 +29,9 @@ final class HitGlow {
     /** For each kind of shot that has a size of ours now. */
     private static final Map<ProjectileSpecAPI, Size> CHANGED = new IdentityHashMap<>();
 
+    /** Of the game's size, unless the player wants another one. The default in LunaSettings.csv. */
+    static final float USUAL = 0.75f;
+
     private HitGlow() {
     }
 

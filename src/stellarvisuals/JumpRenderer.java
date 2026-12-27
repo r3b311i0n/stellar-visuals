@@ -9,6 +9,7 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
+import org.dark.shaders.util.ShaderLib;
 
 /** Bends space where fleets jump, and draws their ships into it. JumpWatch reads the jumps, which stay the game's. */
 public class JumpRenderer implements LunaCampaignRenderingPlugin {
@@ -102,9 +103,9 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
-    /** @return null if there are no shaders, which is logged once */
+    /** @return null if there are no shaders, or if they are switched off in GraphicsLib */
     static JumpBatch batch() {
-        return BATCH.get();
+        return ShaderLib.areShadersAllowed() ? BATCH.get() : null;
     }
 
     /**

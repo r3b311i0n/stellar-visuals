@@ -19,9 +19,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.PlanetSpecAPI;
+import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.campaign.CampaignPlanet;
 import com.fs.starfarer.combat.entities.terrain.Planet;
 import com.fs.starfarer.loading.SpecStore;
@@ -91,7 +94,27 @@ public class SaveTest {
         say("painted " + giantCopies.size() + " giants " + pictures(giantCopies, "svfx_giant_"));
         say("city lights on " + cities + " planets");
         check(!starCopies.isEmpty() && !giantCopies.isEmpty() && cities > 0, "nothing was painted");
+        giveUp(stars, starCopies, systems, planets);
+        giveUp(giants, giantCopies, systems, planets);
         say(good + " checks fine, " + bad + " wrong");
+    }
+
+    /** After an error every planet has to be drawn with its own values again. */
+    private static void giveUp(Object painter, Map<String, PlanetSpec> painted, Map<String, List<PlanetAPI>> systems, Map<String, CampaignPlanet> planets) throws Exception {
+        List<String> ids = List.copyOf(painted.keySet());
+        List<StarSystemAPI> all = new ArrayList<>();
+        for (List<PlanetAPI> system : systems.values()) {
+            all.add((StarSystemAPI) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {StarSystemAPI.class},
+                    (self, method, values) -> method.getName().equals("getPlanets") ? system : null));
+        }
+        Global.setSector((SectorAPI) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {SectorAPI.class},
+                (self, method, values) -> method.getName().equals("getStarSystems") ? all : null));
+        Method fail = painter.getClass().getDeclaredMethod("fail", Throwable.class);
+        fail.setAccessible(true);
+        fail.invoke(painter, new IllegalStateException("on purpose, for the test"));
+        for (String id : ids) {
+            check(planets.get(id).getGraphics().getSpec() == planets.get(id).getSpec(), "still has our look after an error: " + id);
+        }
     }
 
     /** Paints all systems, twice, and once more after the game has replaced a copy. */

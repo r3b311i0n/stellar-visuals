@@ -104,7 +104,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
                 && "CUSTOM".equals(missile.getSpec().getBehaviorSpec().getBehavorString())) {
             return false;
         }
-        return !BlastWatch.isAlien(missile.getWeaponSpec(), null);
+        return !BlastWatch.isAlien(missile);
     }
 
     @Override

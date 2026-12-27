@@ -20,6 +20,7 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final MissileWatch missileWatch;
     private final BlastWatch blastWatch;
     private final FxBatch batch = new FxBatch();
+    private boolean broken = false;
     private final int smokeTexture = FlameShader.texture("smoke");
     private final int fireTexture = FlameShader.texture("fire");
     private final int lightTexture = FlameShader.texture("light");
@@ -53,15 +54,40 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     // Not called while the game is paused.
     @Override
     public void advance(float amount) {
-        ships.advance(amount);
-        blasts.advance(amount);
-        missiles.advance(amount);
-        deathWatch.advance(amount);
-        missileWatch.advance();
+        if (broken) {
+            return;
+        }
+        try {
+            ships.advance(amount);
+            blasts.advance(amount);
+            missiles.advance(amount);
+            deathWatch.advance(amount);
+            missileWatch.advance();
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
     }
 
     @Override
     public void render(CombatEngineLayers layer, ViewportAPI viewport) {
+        if (broken) {
+            return;
+        }
+        try {
+            draw(layer, viewport);
+        } catch (RuntimeException | LinkageError e) {
+            giveUp(e);
+        }
+    }
+
+    /** From now on nobody may hide the game's explosions. */
+    private void giveUp(Throwable e) {
+        broken = true;
+        deathWatch.giveUp(e);
+        missileWatch.giveUp(e);
+    }
+
+    private void draw(CombatEngineLayers layer, ViewportAPI viewport) {
         if (layer == DENSE) {
             blastWatch.lookForNew(viewport);
         }

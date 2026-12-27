@@ -98,22 +98,25 @@ final class HoleGlow {
         Color colour = missing(wanted, WEAK_EDGE);
 
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT);
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-        Global.getSettings().getSprite("planets", "atmosphere2").bindTexture();
-        GL11.glColor4ub((byte) colour.getRed(), (byte) colour.getGreen(), (byte) colour.getBlue(), (byte) (int) (255 * alpha));
-        GL11.glBegin(GL11.GL_QUAD_STRIP);
-        for (int i = 0; i <= SEGMENTS; i++) {
-            double angle = 2 * Math.PI * (i % SEGMENTS) / SEGMENTS;
-            float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
-            GL11.glTexCoord2f(0f, 0f);
-            GL11.glVertex2f(place.x + cos * inner, place.y + sin * inner);
-            GL11.glTexCoord2f(0f, 0.99f);
-            GL11.glVertex2f(place.x + cos * outer, place.y + sin * outer);
+        try {
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            Global.getSettings().getSprite("planets", "atmosphere2").bindTexture();
+            GL11.glColor4ub((byte) colour.getRed(), (byte) colour.getGreen(), (byte) colour.getBlue(), (byte) (int) (255 * alpha));
+            GL11.glBegin(GL11.GL_QUAD_STRIP);
+            for (int i = 0; i <= SEGMENTS; i++) {
+                double angle = 2 * Math.PI * (i % SEGMENTS) / SEGMENTS;
+                float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+                GL11.glTexCoord2f(0f, 0f);
+                GL11.glVertex2f(place.x + cos * inner, place.y + sin * inner);
+                GL11.glTexCoord2f(0f, 0.99f);
+                GL11.glVertex2f(place.x + cos * outer, place.y + sin * outer);
+            }
+            GL11.glEnd();
+        } finally {
+            GL11.glPopAttrib();
         }
-        GL11.glEnd();
-        GL11.glPopAttrib();
     }
 
     /** What the weak glow needs on top to end up in the colour we want. */

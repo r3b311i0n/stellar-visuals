@@ -177,7 +177,7 @@ final class MissileWatch implements DamageTakenModifier, DamageListener {
         }
     }
 
-    private void giveUp(Throwable e) {
+    void giveUp(Throwable e) {
         broken = true;
         restoreFrom(0);
         LOG.error("Missiles that are shot down have the game's own puff for the rest of this battle", e);

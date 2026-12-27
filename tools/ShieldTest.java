@@ -76,6 +76,7 @@ public class ShieldTest {
         check(FlameShader.SHIELD.program() != 0, "the shader doesn't load");
         layers();
         crashes();
+        switchedOff(enabled);
         life();
         System.out.println("> " + good + " right, " + bad + " wrong");
         buffer.destroy();
@@ -386,6 +387,19 @@ public class ShieldTest {
         battle.advance(1f);
         String answer = new ShieldHits(battle.renderer).modifyDamageTaken(null, ship.api, pretend(DamageAPI.class, Map.of()), new Vector2f(), true); // knows nothing
         check(answer == null && battle.frame(false, "crash at a hit").isEmpty(), "goes on after a crash at a hit");
+    }
+
+    /** The player can switch shaders off in the middle of a battle. */
+    private static void switchedOff(Field enabled) throws Exception {
+        Ship ship = new Ship(CombatEngineLayers.CRUISERS_LAYER);
+        Battle battle = new Battle(ship);
+        battle.advance(1f);
+        check(!battle.frame(true, "before shaders are switched off").isEmpty(), "draws nothing before shaders are switched off");
+        int changes = ship.changes;
+        enabled.set(null, false);
+        check(battle.frame(false, "shaders switched off").isEmpty() && ship.changes == changes, "goes on drawing after shaders are switched off");
+        enabled.set(null, true);
+        check(!battle.frame(true, "shaders on again").isEmpty(), "draws nothing after shaders are on again");
     }
 
     private static void life() {

@@ -1,0 +1,13 @@
+{
+	"masterVersionFile":"https://raw.githubusercontent.com/r3b311i0n/stellar-visuals/master/stellar_visuals.version",
+	"modName":"Stellar Visuals",
+	"modVersion":
+	{
+		"major":0,
+		"minor":21,
+		"patch":0
+	},
+	"starsectorVersion":"0.98.5a-RC10",
+	"directDownloadURL":"https://github.com/r3b311i0n/stellar-visuals/releases/latest/download/Stellar-Visuals.zip",
+	"changelogURL":"https://raw.githubusercontent.com/r3b311i0n/stellar-visuals/master/changelog.txt"
+}

@@ -1,0 +1,10 @@
+Version 0.21.0
+
+First public release.
+
+- Stars: boiling surfaces, moving coronas, erupting solar flares, new black holes and neutron stars
+- Planets: varied gas and ice giants with drifting clouds, magnetic field lines, auroras, city lights
+- Space: new asteroids, rings of dust and ice, and nebula clouds
+- Hyperspace: sharper clouds, lightning in storms, jumps that bend space, new fleet trails
+- Combat: new explosions, engine flames, weapon hits, muzzle flashes, beams, shields, and smoke on damaged ships and disabled weapons
+- Settings for nearly all effects in LunaLib's menu

@@ -311,4 +311,8 @@ Of the other installed mods, only these are relevant:
 ## Release
 Code is under MPL 2.0 (`LICENSE`), pictures under CC BY-NC-SA 4.0 (`LICENSE-ART.txt`), chosen by the user on 2026-12-27. `NOTICE.txt` says what covers which folder and which pictures are partly made from the game's: add new ones there. All three and `src/` belong into the zip. Never add code or art under the GPL or "no derivatives".
 
-Leave `CLAUDE.md`, `.claude/`, `build/`, `build.ps1`, `docs/` (pictures of the README, made by `tools/readme_media.sh`) and `tools/` out of the zip. Before the first release, add a `.version` file, listed in `data/config/version/version_files.csv`, once there is a download URL.
+The mod is published at https://github.com/r3b311i0n/stellar-visuals (branch `master`). Only the user publishes.
+1. Raise the version in `mod_info.json` and `stellar_visuals.version`, and add it at the top of `changelog.txt` (the line has to begin with `Version`, LunaLib shows the file in the game).
+2. Build, commit, then `python tools/make_release.py`. It checks everything and makes `build/release/Stellar-Visuals.zip`. What stays out of the zip is in its list `LEAVE_OUT`.
+3. The user pushes and adds the zip to a release with the tag `v<version>`. Never rename the zip: games of players download `releases/latest/download/Stellar-Visuals.zip`. Push `master` and make the release right after each other, because games read the new version from `master`.
+- Once there is a forum thread or a Nexus page, add `modThreadId` or `modNexusId` to `stellar_visuals.version`.

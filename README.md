@@ -269,7 +269,7 @@ Made for Starsector **0.98.5a-RC10**. It needs these mods, all switched on in th
 - LunaLib
 - Unknown Skies
 
-Put the `Stellar Visuals` folder into the `mods` folder of your Starsector installation and switch it on in the launcher. If an effect fails to load, for example because the graphics card can't draw it, the game's own look takes its place, and the reason is in `starsector.log`.
+Download [Stellar-Visuals.zip](https://github.com/r3b311i0n/stellar-visuals/releases/latest/download/Stellar-Visuals.zip), unpack it, and put the `Stellar Visuals` folder into the `mods` folder of your Starsector installation and switch it on in the launcher. If an effect fails to load, for example because the graphics card can't draw it, the game's own look takes its place, and the reason is in `starsector.log`.
 
 ## Settings
 

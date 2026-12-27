@@ -28,8 +28,9 @@ import org.lwjgl.opengl.PixelFormat;
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
- * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...],
- * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts and Shields at the end.
+ * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...]
+ * or jump:scene:seconds:look[:option...],
+ * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -89,6 +90,8 @@ public class ShaderPreview {
                 tiles.addAll(Beams.tiles(arg));
             } else if (arg.startsWith("shield:") && arg.split(":")[2].matches("film[0-9]+")) {
                 tiles.addAll(Shields.film(arg));
+            } else if (arg.startsWith("jump:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
+                tiles.addAll(Jumps.tiles(arg));
             } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
                 tiles.addAll(Flares.film(arg));
             } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
@@ -112,7 +115,7 @@ public class ShaderPreview {
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "beam", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "beam", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop", "jump").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -131,6 +134,7 @@ public class ShaderPreview {
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beam" -> Beams.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    case "jump" -> Jumps.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
                     case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
@@ -2645,8 +2649,15 @@ public class ShaderPreview {
             }
         }
 
+        private static final java.util.Map<String, Hull> HULLS = new java.util.HashMap<>();
+
         static Hull hull(String name) throws Exception {
-            return name.contains("/") ? modHull(name.substring(0, name.indexOf('/')), name.substring(name.indexOf('/') + 1)) : coreHull(name);
+            Hull hull = HULLS.get(name);
+            if (hull == null) {
+                hull = name.contains("/") ? modHull(name.substring(0, name.indexOf('/')), name.substring(name.indexOf('/') + 1)) : coreHull(name);
+                HULLS.put(name, hull);
+            }
+            return hull;
         }
 
         /** Mods write their files in many ways, so the size comes from the picture and the colours are those of low tech ships. */
@@ -4997,6 +5008,381 @@ public class ShaderPreview {
                 }
                 GL11.glEnd();
             }
+        }
+    }
+
+    /**
+     * Fleets that jump: jump:scene:seconds:look[:option...]
+     *   scene   = transverse (4 s of winding up, then the jump out of a system), point (through a jump point), gate (2 s until it begins),
+     *             arrive (in open hyperspace after a transverse jump), arrivepoint (in a system), screen (the player's whole jump with what covers
+     *             the screen)
+     *   seconds = since the player gave the order, or strip, or film8
+     *   look    = vanilla, ours (JUMP=file in front of preview.sh tries another fragment shader)
+     *   options = a number (pixels per unit; the game allows 0.33 to 2), large (a fleet of 26 ships, otherwise 5), huge (30 ships, 5 of them capital
+     *             ships), bright1.5 (the setting), nebula and amber (in front of clouds), static (only what covers the screen), inward (screen into a system instead of out of one), seed3 (another rhythm), x2 (campaign sped up),
+     *             from4 (films begin after 4 seconds), five (as many fleets at once)
+     * MEASURE=300 in front prints the time per frame of ours. TILE=1440 is about a whole screen.
+     * The vanilla look follows JumpPoint.render, CampaignFleetMemberView.renderSingle, ActionIndicator.render, GateEntityPlugin.render and
+     * CampaignEngine$2.advance, with random numbers of our own. A fleet's circle and its trails are left out.
+     */
+    static class Jumps {
+        static final float DT = 1 / 60f, WIND_UP = 4f, POINT = 75f;
+        static stellarvisuals.JumpBatch batch;
+
+        record Member(String hull, float x, float y, Color colour) {}
+
+        static final Color HIGH = new Color(100, 165, 255), MID = new Color(255, 145, 75), LOW = new Color(255, 125, 45);
+
+        static List<String> tiles(String arg) {
+            String[] part = arg.split(":");
+            List<String> result = new ArrayList<>();
+            if (part[2].equals("strip")) {
+                List<String> times = switch (part[1]) {
+                    case "transverse" -> List.of("1", "2.5", "4", "4.7", "5", "5.3", "5.6", "6");
+                    case "gate" -> List.of("0.5", "2", "2.7", "3", "3.3", "3.6", "4", "4.4");
+                    case "screen" -> List.of("1.3", "1.5", "1.6", "1.7", "1.8", "1.9", "2.1", "2.4");
+                    default -> List.of("0.2", "0.5", "0.7", "0.9", "1.1", "1.3", "1.6", "2");
+                };
+                times.forEach(time -> result.add(arg.replace(":strip:", ":" + time + ":")));
+            } else {
+                float from = 0f, fast = 1f;
+                for (String option : part) {
+                    from = option.matches("from[0-9.]+") ? Float.parseFloat(option.substring(4)) : from;
+                    fast = option.matches("x[0-9.]+") ? Float.parseFloat(option.substring(1)) : fast;
+                }
+                for (int i = 0; i < 30 * Integer.parseInt(part[2].substring(4)); i++) {
+                    result.add(arg.replace(":" + part[2] + ":", ":" + (from / fast + i / 30f) + ":"));
+                }
+            }
+            return result;
+        }
+
+        static List<Member> fleet(List<String> options) {
+            List<Member> fleet = new ArrayList<>();
+            if (options.contains("large") || options.contains("huge")) {
+                int capitals = options.contains("huge") ? 5 : 2, cruisers = options.contains("huge") ? 7 : 4, destroyers = 8, all = options.contains("huge") ? 30 : 26;
+                for (int i = 0; i < all; i++) { // from the middle outwards, as on the map
+                    double angle = i * 2.39996;
+                    float far = 15f * (float) Math.sqrt(i) * (i < capitals + cruisers ? 1.05f : 1f);
+                    String hull = i < capitals ? i % 2 == 0 ? "onslaught" : "paragon" : i < capitals + cruisers ? i % 2 == 0 ? "eagle" : "dominator"
+                            : i < capitals + cruisers + destroyers ? i % 2 == 0 ? "hammerhead" : "medusa" : i % 2 == 0 ? "wolf" : "lasher";
+                    fleet.add(new Member(hull, far * (float) Math.cos(angle), far * (float) Math.sin(angle), colour(hull)));
+                }
+                return fleet;
+            }
+            fleet.add(new Member("eagle", 0, 0, colour("eagle")));
+            fleet.add(new Member("hammerhead", -26, -8, colour("hammerhead")));
+            fleet.add(new Member("medusa", 24, -12, colour("medusa")));
+            fleet.add(new Member("wolf", -10, 24, colour("wolf")));
+            fleet.add(new Member("lasher", 12, 26, colour("lasher")));
+            return fleet;
+        }
+
+        static Color colour(String hull) {
+            return switch (hull) { case "wolf", "medusa", "paragon" -> HIGH; case "eagle", "hammerhead" -> MID; default -> LOW; };
+        }
+
+        static float circle(List<Member> fleet) {
+            return Math.min(90f, 22f + 2.2f * fleet.size());
+        }
+
+        /** When each ship begins to shake, as in the game's script. The first one at 0. */
+        static float[] rhythm(int ships, int seed) {
+            Random random = new Random(seed);
+            float[] starts = new float[ships];
+            float rate = 1f;
+            for (int i = 1; i < ships; i++) {
+                rate *= 1.1f;
+                starts[i] = starts[i - 1] + (0.05f + 0.15f * random.nextFloat()) / rate;
+            }
+            return starts;
+        }
+
+        static void draw(String scene, float time, String look, List<String> options) throws Exception {
+            float zoom = 1f, fast = 1f, bright = 1f;
+            int seed = 1;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.matches("seed[0-9]+")) seed = Integer.parseInt(option.substring(4));
+                else if (option.startsWith("bright")) bright = Float.parseFloat(option.substring(6));
+                else if (option.matches("x[0-9.]+")) fast = Float.parseFloat(option.substring(1));
+                else if (!List.of("large", "huge", "nebula", "amber", "static", "inward", "five").contains(option) && !option.startsWith("from")) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            time *= fast;
+            List<Member> fleet = fleet(options);
+            float[] starts = rhythm(fleet.size(), seed);
+            float last = starts[starts.length - 1], left = last + 1f, begins = switch (scene) { case "transverse" -> WIND_UP; case "gate" -> 2f; case "screen" -> 0f; default -> 0.3f; };
+            boolean arrives = scene.startsWith("arrive"), hyper = scene.equals("arrive"), whole = scene.equals("screen");
+            float turn = left + 0.25f; // the player sees the new place from here on
+            float dark = 0f;
+            if (whole) {
+                dark = time < turn ? Math.max(0f, (time - left) / 0.25f) : Math.max(0f, 1f - (time - turn) / 0.25f);
+                hyper = options.contains("inward") != time >= turn;
+                if (time >= turn) {
+                    arrives = true;
+                    begins = turn + 0.25f;
+                }
+            }
+            if (hyper) {
+                Clouds.draw("hyper", "ours", List.of(zoom + "", "at4"));
+            } else if (options.contains("nebula") || options.contains("amber")) {
+                Clouds.draw(options.contains("amber") ? "amber" : "nebula", "ours", List.of(zoom + "", "at1"));
+            } else {
+                Booms.backdrop(zoom, false);
+            }
+            GL11.glLoadIdentity();
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            boolean ours = !look.equals("vanilla");
+            var place = scene.equals("gate") ? stellarvisuals.JumpFx.Place.GATE : scene.endsWith("point") ? stellarvisuals.JumpFx.Place.POINT : stellarvisuals.JumpFx.Place.SPACE;
+            if (place == stellarvisuals.JumpFx.Place.POINT) {
+                point(time, arrives);
+            } else if (place == stellarvisuals.JumpFx.Place.GATE) {
+                gate(time);
+            }
+
+            float[][] places = !options.contains("five") ? new float[][] {{0, 0}} : new float[][] {{0, 0}, {-120, 50}, {250, 120}, {60, -260}, {-120, 270}};
+            Object[][] keys = new Object[places.length][fleet.size()];
+            for (Object[] some : keys) {
+                java.util.Arrays.setAll(some, i -> new Object());
+            }
+            // What our plugin sees, step by step
+            var fx = new stellarvisuals.JumpFx();
+            float heading = 60f, circle = circle(fleet);
+            float radius = place == stellarvisuals.JumpFx.Place.POINT ? 0.93f * POINT : place == stellarvisuals.JumpFx.Place.GATE ? 72f : Math.min(150f, (reach(fleet) + 25f) / 0.8f);
+            for (float t = whole && time >= turn ? turn : 0f; t <= time + 1e-4f; t += DT) {
+                fx.begin(DT);
+                float want = scene.equals("transverse") && t < begins ? stellarvisuals.JumpFx.WOUND_UP * t / WIND_UP : 1f;
+                boolean over = t > (arrives ? begins + last + 1f : begins + left), early = place == stellarvisuals.JumpFx.Place.GATE && t < 0.5f || !whole && arrives && t < 0.05f;
+                for (int n = 0; n < places.length && !over && !early; n++) {
+                    fx.opening(keys[n], place, places[n][0], places[n][1], radius, want, 1f);
+                }
+                for (int i = 0; i < fleet.size() && !over; i++) {
+                    float since = t - begins - starts[i];
+                    if (!arrives && t < begins) continue;
+                    for (int n = 0; n < places.length; n++) {
+                        var ship = fx.ship(keys[n][i], !arrives, since >= 0f && since < 1f, arrives ? since >= 0f : t < begins + left);
+                        if (ship != null) {
+                            fill(ship, fleet.get(i), heading);
+                            ship.x += ship.toX = places[n][0];
+                            ship.y += ship.toY = places[n][1];
+                        }
+                    }
+                }
+                fx.finish();
+            }
+            Path beyond = core.resolve("graphics/backgrounds/" + (hyper ? "background4" : arrives ? "hyperspace_bg_cool" : "hyperspace_bg_cool") + ".jpg");
+            float half = TILE / 2f / zoom;
+            if (ours) {
+                load();
+                batch.begin(Math.min(1f, bright) * (1f - dark), Math.max(1f, bright));
+                batch.drawOpenings(fx, sky(beyond));
+                batch.copyBelowShips(fx);
+                batch.end();
+            }
+            if (scene.equals("transverse")) {
+                pings(time, circle);
+            }
+            for (int i = 0; i < fleet.size(); i++) {
+                float since = time - begins - starts[i];
+                boolean present = arrives ? since >= 0f : time < begins + left;
+                if (present) {
+                    float shake = since < 0f || since >= 1f ? 0f : arrives ? 1f - since : since;
+                    for (float[] at : places) {
+                        GL11.glLoadIdentity();
+                        GL11.glTranslatef(at[0], at[1], 0f);
+                        ship(fleet.get(i), heading, shake, new Random((long) (time * 60) * 991 + i));
+                    }
+                    GL11.glLoadIdentity();
+                }
+            }
+            int times = Integer.getInteger("measure", 0);
+            if (ours && times > 0) {
+                var other = sky(beyond);
+                var transition = scene.equals("screen");
+                long start = 0;
+                for (int i = -20; i < times; i++) {
+                    if (i == 0) {
+                        GL11.glFinish();
+                        start = System.nanoTime();
+                    }
+                    batch.begin(1f, 1f);
+                    if (transition) {
+                        batch.drawScreen(0.5f, 0.5f, 0.1f, 0.4f, 0f, other, false);
+                    } else {
+                        batch.drawOpenings(fx, other);
+                        batch.copyBelowShips(fx);
+                        batch.drawShips(fx);
+                    }
+                    batch.end();
+                }
+                GL11.glFinish();
+                System.out.printf("%s: %.2f ms per frame, %d openings, %d ships%n", scene, (System.nanoTime() - start) / 1e6 / times, fx.openings.size(), fx.ships.size());
+            }
+            if (ours) {
+                batch.begin(Math.min(1f, bright) * (1f - dark), Math.max(1f, bright));
+                batch.drawShips(fx);
+                batch.end();
+            }
+            if (whole) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glColor4f(0f, 0f, 0f, options.contains("static") ? 1f : dark);
+                Rocks.corners(-half, -half, half, half, 0, 0, 1, 1);
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                float since = time - left, at = -1f;
+                var passage = new stellarvisuals.JumpFx.Passage();
+                for (float t = left - 0.1f; t <= time + 1e-4f; t += DT) {
+                    at = passage.follow(true, t >= turn, t < left ? 1f : t < turn ? 1f - Math.min(1f, (t - left) / 0.25f) : Math.min(1f, (t - turn) / 0.25f), DT);
+                }
+                if (since >= 0f && since < 0.75f) {
+                    if (ours && at >= 0f) {
+                        batch.begin(1f, 1f);
+                        batch.drawScreen(0.5f, 0.5f, (circle + 30f) / (2 * half), at, seed / 7f % 1f,
+                                sky(core.resolve("graphics/backgrounds/" + (!options.contains("inward") ? "hyperspace_bg_cool" : time > turn + DT ? "background4" : "background3") + ".jpg")), options.contains("inward"));
+                        batch.end();
+                    } else if (!ours) {
+                        noise(since < 0.5f ? since / 0.5f : 1f - (since - 0.5f) / 0.25f, half, new Random((long) (time * 60)));
+                    }
+                }
+            }
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+        }
+
+        static void fill(stellarvisuals.JumpFx.Ship ship, Member member, float heading) throws Exception {
+            var hull = Booms.hull(member.hull);
+            float scale = scale(hull.size());
+            ship.x = member.x;
+            ship.y = member.y;
+            ship.half = hull.height() * scale / 2f;
+            ship.wide = hull.width() * scale / 2f;
+            ship.heading = heading;
+            ship.red = member.colour.getRed() / 255f;
+            ship.green = member.colour.getGreen() / 255f;
+            ship.blue = member.colour.getBlue() / 255f;
+            ship.light = 1f;
+        }
+
+        static float scale(String size) {
+            return switch (size) { case "FRIGATE" -> 0.11f; case "DESTROYER" -> 0.09f; case "CRUISER" -> 0.08f; default -> 0.07f; };
+        }
+
+        static float reach(List<Member> fleet) {
+            return (float) fleet.stream().mapToDouble(m -> Math.hypot(m.x, m.y)).max().orElse(0);
+        }
+
+        static stellarvisuals.JumpBatch.Sky sky(Path picture) throws Exception {
+            Rocks.bind(picture);
+            return new stellarvisuals.JumpBatch.Sky(GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), 1f, 1f);
+        }
+
+        static void load() throws Exception {
+            if (batch == null) {
+                Path frag = System.getProperty("jump", "").isEmpty() ? mod.resolve("data/shaders/svfx_jump.frag") : Path.of(System.getProperty("jump"));
+                batch = new stellarvisuals.JumpBatch(program(Files.readString(mod.resolve("data/shaders/svfx_jump.vert")), Files.readString(frag), "jump"));
+            }
+        }
+
+        /** Its picture gives way to seven shaking copies in the colour of its jump. */
+        static void ship(Member member, float heading, float shake, Random random) throws Exception {
+            var hull = Booms.hull(member.hull);
+            float w = hull.width() * scale(hull.size()), h = hull.height() * scale(hull.size()), solid = (1f - shake) * (1f - shake);
+            Rocks.picture(hull.sprite(), member.x, member.y, w, h, heading - 90, Color.WHITE, solid, false);
+            for (int i = 0; i < 7 && shake > 0f; i++) {
+                float range = 15f * shake;
+                Rocks.picture(hull.sprite(), member.x + range * (random.nextFloat() - 0.5f), member.y + range * (random.nextFloat() - 0.5f), w, h, heading - 90,
+                        member.colour, (1f - solid) * 200f / 255f, true);
+            }
+        }
+
+        /** Six rings that shrink towards the fleet. */
+        static void pings(float time, float circle) {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            for (int i = 0; i < 6; i++) {
+                float t = time - 0.5f * i;
+                if (t < 0f || t >= 1f) continue;
+                float radius = circle + 100f * (1f - t) * (1f - t), alpha = Math.min(1f, Math.min(t, 1f - t) / 0.25f) * 0.7f;
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                GL11.glBegin(GL11.GL_QUAD_STRIP);
+                for (int k = 0; k <= 90; k++) {
+                    double a = 2 * Math.PI * k / 90;
+                    GL11.glColor4f(0.35f, 0.75f, 0.85f, 0f);
+                    GL11.glVertex2f((radius - 3.5f) * (float) Math.cos(a), (radius - 3.5f) * (float) Math.sin(a));
+                    GL11.glColor4f(0.35f, 0.75f, 0.85f, alpha);
+                    GL11.glVertex2f(radius * (float) Math.cos(a), radius * (float) Math.sin(a));
+                }
+                GL11.glEnd();
+            }
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+        }
+
+        /** One of the game's own rings with random numbers that are the same in every picture. */
+        static com.fs.starfarer.campaign.JumpPoint.RingData ring(Random random, float turns, float days) throws Exception {
+            var ring = new com.fs.starfarer.campaign.JumpPoint.RingData(turns);
+            ring.angle = 360f * random.nextFloat();
+            set(ring, "elapsedDays", 1000f * random.nextFloat());
+            set(ring, "speed", (200f + 100f * random.nextFloat()) * Math.signum(random.nextFloat() - 0.5f));
+            set(ring, "rotSpeed", (100f + 100f * random.nextFloat()) * Math.signum(random.nextFloat() - 0.5f));
+            ring.advance(days);
+            return ring;
+        }
+
+        static void set(Object object, String field, float value) throws Exception {
+            var f = object.getClass().getDeclaredField(field);
+            f.setAccessible(true);
+            f.setFloat(object, value);
+        }
+
+        /** An open jump point. */
+        static void point(float time, boolean inside) throws Exception {
+            Random random = new Random(5);
+            float days = time / 10f, size = POINT * 2f * 1.55f;
+            Rocks.bind(core.resolve("graphics/backgrounds/wormhole_dest_" + (inside ? "hyper" : "hyper") + ".jpg"));
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+            GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+            for (int k = 0; k < 60; k++) {
+                float x = (float) Math.cos(k * Math.PI / 30), y = (float) Math.sin(k * Math.PI / 30), r = 0.66f * POINT;
+                GL11.glTexCoord2f(0.5f + x * r / 256f, 0.5f + y * r / 256f);
+                GL11.glVertex2f(x * r, y * r);
+            }
+            GL11.glEnd();
+            for (int i = 0; i < 6; i++) {
+                float wide = 2.3f * size * 0.8f * (1f + 0.1f * (float) Math.sin(i * 2.1f + time));
+                Rocks.picture(core.resolve("graphics/fx/wormhole_corona.png"), 0, 0, wide, wide, i * 67f + (i % 2 == 0 ? 6f : -6f) * time, Color.WHITE, 1f, true);
+            }
+            float step = 0.28320312f * 2.3f * size / 75f, wide = size;
+            for (int i = 0; i < 25; i++) {
+                var ring = ring(random, 1f, days);
+                Rocks.picture(core.resolve("graphics/fx/wormhole_ring_bright" + (i % 2 == 0 ? 2 : 3) + ".png"), ring.xOff, ring.yOff, wide * ring.xScale * 0.61f, wide * ring.yScale * 0.61f,
+                        ring.angle, Color.WHITE, 1f, true);
+                wide -= step;
+                step *= 0.995f;
+            }
+        }
+
+        /** An active gate in use. */
+        static void gate(float time) throws Exception {
+            float used = Math.min(1f, time), scale = 192f / 256f, size = 256f * scale;
+            Path folder = core.resolve("graphics/stations");
+            Rocks.picture(folder.resolve("gate_starfield.png"), 1.5f, 0, size, size, 0, Color.WHITE, used, false);
+            Rocks.picture(folder.resolve("gate.png"), 0, 0, 192, 192, 0, Color.WHITE, 1f, false);
+            Rocks.picture(folder.resolve("gate_glow_ring_active.png"), 0, 0, size, size, 0, Color.WHITE, 0.87f, true);
+            Rocks.picture(folder.resolve("gate_rays_glow.png"), 1.5f, 0, size, size, 0, Color.WHITE, used, true);
+            Rocks.picture(folder.resolve("gate_glow_concentric.png"), 1.5f, 0, size, size, 0, Color.WHITE, used, true);
+            Rocks.picture(folder.resolve("gate_whirl_glow.png"), 1.5f, 0, size, size, -time * 15f, Color.WHITE, used, true);
+            Rocks.picture(folder.resolve("gate_whirl_glow2.png"), 1.5f, 0, size, size, -time * 20f, Color.WHITE, 0.5f * used, true);
+        }
+
+        /** The static over the whole screen. */
+        static void noise(float brightness, float half, Random random) throws Exception {
+            Rocks.bind(core.resolve("graphics/fx/noise.png"));
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            GL11.glColor4f(40 / 255f, 152 / 255f, 176 / 255f, Math.min(1f, 1.5f * brightness * (0.5f + 0.5f * random.nextFloat())));
+            float u = random.nextFloat(), v = random.nextFloat(), many = TILE / 256f;
+            Rocks.corners(-half, -half, half, half, u, v, u + many, v + many);
         }
     }
 }

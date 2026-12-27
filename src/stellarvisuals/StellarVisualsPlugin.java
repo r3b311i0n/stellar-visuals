@@ -47,6 +47,12 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         if (!LunaCampaignRenderer.hasRendererOfClass(StormRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new StormRenderer());
         }
+        if (!LunaCampaignRenderer.hasRendererOfClass(JumpRenderer.class)) {
+            LunaCampaignRenderer.addTransientRenderer(new JumpRenderer());
+        }
+        if (!Global.getSector().getListenerManager().hasListenerOfClass(JumpScreen.class)) {
+            Global.getSector().getListenerManager().addListener(new JumpScreen(), true); // true: not saved
+        }
         if (!LunaCampaignRenderer.hasRendererOfClass(FieldRenderer.class)) {
             LunaCampaignRenderer.addTransientRenderer(new FieldRenderer());
         }

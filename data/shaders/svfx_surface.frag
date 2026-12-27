@@ -1,8 +1,8 @@
 // The boiling surface of a star. StarSurface puts it behind svfx_common.frag and multiplies it into the disc that the game drew:
 // 0.5 changes nothing, 0 makes black, 1 twice as bright. pos is the place on the disc in star radii, tint the average colour of
 // the star's own picture and not that of its corona, because pictures of other mods can look very different.
-// Yellow, orange and red stars boil in cells: many quick ones on dwarfs, a few huge and slow ones on giants, with small ones inside.
-// White and blue stars have no such cells and only shimmer. Over brown dwarfs drift banks of cloud.
+// Stars boil in cells: many quick ones on dwarfs, a few huge and slow ones on red giants, with small ones inside. On white and blue stars,
+// giants too, they are small and faint. Over brown dwarfs drift banks of cloud.
 
 uniform float radius; // of the star, in units of the map
 uniform float pixel;  // units per pixel
@@ -138,14 +138,17 @@ void main() {
 	p = mat3(2.0, -1.0, 2.0, 2.0, 2.0, -1.0, -1.0, 2.0, 2.0) / 3.0 * p; // askew, or the grid of the noise shows as level and upright edges
 	vec3 offset = vec3(seed * 97.0, seed * 53.0, seed * 31.0) + 40.0;
 
-	// What kind of star it is. Pale stars have much blue, brown dwarfs little red
-	float warm = 1.0 - smoothstep(0.25, 0.60, tint.b);
+	// What kind of star it is. White and blue ones have about as much blue as red or more. Blue alone doesn't tell: one orange star of
+	// Unknown Skies is nearly white. Brown dwarfs have little red
+	float hot = smoothstep(0.82, 0.95, tint.b / max(tint.r, 0.01));
+	float warm = 1.0 - hot;
 	float cloudy = warm * (1.0 - smoothstep(0.52, 0.72, tint.r));
-	float boils = warm - cloudy;
-	float shimmers = 1.0 - warm;
+	float boils = 1.0 - cloudy;
+	// Pictures that are white nearly everywhere can only get darker
+	float bright = smoothstep(mix(0.76, 0.90, hot), mix(0.87, 0.97, hot), tint.g);
 	// Red is full in some pictures of Unknown Skies, or the only colour. They are smooth too, so our lanes are the only ones there
 	float full = warm * max(smoothstep(0.93, 0.97, tint.r), 1.0 - smoothstep(0.0, 0.15, tint.g));
-	float giant = smoothstep(800.0, 1300.0, radius);
+	float giant = warm * smoothstep(800.0, 1300.0, radius);
 
 	float many = mix(8.5, 3.9, giant); // large cells side by side on one radius
 	float lives = LOOP_SECONDS / mix(16.0, 47.0, giant); // the seconds one lives
@@ -181,12 +184,6 @@ void main() {
 		}
 		heat *= boils;
 	}
-	if (shimmers > 0.0) {
-		// Patterns that drift through each other brighten and fade without going anywhere
-		vec3 other = noise3(p * many * mix(4.0, 2.3, giant) + wide * 1.2 + offset.zxy - vec3(time * 0.05, time * 0.05, 0.0)) - 0.5;
-		float mottle = 4.0 * (other.x + 0.6 * fine * close.y + 0.6 * wide.z);
-		heat += shimmers * (mottle + 0.35 * (mottle * mottle - 0.85)); // rather bright glints than dark spots, which would look like bruises
-	}
 	if (cloudy > 0.0) {
 		// Long banks and a thin veil above them, which drifts faster
 		vec3 bank = noise3(drifted(globe, 14.0) * vec3(4.0, 9.0, 4.0) + close * 0.35 + offset + vec3(0.0, 0.0, time * 0.05)) - 0.5;
@@ -207,9 +204,8 @@ void main() {
 	}
 
 	// How much the brightness differs
-	float contrast = boils * mix(mix(0.165, 0.135, smoothstep(0.2, 0.6, tint.g)) + 0.03 * full, mix(0.38, 0.25, full), giant)
-			// Nearly white giants can only get darker, and a strong shimmer would look like stains on them
-			+ shimmers * mix(0.052, mix(0.085, 0.030, smoothstep(0.92, 0.98, tint.g)), giant) + cloudy * 0.12;
+	float contrast = boils * mix(mix(mix(0.165, 0.135, smoothstep(0.2, 0.6, tint.g)) + 0.03 * full, mix(0.38, 0.25, full), giant), mix(0.105, 0.070, smoothstep(0.5, 0.8, tint.r)), hot)
+			+ cloudy * 0.12;
 	// A little darker towards the edge, so that it looks round, and brighter everywhere to make up for that
 	heat = contrast * (heat + 0.14 - 0.4 * smoothstep(0.45, 0.85, r));
 
@@ -217,14 +213,15 @@ void main() {
 	// lose more blue, or pale threads in the picture would turn grey there. Their bright cells gain more red, or dark threads would turn olive
 	vec3 share = tint * vec3(0.2126, 0.7152, 0.0722); // of each colour in the brightness
 	float light = share.r + share.g + share.b;
-	float red = boils * (1.0 - smoothstep(0.42, 0.60, tint.g)); // orange stars too
+	float red = warm * boils * (1.0 - smoothstep(0.42, 0.60, tint.g)); // orange stars too
 	vec3 down = (1.05 - tint) * vec3(1.0 - 0.2 * red, 1.0, 1.0 + 0.5 * red);
 	vec3 up = (1.05 - tint) * vec3(1.0 + 0.7 * red, 1.0, 1.0 + 0.5 * red);
+	down = mix(down, mix(vec3(0.22, 1.0, 2.3), vec3(0.75, 0.42, 0.10), hot), bright); // golden or pale blue lanes, grey ones look like stains
 	down *= light / dot(down, share);
 	up *= light / dot(up, share) * (1.0 - 0.45 * full); // where red is full, brighter only means lemon yellow or flat patches
+	heat -= 0.4 * bright * contrast; // or more of the pattern is cut off at white, with hard edges
 	vec3 change = up * max(heat, 0.0) + down * min(heat, 0.0);
 	// Keeps the average, because brightening adds more than darkening takes away
 	change -= 0.28 * contrast * (up - down) + 0.13 * contrast * contrast * (up * up + down * down);
-	change *= 1.0 - 0.6 * shimmers * smoothstep(0.86, 0.95, tint.r); // nearly white pictures can only get darker
 	gl_FragColor = vec4(clamp(0.5 * exp(change * edge * alpha) + dither(), 0.0, 1.0), 1.0);
 }

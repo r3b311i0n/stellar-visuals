@@ -35,7 +35,7 @@ def planets_of(save):
     def start(tag, attributes):
         path.append(tag)
         text.clear()
-        if tag == "Plnt" and "ref" not in attributes:
+        if "Plnt" in (tag, attributes.get("cl")) and "ref" not in attributes:  # one that is first mentioned elsewhere has another tag
             begun.append((len(path), {}))
 
     def end(tag):

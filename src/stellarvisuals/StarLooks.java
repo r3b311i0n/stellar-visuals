@@ -1,5 +1,6 @@
 package stellarvisuals;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -35,6 +36,10 @@ final class StarLooks {
 
     /** Texture paths of the celestial-only mods: Unknown Skies and Kaleidoscope. */
     private static final List<String> CELESTIAL_MODS = List.of("/US_", "/kaleidoscope/");
+
+    /** The game itself gives this glow to one of its stars, Duzahk. */
+    private static final String DUZAHK_GLOW = "graphics/planets/clouds_banded01.png";
+    private static final Color DUZAHK_GLOW_COLOR = new Color(255, 235, 50, 128);
 
     private static final int MAX_RARE = 3;
 
@@ -142,10 +147,14 @@ final class StarLooks {
         return isForeign(spec.getTexture(), typeDefault.getTexture())
                 || isForeign(spec.getCloudTexture(), typeDefault.getCloudTexture())
                 || isForeign(spec.getCoronaTexture(), typeDefault.getCoronaTexture())
-                || isForeign(spec.getGlowTexture(), typeDefault.getGlowTexture())
+                || (isForeign(spec.getGlowTexture(), typeDefault.getGlowTexture()) && !isDuzahk(spec))
                 || !Objects.equals(spec.getPlanetColor(), typeDefault.getPlanetColor())
                 || !Objects.equals(spec.getAtmosphereColor(), typeDefault.getAtmosphereColor())
                 || !Objects.equals(spec.getCoronaColor(), typeDefault.getCoronaColor());
+    }
+
+    private static boolean isDuzahk(PlanetSpecAPI spec) {
+        return DUZAHK_GLOW.equals(spec.getGlowTexture()) && DUZAHK_GLOW_COLOR.equals(spec.getGlowColor());
     }
 
     private static boolean isForeign(String texture, String typeDefault) {

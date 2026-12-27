@@ -99,19 +99,21 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 
 ## Surfaces of stars
 `StarPainter` gives stars of the same type different pictures and angles, `StarSurface` and `svfx_surface.frag` let the surface boil. `StarSurface` is shared with the preview tool and must not import game classes.
-- Chosen by the user on 2026-12-26: all 11 new pictures, and convection as realistic as possible by kind of star. Yellow and orange stars and red dwarfs are lively, red giants have a few huge, slow cells with strong contrast, white and blue ones only shimmer, brown dwarfs have slow banks of cloud. A first draft with a third less contrast and half the speed looked like a still picture to the user.
+- Chosen by the user on 2026-12-26: all 11 new pictures, and convection as realistic as possible by kind of star. Yellow and orange stars and red dwarfs are lively, red giants have a few huge, slow cells with strong contrast, brown dwarfs have slow banks of cloud. A first draft with a third less contrast and half the speed looked like a still picture to the user.
 - `StarPainter` works like `GiantPainter`: a changed copy through `PlanetCopy`, compared every frame. Only stars with our own picture of their type, about a quarter of all: Unknown Skies has given most others one of their own. Twins in a system never get the same picture if there is another. The choice comes from the star's ID.
 - `make_star_surfaces.py` stops if a picture's average colour is off from its type. That average also comes back from the save test unchanged, because nothing of ours is saved.
 - The shader only multiplies what the game has drawn (`GL_DST_COLOR, GL_SRC_COLOR`, 0.5 changes nothing), so it works on every picture, those of Unknown Skies too. It turns with the star: tilt and pitch come from the drawing object (`PlanetAxis.lean`).
 - `tint` is the average colour of the star's picture, not its corona colour. The shader tells kinds of stars apart by it, and the corona colour took Unknown Skies' stars for the wrong kind.
 - The averages in the last lines of `cells()` belong to exactly that formula. Change only `contrast` for more or less effect, or measure them again, all over the star and not at one place.
 - `cells()` looks at 8 corners of a wide grid instead of 27 places, which made it 2.5 times faster. Its random numbers come from whole numbers (`shuffled`, up to 700), the only ones that are the same on every graphics card, or cuts show between cells. The factors for length and beginning of a life belong together: with others nearly all cells were in step now and then, and the star pulsed.
-- A nearly white picture can only get darker, so a shimmer looks like stains there (one of Unknown Skies' blue giants).
+- All stars boil, those of Unknown Skies too (chosen by the user on 2026-12-27, look approved on a film). White and blue ones only shimmered before, so faintly that the user asked whether it works on Magec. Now they have small cells, blue ones about three quarters and white ones about half as strong as yellow ones, giants too.
+- Three pictures of Unknown Skies are nearly white all over (`Orange_2`, `White_2`, `Blue_2`) and can only get darker. Grey looks like stains there, so their lanes are golden or pale blue (`bright` in the shader). `Orange_2` has so much blue that only blue compared with red shows it isn't a white star.
+- The game itself gives Duzahk's star a glow. `StarLooks.isDuzahk` keeps that from counting as the work of another mod.
 - Stars nod by 8 degrees at most (`NOD`). From 10 on their pole shows, where the game's coarse sphere tears the picture.
 - Multiplying can't add colour. Where a dark cell crosses a pale patch of a red star, the patch turns sand-coloured close up. No full cure was found.
 - Fine detail fades out before it gets smaller than a pixel, or stars flicker while they turn.
 - Preview: `sun:yellow:8:ours`, with `vanilla` for the still picture, `picture-svfx_star_red_giant_2.jpg`, `us-Yellow_2` for one of Unknown Skies, `tilt20`, films with `film12`. `SURFACE=file` tries another shader, `STARS=folder` other pictures.
-- Cost on the test computer at 1920x1080: 0.2 ms for a yellow star at the farthest zoom, up to 1.8 ms if one fills the whole screen, 0.5 ms for white, blue and brown ones.
+- Cost on the test computer at 1920x1080: 0.2 ms for a yellow star at the farthest zoom, up to 1.8 ms if one fills the whole screen, about the same for white and blue ones, 0.5 ms for brown ones.
 
 ## Solar flares and coronas
 `FlareRenderer` draws the wide, faint corona and the flares of normal stars, `FlareRing` holds the rules and the mesh, `svfx_flare.frag` the look. `StripRenderer` hides the game's strips, for magnetic fields too. The bright corona close to the star and the prominences are still `StarRenderer`. `FlareRing` is shared with the preview tool and must not import game classes.

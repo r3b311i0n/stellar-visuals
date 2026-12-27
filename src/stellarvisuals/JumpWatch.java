@@ -49,6 +49,11 @@ final class JumpWatch {
         /** The jump point or gate, null in open space. */
         SectorEntityToken entity;
         float radius;
+        /**
+         * The highest level of the transverse jump so far. The ability stays at 1 for only 0.01 s. If no frame falls into that time, the game
+         * lets the level sink to 0 for a second and jumps only then, and the opening has to wait for the ships.
+         */
+        float wound;
         /** Where the fleet was in the last frame. */
         final Vector2f last = new Vector2f();
         boolean seen;
@@ -112,6 +117,7 @@ final class JumpWatch {
         }
         jump.seen = true;
         jump.last.set(fleet.getLocation());
+        jump.wound = Math.max(jump.wound, level);
         if (jump.place == null) {
             if (jumping && !jump.arrives && !shaking) {
                 return; // it still flies to the jump point
@@ -124,7 +130,7 @@ final class JumpWatch {
             float wanted = JumpFx.radius(JumpFx.Place.SPACE, reach);
             jump.radius = jump.radius == 0f ? wanted : jump.radius + (wanted - jump.radius) * Math.min(1f, 3f * seconds);
         }
-        fx.opening(jump, jump.place, middle.x, middle.y, jump.radius, jumping ? 1f : JumpFx.WOUND_UP * level, light);
+        fx.opening(jump, jump.place, middle.x, middle.y, jump.radius, jumping ? 1f : JumpFx.WOUND_UP * jump.wound, light);
         if (jumping) {
             for (FleetMemberViewAPI view : fleet.getViews()) {
                 if (view instanceof CampaignFleetMemberView ship && !view.getMember().isFighterWing()) {

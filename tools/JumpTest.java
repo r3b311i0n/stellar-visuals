@@ -18,6 +18,7 @@ import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.JumpPointAPI;
 import com.fs.starfarer.api.campaign.JumpPointAPI.JumpDestination;
 import com.fs.starfarer.api.campaign.LocationAPI;
+import com.fs.starfarer.api.campaign.NascentGravityWellAPI;
 import com.fs.starfarer.api.campaign.OrbitAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.characters.AbilityPlugin;
@@ -25,7 +26,11 @@ import com.fs.starfarer.api.combat.MutableStat;
 import com.fs.starfarer.api.combat.ShipAPI.HullSize;
 import com.fs.starfarer.api.fleet.FleetMemberViewAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import com.fs.starfarer.api.impl.campaign.abilities.BaseAbilityPlugin;
+import com.fs.starfarer.api.impl.campaign.abilities.FractureJumpAbility;
+import com.fs.starfarer.api.loading.AbilitySpecAPI;
 import com.fs.starfarer.campaign.BaseLocation;
+import com.fs.starfarer.campaign.CampaignClock;
 import com.fs.starfarer.campaign.CampaignEngine;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
@@ -73,6 +78,7 @@ public class JumpTest {
         }
         withinOneSystem();
         windUp();
+        ability(args[0].split(","));
         unseen();
         System.out.println("> " + good + " right, " + bad + " wrong");
     }
@@ -231,6 +237,55 @@ public class JumpTest {
             step(null, 0, fleet);
         }
         check(watch.fx.openings.size() == 1 && watch.fx.openings.get(0).open == open && watch.fx.openings.get(0).age == age, "something moved during a pause");
+    }
+
+    /**
+     * The game's own ability winds up and starts the jump. It stays wound up for only 0.01 s. If no frame falls into that time, it winds down
+     * for a second first and jumps then, and the opening has to wait for the ships.
+     *
+     * @param days its line in the game's abilities.csv: winding up, staying, winding down
+     */
+    private static void ability(String[] days) throws Exception {
+        int late = 0, all = 0;
+        for (int kind = 0; kind < 40; kind++) {
+            boolean player = kind % 2 == 0;
+            int fast = kind < 20 ? 1 : 3;
+            float first = kind / 2 % 10 / 10f;
+            scene = "The game's transverse jump, " + (player ? "the player" : "another fleet") + (fast == 1 ? "" : ", sped up") + ", begun " + first + " frames before the first one";
+            Place hyper = place(true), system = start();
+            hyper.wells.add(well(token(system, 300f, 300f, 100f, false, false)));
+            engine.where = hyper;
+            Fleet fleet = fleet(hyper, 0f, 0f, 4, player);
+            fleet.ability = new Transverse(fleet, days);
+            fleet.ability.activate();
+            fleet.ability.advance(first * DT);
+            Record out = new Record(), in = new Record();
+            float widest = 0f, before = 0f, back = 0f;
+            boolean faded = false;
+            for (int i = 0; i < 3000 && (engine.script == null || !engine.script.isDone()); i++) {
+                step(engine.script, fast, fleet);
+                (engine.where == hyper ? out : in).look(fast);
+                if (engine.script == null) {
+                    faded |= fleet.ability.getLevel() < before - 0.1f;
+                    before = Math.max(before, fleet.ability.getLevel());
+                }
+                if (fleet.where == hyper && !watch.fx.openings.isEmpty()) {
+                    float now = watch.fx.openings.get(watch.fx.openings.size() - 1).open;
+                    widest = Math.max(widest, now);
+                    back = Math.max(back, widest - now);
+                }
+            }
+            all++;
+            late += faded ? 1 : 0;
+            check(engine.script != null && engine.script.isDone(), "the jump never ended");
+            check(end(fleet, engine.where == hyper ? out : in) < 1.1f, "its light stayed");
+            check(back == 0f, "the opening closed by " + back + " before the ships were gone");
+            out.expect(4, 0, 1, JumpFx.Place.SPACE);
+            in.expect(0, player ? 4 : 0, player ? 1 : 0, JumpFx.Place.SPACE);
+        }
+        System.out.println("> The game's ability wound down before the jump in " + late + " of " + all + " cases");
+        scene = "The game's transverse jump";
+        check(late > 0 && late < all, "both ways to jump should come up");
     }
 
     private static void unseen() throws Exception {
@@ -425,8 +480,43 @@ public class JumpTest {
         return (EveryFrameScript) script.newInstance(engine, delay, fleet, aim, from, fleet.player);
     }
 
+    /** The game's own, only without its costs and the abilities it gets in the way of. */
+    static class Transverse extends FractureJumpAbility {
+        Transverse(Fleet fleet, String[] days) throws ReflectiveOperationException {
+            entity = fleet;
+            set(BaseAbilityPlugin.class, this, "spec", JumpTest.<AbilitySpecAPI>pretend(AbilitySpecAPI.class, (name, a) -> switch (name) {
+                case "getActivationDays" -> Float.parseFloat(days[0]);
+                case "getDurationDays" -> Float.parseFloat(days[1]);
+                case "getDeactivationDays" -> Float.parseFloat(days[2]);
+                case "getDeactivationCooldown" -> 1f;
+                case "getUIOn", "getUIOff", "getUILoop", "getWorldOn", "getWorldOff", "getWorldLoop" -> null;
+                default -> missing(name);
+            }));
+        }
+
+        @Override
+        public boolean isUsable() {
+            return true;
+        }
+
+        @Override
+        protected String getActivationText() {
+            return null;
+        }
+
+        @Override
+        protected void interruptIncompatible() {
+        }
+
+        @Override
+        protected void disableIncompatible() {
+        }
+    }
+
     static class Engine extends CampaignEngine {
         BaseLocation where;
+        /** The jump that the ability began. */
+        EveryFrameScript script;
 
         Engine() {
             throw new IllegalStateException();
@@ -443,6 +533,34 @@ public class JumpTest {
         }
 
         @Override
+        public CampaignClock getClock() {
+            return CLOCK;
+        }
+
+        @Override
+        public void reportPlayerActivatedAbility(AbilityPlugin ability, Object with) {
+        }
+
+        @Override
+        public void reportPlayerDeactivatedAbility(AbilityPlugin ability, Object with) {
+        }
+
+        @Override
+        public EveryFrameScript addPing(SectorEntityToken at, String kind) {
+            return null;
+        }
+
+        @Override
+        public void doHyperspaceTransition(CampaignFleetAPI fleet, SectorEntityToken from, JumpDestination to) {
+            check(script == null, "the ability jumped twice");
+            try {
+                script = jump((Fleet) fleet, from, to.getDestination(), 0f);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
         public void reportFleetJumped(CampaignFleetAPI fleet, SectorEntityToken from, JumpDestination to) {
         }
     }
@@ -450,7 +568,7 @@ public class JumpTest {
     /** The constructors of the game's classes need a running game, so these are made without one and filled by hand. */
     static class Place extends BaseLocation {
         List<CampaignFleetAPI> fleets;
-        List<SectorEntityToken> points, gates;
+        List<SectorEntityToken> points, gates, wells;
         boolean hyper;
 
         Place() {
@@ -484,6 +602,17 @@ public class JumpTest {
         }
 
         @Override
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        public List getEntities(Class type) {
+            return type == NascentGravityWellAPI.class ? wells : List.of();
+        }
+
+        @Override
+        public SectorEntityToken createToken(float x, float y) {
+            return token(this, x, y, 0f, false, false);
+        }
+
+        @Override
         public boolean isHyperspace() {
             return hyper;
         }
@@ -499,6 +628,7 @@ public class JumpTest {
         place.fleets = new ArrayList<>();
         place.points = new ArrayList<>();
         place.gates = new ArrayList<>();
+        place.wells = new ArrayList<>();
         place.hyper = hyper;
         return place;
     }
@@ -515,15 +645,30 @@ public class JumpTest {
         });
     }
 
+    /** A gravity well in the middle of hyperspace that leads to a planet. */
+    private static SectorEntityToken well(SectorEntityToken planet) {
+        return JumpTest.<SectorEntityToken>pretend(NascentGravityWellAPI.class, (name, a) -> switch (name) {
+            case "getLocation" -> new Vector2f();
+            case "getRadius" -> 50f;
+            case "getTarget" -> planet;
+            default -> missing(name);
+        });
+    }
+
     static class Fleet extends CampaignFleet {
         Vector2f at, aim;
         BaseLocation where;
+        /** Null if the test sets the level itself. */
+        Transverse ability;
         List<Ship> ships;
         boolean player, hidden, jumping;
         float sensor, contact, level;
         JumpDestination to;
 
         void move() {
+            if (ability != null) {
+                ability.advance(DT);
+            }
             if (aim != null) { // about as fast as a fleet
                 float far = (float) Math.hypot(aim.x - at.x, aim.y - at.y), way = Math.min(far, 300f * DT);
                 if (far > 0f) {
@@ -595,6 +740,25 @@ public class JumpTest {
         }
 
         @Override
+        public void setVelocity(float x, float y) {
+        }
+
+        @Override
+        public float getAcceleration() {
+            return 0f;
+        }
+
+        @Override
+        public boolean isInHyperspace() {
+            return where.isHyperspace();
+        }
+
+        @Override
+        public boolean isVisibleToPlayerFleet() {
+            return true;
+        }
+
+        @Override
         public boolean isInCurrentLocation() {
             return where == engine.where;
         }
@@ -655,7 +819,7 @@ public class JumpTest {
 
         @Override
         public AbilityPlugin getAbility(String id) {
-            return !id.equals("fracture_jump") ? null : pretend(AbilityPlugin.class, (name, a) -> switch (name) {
+            return !id.equals("fracture_jump") ? null : ability != null ? ability : pretend(AbilityPlugin.class, (name, a) -> switch (name) {
                 case "isInProgress" -> level > 0f;
                 case "getLevel" -> level;
                 default -> missing(name);
@@ -817,6 +981,7 @@ public class JumpTest {
     private static final O00o HULL = make(Hull.class);
     private static final com.fs.starfarer.loading.specs.B STYLE = make(com.fs.starfarer.loading.specs.B.class);
     private static final Stats STATS = make(Stats.class);
+    private static final CampaignClock CLOCK = new CampaignClock();
     private static final com.fs.starfarer.campaign.util.A INDICATOR = make(com.fs.starfarer.campaign.util.A.class);
 
     static {

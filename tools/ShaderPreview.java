@@ -3993,7 +3993,10 @@ public class ShaderPreview {
                     for (int r = 2; r < armour[c].length - 2; r++) {
                         float left = (leftOf - c - 0.5f) * cell, forward = (r - below + 0.5f) * cell;
                         float size = Math.max(40f, 1.5f * cell) * (1f + 0.5f * random.nextFloat());
-                        int column = random.nextInt(2), row = random.nextInt(3), s = (int) (size / 2);
+                        int column = random.nextInt(2), s = (int) (size / 2);
+                        // Rows from the top: holes, cracks, burns. A quarter of the cracks turns into holes, then a quarter of all into burns
+                        int row = random.nextFloat() > 0.75f ? 0 : 1;
+                        row = random.nextFloat() > 0.75f ? 2 : row;
                         double turn = Math.PI * 2 * random.nextFloat();
                         if (armour[c][r] >= 0.9f) {
                             continue;

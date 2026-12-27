@@ -41,7 +41,7 @@ def main():
     check((ROOT / "changelog.txt").read_text("utf-8").startswith(f"Version {version}\n"), f"changelog.txt doesn't begin with Version {version}")
     newest = int(git("log", "-1", "--format=%ct", "--", "src"))
     check(int(git("log", "-1", "--format=%ct", "--", "jars")) >= newest, "src was committed after the jar, build again")
-    check(set(git("log", "--format=%an <%ae>|%cn <%ce>").decode().replace("|", "\n").split("\n")) - {""} == {"r3b311i0n <r3b311i0n@noreply.invalid>"},
+    check(set(git("log", "--format=%an <%ae>|%cn <%ce>").decode().replace("|", "\n").split("\n")) - {""} == {"r3b311i0n <10097295+r3b311i0n@users.noreply.github.com>"},
           "a commit has another name or email than r3b311i0n")
 
     files = [name for name in git("ls-files", "-z").decode().split("\0") if name and not name.startswith(LEAVE_OUT)]

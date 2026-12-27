@@ -1,5 +1,7 @@
 package stellarvisuals;
 
+import java.util.Random;
+
 /**
  * Where each picture is in the sheets from tools/make_effects.py. A tile is one number made of its column, its row and
  * its width, counted in quarters of the sheet from the upper left corner.
@@ -21,7 +23,7 @@ final class FxTiles {
     static final int FLASH = tile(0, 2, 2);
     static final int RING = tile(2, 2, 2);
 
-    static final int SMOKE_PUFFS = 4;
+    private static final int SMOKE_PUFFS = 4;
     static final int FIRE_PUFFS = 16;
 
     private FxTiles() {
@@ -31,8 +33,9 @@ final class FxTiles {
         return column | row << 4 | width << 8;
     }
 
-    /** From svfx_fx_smoke.png. */
-    static int smoke(int number) {
+    /** Any of those in svfx_fx_smoke.png. */
+    static int smoke(Random random) {
+        int number = random.nextInt(SMOKE_PUFFS);
         return tile(number % 2 * 2, number / 2 * 2, 2);
     }
 

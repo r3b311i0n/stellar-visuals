@@ -1,12 +1,15 @@
 package stellarvisuals;
 
+import java.util.List;
+
 import com.fs.starfarer.api.combat.BoundsAPI;
 import com.fs.starfarer.api.combat.ShipAPI;
+import com.fs.starfarer.api.combat.WeaponAPI;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * What our effects ask about a ship in battle: how visible it is, whether it is made of metal, how a place on it moves, and
- * which way its outline faces there. Only reads. HullSpots keeps marks in their place on a hull, but must not know the game.
+ * What our effects ask about a ship in battle: how visible it is, whether it is made of metal, which guns are knocked out, how a
+ * place on it moves, and which way its outline faces there. Only reads. HullSpots keeps marks in their place on a hull, but must not know the game.
  */
 final class Hull {
 
@@ -14,6 +17,8 @@ final class Hull {
     private static final float MIDDLE = 40f;
     /** Hits further inside the hull than this get no help from its outline. */
     private static final float NEAR_EDGE = 25f;
+    /** Ships that are less visible than this get no new smoke. */
+    private static final float VISIBLE = 0.9f;
 
     private Hull() {
     }
@@ -27,6 +32,11 @@ final class Hull {
             return Math.min(1f, ship.getCombinedAlphaMult());
         }
         return Math.min(1f, ship.getAlphaMult() * ship.getExtraAlphaMult() * ship.getExtraAlphaMult2());
+    }
+
+    /** Fog of war is no reason: the game draws ships in it too. */
+    static boolean isHidden(ShipAPI ship) {
+        return ship.isPhased() || ship.isDoNotRender() || ship.isDoNotRenderSprite() || alpha(ship) < VISIBLE;
     }
 
     /** Dwellers have no hull that could glow or burn. The game leaves out its own debris and explosions for such ships. */
@@ -180,6 +190,29 @@ final class Hull {
             }
         }
         return crossed == 0 ? 0f : crossed % 2 == 1 ? first : second - first;
+    }
+
+    /** @return x and y of both ends of each side, forward and to the left of the ship's centre. Nothing if it has no outline */
+    static float[] outline(ShipAPI ship) {
+        BoundsAPI bounds = ship.getExactBounds();
+        List<BoundsAPI.SegmentAPI> sides = bounds == null ? List.of() : bounds.getOrigSegments();
+        float[] outline = new float[4 * sides.size()];
+        int n = 0;
+        for (BoundsAPI.SegmentAPI side : sides) {
+            outline[n++] = side.getP1().x;
+            outline[n++] = side.getP1().y;
+            outline[n++] = side.getP2().x;
+            outline[n++] = side.getP2().y;
+        }
+        return outline;
+    }
+
+    /**
+     * Scripts of some alien weapons switch off guns that have no damage. Guns that are out for good, for example of ships in a
+     * very bad state, don't smoke with GraphicsLib either.
+     */
+    static boolean isOut(WeaponAPI weapon) {
+        return weapon.isDisabled() && !weapon.isForceDisabled() && !weapon.isPermanentlyDisabled();
     }
 
     /** Moves the marks to where their ships are now. Call it before they are drawn. */

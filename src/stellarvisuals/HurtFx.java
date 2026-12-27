@@ -21,7 +21,7 @@ public final class HurtFx {
     /** How soon a puff gets slower. Much sooner, and smoke would gather into a ball beside a ship that stands still. */
     private static final float SLOWDOWN = 0.45f;
     /** The pictures of smoke only fill about half of their tile. */
-    private static final float TILE = 1.8f;
+    static final float TILE = 1.8f;
 
     public enum Size {
         FRIGATE(2, 1.6f, 9f, 30f, 0.20f, 28f),
@@ -70,32 +70,39 @@ public final class HurtFx {
      * @param speed the same as one number
      */
     void smoulder(HurtPlaces.Place place, WeaponFx.Spot spot, float speed, Size size, float seconds) {
-        float slow = Math.max(0f, Math.min(1f, (TOO_FAST - speed) / (TOO_FAST - FAST)));
+        float slow = slow(speed);
         float puffs = Math.min(MOST_PUFFS, PUFFS + Math.max(0f, speed - STEADY) / 12f) * slow;
-        for (int i = due(place, SMOKE, puffs, seconds, smoke); i > 0; i--) {
+        for (int i = smoke.due(place.due, SMOKE, puffs * place.strength * seconds, between(0.7f, 1.3f)); i > 0; i--) {
             puff(spot, size, place.strength * slow);
         }
-        for (int i = due(place, GLOW, GLOWS, seconds, glow.pool); i > 0; i--) {
+        for (int i = glow.pool.due(place.due, GLOW, GLOWS * place.strength * seconds, between(0.7f, 1.3f)); i > 0; i--) {
             hotMetal(spot, size, place.strength);
         }
     }
 
-    /** How many are due now. Never more than there is room for: a missing puff is less noticeable than an old one that vanishes. */
-    private int due(HurtPlaces.Place place, int part, float perSecond, float seconds, FxPool pool) {
-        place.due[part] += perSecond * place.strength * seconds * pool.room(0f) * between(0.7f, 1.3f);
-        int whole = (int) place.due[part];
-        place.due[part] -= whole;
-        return Math.min(whole, pool.capacity - pool.alive());
+    /** Share of the smoke that is left at this speed. For GunSmoke too. */
+    static float slow(float speed) {
+        return Math.max(0f, Math.min(1f, (TOO_FAST - speed) / (TOO_FAST - FAST)));
+    }
+
+    /**
+     * How a puff leaves the ship, gets slower and wider. For GunSmoke too.
+     *
+     * @param from  width at the start, without the empty edge of the picture
+     * @param scale of the width at the start, so that no two are the same
+     */
+    static void drift(FxPool smoke, int p, WeaponFx.Spot spot, float direction, float speed, float from, float to, float scale) {
+        smoke.push(p, direction, speed, SLOWDOWN);
+        smoke.speedX[p] += DRAGGED * spot.driftX();
+        smoke.speedY[p] += DRAGGED * spot.driftY();
+        smoke.size[p] = TILE * from * scale;
+        smoke.growth[p] = TILE * (to - from) * SLOWDOWN / (1f - (float) Math.exp(-SLOWDOWN * smoke.life[p]));
     }
 
     private void puff(WeaponFx.Spot spot, Size size, float share) {
         float life = size.seconds * between(0.8f, 1.2f), direction = spot.direction() + between(-0.35f, 0.35f);
-        int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x() + between(-3f, 3f), spot.y() + between(-3f, 3f), 0f, 0f, 0f, life);
-        smoke.push(p, direction, size.speed * between(0.8f, 1.2f), SLOWDOWN);
-        smoke.speedX[p] += DRAGGED * spot.driftX();
-        smoke.speedY[p] += DRAGGED * spot.driftY();
-        smoke.size[p] = TILE * size.from * between(0.85f, 1.15f);
-        smoke.growth[p] = TILE * (size.to - size.from) * SLOWDOWN / (1f - (float) Math.exp(-SLOWDOWN * life));
+        int p = smoke.add(FxTiles.smoke(random), spot.x() + between(-3f, 3f), spot.y() + between(-3f, 3f), 0f, 0f, 0f, life);
+        drift(smoke, p, spot, direction, size.speed * between(0.8f, 1.2f), size.from, size.to, between(0.85f, 1.15f));
         smoke.angle[p] = between(0f, 360f);
         smoke.spin[p] = between(-25f, 25f);
         smoke.rise[p] = 0.25f;

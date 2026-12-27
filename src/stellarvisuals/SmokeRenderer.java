@@ -3,14 +3,12 @@ package stellarvisuals;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.ArmorGridAPI;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
-import com.fs.starfarer.api.combat.BoundsAPI;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.ShipAPI;
@@ -27,10 +25,6 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     /** Above all ships and their shields, but below fighters, missiles, shots and the marks for friend and foe. */
     private static final CombatEngineLayers LAYER = CombatEngineLayers.CONTRAILS_LAYER;
 
-    /** Ships with more hull than this are of no interest. Their smoke starts below it, see HurtPlaces. */
-    private static final float INTERESTING = 0.5f;
-    /** Ships that are less visible than this get no new smoke. */
-    private static final float VISIBLE = 0.9f;
 
     private final CombatEngineAPI engine;
     private final HurtFx fx;
@@ -75,7 +69,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
             int places = 0;
             for (ShipAPI ship : engine.getShips()) {
                 if (!ships.containsKey(ship)) {
-                    if (ship.getHullLevel() >= INTERESTING || !ship.isAlive() || ship.isPiece()) {
+                    if (ship.getHullLevel() >= HurtPlaces.SMOKES || !ship.isAlive() || ship.isPiece()) {
                         continue;
                     }
                     HurtPlaces found = canSmoke(ship) ? places(ship) : null;
@@ -85,7 +79,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                 HurtPlaces all = ships.get(ship);
                 if (all != null) {
                     ArmorGridAPI armour = ship.getArmorGrid();
-                    all.advance(amount, isHidden(ship), ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()),
+                    all.advance(amount, Hull.isHidden(ship), ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()),
                             ship.getHullLevel(), armour.getGrid(), armour.getMaxArmorInCell(), weaponsSmoke ? (x, y) -> isAtSmokingWeapon(ship, x, y) : null, fx);
                     if (all.smoking() > 0) {
                         places += all.smoking();
@@ -106,21 +100,6 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         return !BlastWatch.isAlien(ship.getHullSpec()::hasTag);
     }
 
-    /** @return x and y of both ends of each side, forward and to the left of the ship's centre. Nothing if it has no outline */
-    static float[] outline(ShipAPI ship) {
-        BoundsAPI bounds = ship.getExactBounds();
-        List<BoundsAPI.SegmentAPI> sides = bounds == null ? List.of() : bounds.getOrigSegments();
-        float[] outline = new float[4 * sides.size()];
-        int n = 0;
-        for (BoundsAPI.SegmentAPI side : sides) {
-            outline[n++] = side.getP1().x;
-            outline[n++] = side.getP1().y;
-            outline[n++] = side.getP2().x;
-            outline[n++] = side.getP2().y;
-        }
-        return outline;
-    }
-
     /** @return null if it has no proper outline */
     private static HurtPlaces places(ShipAPI ship) {
         HurtFx.Size size = switch (ship.getHullSize()) {
@@ -131,19 +110,14 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         };
         ArmorGridAPI armour = ship.getArmorGrid();
         float[][] cells = armour.getGrid();
-        HurtPlaces places = new HurtPlaces(ship, size, ship.isStationModule(), outline(ship), cells.length, cells[0].length, armour.getLeftOf(),
+        HurtPlaces places = new HurtPlaces(ship, size, ship.isStationModule(), Hull.outline(ship), cells.length, cells[0].length, armour.getLeftOf(),
                 armour.getBelow(), armour.getCellSize(), ship.getId().hashCode());
         return places.canSmoke() ? places : null;
     }
 
-    /** Fog of war is no reason: the game draws ships in it too. */
-    static boolean isHidden(ShipAPI ship) {
-        return ship.isPhased() || ship.isDoNotRender() || ship.isDoNotRenderSprite() || Hull.alpha(ship) < VISIBLE;
-    }
-
     private static boolean isAtSmokingWeapon(ShipAPI ship, float x, float y) {
         for (WeaponAPI weapon : ship.getAllWeapons()) {
-            if (GunSmokeRenderer.isOut(weapon)) {
+            if (Hull.isOut(weapon)) {
                 float reach = switch (weapon.getSize()) { case SMALL -> 25f; case MEDIUM -> 35f; case LARGE -> 55f; };
                 if (Math.hypot(weapon.getLocation().x - x, weapon.getLocation().y - y) < reach) {
                     return true;

@@ -193,6 +193,21 @@ public final class FxPool {
         return used <= CROWDED ? 1f : 1f - (1f - whenFull) * (used - CROWDED) / (1f - CROWDED);
     }
 
+    /**
+     * For places that give off particles all the time: how many are due now. Never more than there is room for: a missing one is
+     * less noticeable than an old one that vanishes.
+     *
+     * @param rest   parts of a particle that have added up so far, for each kind
+     * @param amount how many there would be with plenty of room
+     * @param luck   around 1, so that they don't come in step
+     */
+    int due(float[] rest, int kind, float amount, float luck) {
+        rest[kind] += amount * room(0f) * luck;
+        int whole = (int) rest[kind];
+        rest[kind] -= whole;
+        return Math.min(whole, capacity - alive);
+    }
+
     /** Index of the n-th oldest particle. Drawing in this order keeps older ones below newer ones. */
     int oldest(int n) {
         return order[n];

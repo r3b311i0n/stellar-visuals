@@ -17,6 +17,10 @@ public final class FxBatch {
     private static final float[][] GLOWING = {{0.02f, 0.045f, 0.038f, 0.034f}, {0.15f, 0.24f, 0.115f, 0.042f}, {0.30f, 0.74f, 0.345f, 0.080f},
             {0.45f, 1f, 0.54f, 0.135f}, {0.63f, 1f, 0.73f, 0.31f}, {0.84f, 1f, 0.89f, 0.62f}, {1.05f, 1f, 0.985f, 0.94f}};
 
+    /** The middle of the glow picture makes a soft band: where across the sheet that line is, its lower end, and how long it is. */
+    private static final float BAND = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW), BAND_LOW = FxTiles.bottom(FxTiles.GLOW),
+            BAND_LONG = FxTiles.width(FxTiles.GLOW);
+
     private final FloatBuffer colour = BufferUtils.createFloatBuffer(4);
     /** Of a glow at a shield: at most this many steps, and direction and light at each corner. */
     private static final int STEPS = 40;
@@ -317,10 +321,9 @@ public final class FxBatch {
         if (age - burns >= lasts || isOutside(t.x[i], t.y[i], head + t.thick[i])) {
             return;
         }
-        float oldest = Math.max(0f, age - lasts), alpha = t.alpha[i];
+        float oldest = Math.max(0f, age - lasts);
         float cos = (float) Math.cos(t.direction[i]), sin = (float) Math.sin(t.direction[i]);
-        float centre = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW), low = FxTiles.bottom(FxTiles.GLOW);
-        float lastX = 0f, lastY = 0f, lastSideX = 0f, lastSideY = 0f, lastAlong = 0f, lastOver = 0f, lastHeat = 0f;
+        float lastX = 0f, lastY = 0f, lastSideX = 0f, lastSideY = 0f, lastAlong = 0f;
         for (int n = 0; n <= Blaze.STEPS; n++) {
             float back = 1f - n / (float) Blaze.STEPS;
             float then = newest - (newest - oldest) * back * back; // when the piece was there. Closer together at the piece
@@ -332,19 +335,20 @@ public final class FxBatch {
                     + 0.7f * (float) Math.sin(13.7f * at / t.thrown[i] + 3f * t.seed[i]));
             float x = t.x[i] + at * cos - sway * sin, y = t.y[i] + at * sin + sway * cos, sideX = -sin * wide, sideY = cos * wide;
             float along = at / (11f * t.thick[i]), heat = t.heat[i] * trailHeat(over) * (1f - 0.30f * burnt);
+            if (n > 0) { // still in the colour of the last step
+                corner(plain, lastX + lastSideX, lastY + lastSideY, lastAlong, 1f);
+                corner(plain, lastX - lastSideX, lastY - lastSideY, lastAlong, -1f);
+            }
+            burn(plain, heat, over, t.seed[i], 0f, 1f, 1f);
             if (n > 0) {
-                corner(plain, lastX + lastSideX, lastY + lastSideY, lastAlong, 1f, centre, low, lastHeat, lastOver, t.seed[i], 0f, 1f, alpha);
-                corner(plain, lastX - lastSideX, lastY - lastSideY, lastAlong, -1f, centre, low, lastHeat, lastOver, t.seed[i], 0f, 1f, alpha);
-                corner(plain, x - sideX, y - sideY, along, -1f, centre, low, heat, over, t.seed[i], 0f, 1f, alpha);
-                corner(plain, x + sideX, y + sideY, along, 1f, centre, low, heat, over, t.seed[i], 0f, 1f, alpha);
+                corner(plain, x - sideX, y - sideY, along, -1f);
+                corner(plain, x + sideX, y + sideY, along, 1f);
             }
             lastX = x;
             lastY = y;
             lastSideX = sideX;
             lastSideY = sideY;
             lastAlong = along;
-            lastOver = over;
-            lastHeat = heat;
         }
         drawn++;
     }
@@ -356,19 +360,19 @@ public final class FxBatch {
         }
         float over = r.age[i] / r.life[i], inner = Math.max(0f, outer - r.deep[i] * (0.35f + 0.65f * outer / r.to[i]));
         float heat = r.heat[i] * (1f - 0.55f * (float) Math.sqrt(over));
-        float centre = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW), low = FxTiles.bottom(FxTiles.GLOW);
-        float cos = 1f, sin = 0f, along = 0f, strong = strength(r.seed[i], 0f);
+        float cos = 1f, sin = 0f, along = 0f;
+        burn(plain, heat, over, r.seed[i], 1f, strength(r.seed[i], 0f), r.alpha[i]);
         for (int n = 1; n <= Blaze.CORNERS; n++) {
-            float turn = (float) (2 * Math.PI * n / Blaze.CORNERS), nextStrong = strength(r.seed[i], turn);
+            float turn = (float) (2 * Math.PI * n / Blaze.CORNERS);
             float nextCos = (float) Math.cos(turn), nextSin = (float) Math.sin(turn), next = Blaze.AROUND * n / (float) Blaze.CORNERS;
-            corner(plain, r.x[i] + inner * cos, r.y[i] + inner * sin, along, -1f, centre, low, heat, over, r.seed[i], 1f, strong, r.alpha[i]);
-            corner(plain, r.x[i] + outer * cos, r.y[i] + outer * sin, along, 1f, centre, low, heat, over, r.seed[i], 1f, strong, r.alpha[i]);
-            corner(plain, r.x[i] + outer * nextCos, r.y[i] + outer * nextSin, next, 1f, centre, low, heat, over, r.seed[i], 1f, nextStrong, r.alpha[i]);
-            corner(plain, r.x[i] + inner * nextCos, r.y[i] + inner * nextSin, next, -1f, centre, low, heat, over, r.seed[i], 1f, nextStrong, r.alpha[i]);
+            corner(plain, r.x[i] + inner * cos, r.y[i] + inner * sin, along, -1f);
+            corner(plain, r.x[i] + outer * cos, r.y[i] + outer * sin, along, 1f);
+            burn(plain, heat, over, r.seed[i], 1f, strength(r.seed[i], turn), r.alpha[i]);
+            corner(plain, r.x[i] + outer * nextCos, r.y[i] + outer * nextSin, next, 1f);
+            corner(plain, r.x[i] + inner * nextCos, r.y[i] + inner * nextSin, next, -1f);
             cos = nextCos;
             sin = nextSin;
             along = next;
-            strong = nextStrong;
         }
         drawn++;
     }
@@ -379,14 +383,20 @@ public final class FxBatch {
         return (float) Math.max(0, Math.min(1, sum));
     }
 
-    private void corner(boolean plain, float x, float y, float along, float across, float centre, float low, float heat, float over,
-                        float seed, float kind, float strong, float alpha) {
+    /** Colour and heat of all corners of a trail or a wall that follow, until the next call. */
+    private void burn(boolean plain, float heat, float over, float seed, float kind, float strong, float alpha) {
         if (plain) {
             hot(heat, 0.6f * alpha * strong * (1f - over));
-            GL11.glTexCoord2f(centre, low + (0.5f + 0.5f * across) * FxTiles.width(FxTiles.GLOW));
         } else {
             GL11.glColor4f(strong, 1f, 1f, Math.min(1f, alpha * alphaMult));
             GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, heat, over, seed, kind);
+        }
+    }
+
+    private static void corner(boolean plain, float x, float y, float along, float across) {
+        if (plain) {
+            GL11.glTexCoord2f(BAND, BAND_LOW + (0.5f + 0.5f * across) * BAND_LONG);
+        } else {
             GL11.glTexCoord2f(along, across);
         }
         GL11.glVertex2f(x, y);
@@ -407,18 +417,17 @@ public final class FxBatch {
     }
 
     private void band(float x, float y, float inner, float outer, float from, float to, float alpha, float over) {
-        float u = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW);
-        float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW), v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
+        float v0 = BAND_LOW + from * BAND_LONG, v1 = BAND_LOW + to * BAND_LONG;
         GL11.glColor4f(1f, mix(0.96f, 0.66f, over), mix(0.86f, 0.34f, over), Math.min(1f, alpha * alphaMult));
         float cos = 1f, sin = 0f, start = Math.max(0f, inner);
         for (int n = 1; n <= Blaze.CORNERS; n++) {
             float turn = (float) (2 * Math.PI * n / Blaze.CORNERS), nextCos = (float) Math.cos(turn), nextSin = (float) Math.sin(turn);
-            GL11.glTexCoord2f(u, v0);
+            GL11.glTexCoord2f(BAND, v0);
             GL11.glVertex2f(x + start * cos, y + start * sin);
-            GL11.glTexCoord2f(u, v1);
+            GL11.glTexCoord2f(BAND, v1);
             GL11.glVertex2f(x + outer * cos, y + outer * sin);
             GL11.glVertex2f(x + outer * nextCos, y + outer * nextSin);
-            GL11.glTexCoord2f(u, v0);
+            GL11.glTexCoord2f(BAND, v0);
             GL11.glVertex2f(x + start * nextCos, y + start * nextSin);
             cos = nextCos;
             sin = nextSin;
@@ -457,15 +466,13 @@ public final class FxBatch {
 
     /** @param from where across the glow picture the inner side is, from 0 to 1 */
     private void arc(ShieldArcs arcs, int i, int steps, float inner, float outer, float from, float to, float white) {
-        float u = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW);
-        float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW);
-        float v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
+        float v0 = BAND_LOW + from * BAND_LONG, v1 = BAND_LOW + to * BAND_LONG;
         GL11.glBegin(GL11.GL_QUAD_STRIP);
         for (int n = 0; n <= steps; n++) {
             GL11.glColor4f(mix(arcs.red[i], 1f, white), mix(arcs.green[i], 1f, white), mix(arcs.blue[i], 1f, white), arcLight[n]);
-            GL11.glTexCoord2f(u, v0);
+            GL11.glTexCoord2f(BAND, v0);
             GL11.glVertex2f(arcs.x[i] + inner * arcCos[n], arcs.y[i] + inner * arcSin[n]);
-            GL11.glTexCoord2f(u, v1);
+            GL11.glTexCoord2f(BAND, v1);
             GL11.glVertex2f(arcs.x[i] + outer * arcCos[n], arcs.y[i] + outer * arcSin[n]);
         }
         GL11.glEnd();
@@ -482,8 +489,7 @@ public final class FxBatch {
             return 0f;
         }
         float width = pool.width(i);
-        float reach = width * 0.71f; // to the corner
-        return pool.x[i] + reach < left || pool.x[i] - reach > right || pool.y[i] + reach < bottom || pool.y[i] - reach > top ? 0f : width;
+        return isOutside(pool.x[i], pool.y[i], width * 0.71f) ? 0f : width; // to the corner
     }
 
     private void quad(FxPool pool, int i, float width) {

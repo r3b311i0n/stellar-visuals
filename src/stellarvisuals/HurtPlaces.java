@@ -1,6 +1,7 @@
 package stellarvisuals;
 
 import java.util.Arrays;
+import java.util.Random;
 
 /**
  * Where one damaged ship smokes: places on its hull whose armour is gone, more of them the less hull is left. A place stays where
@@ -8,8 +9,10 @@ import java.util.Arrays;
  */
 public final class HurtPlaces {
 
-    /** Share of the hull below which a ship starts to smoke, and below which it does so in as many places as it can. */
-    private static final float SMOKES = 0.50f, ALL = 0.20f;
+    /** Share of the hull below which a ship starts to smoke. */
+    static final float SMOKES = 0.50f;
+    /** And below which it does so in as many places as it can. */
+    private static final float ALL = 0.20f;
     /** Some ships repair themselves in battle. They need this much more hull until it gets better, or smoke would come and go. */
     private static final float MARGIN = 0.04f;
 
@@ -32,7 +35,7 @@ public final class HurtPlaces {
     /** Seconds between two looks at the armour. */
     private static final float PAUSE = 0.5f;
     /** Units per second. Nothing flies that fast, so the ship has jumped. */
-    private static final float JUMP = 1000f;
+    static final float JUMP = 1000f;
 
     /** Knows where something else smokes already, see SmokeRenderer. */
     public interface Neighbour {
@@ -61,7 +64,6 @@ public final class HurtPlaces {
     private final Object ship;
     private final HurtFx.Size size;
     private final float cellSize;
-    private final int most;
     /** The cells on the hull: where they are in the armour grid, and on the ship, forward and to the left of its centre. */
     private final int[] column, row;
     private final float[] forward, left;
@@ -86,8 +88,7 @@ public final class HurtPlaces {
         this.size = size;
         this.cellSize = cellSize;
         this.outline = outline;
-        most = module ? Math.min(2, size.places) : size.places;
-        places = new Place[most];
+        places = new Place[module ? Math.min(2, size.places) : size.places];
         int[] column = new int[columns * rows], row = new int[columns * rows];
         float[] forward = new float[columns * rows], left = new float[columns * rows];
         int found = 0;
@@ -107,7 +108,7 @@ public final class HurtPlaces {
         this.forward = Arrays.copyOf(forward, found);
         this.left = Arrays.copyOf(left, found);
         chance = new float[found];
-        java.util.Random random = new java.util.Random(seed * 31L + 7L);
+        Random random = new Random(seed * 31L + 7L);
         for (int i = 0; i < found; i++) {
             chance[i] = random.nextFloat();
         }
@@ -189,7 +190,7 @@ public final class HurtPlaces {
                     neighbour.smokesAt(x + forward * cos - left * sin, y + forward * sin + left * cos));
         }
         int allowed = wanted(hull - MARGIN);
-        for (int i = 0; i < most; i++) {
+        for (int i = 0; i < places.length; i++) {
             Place place = places[i];
             if (place == null) {
                 continue;
@@ -202,8 +203,7 @@ public final class HurtPlaces {
             place.y = atY;
             place.known = true;
             boolean lasts = i < allowed && armour[column[cell]][row[cell]] <= CLOSED * full;
-            float target = lasts ? 1f : 0f;
-            place.strength = target > place.strength ? Math.min(target, place.strength + seconds) : Math.max(target, place.strength - seconds);
+            place.strength = lasts ? Math.min(1f, place.strength + seconds) : Math.max(0f, place.strength - seconds);
             if (!lasts && place.strength <= 0f) {
                 places[i] = null;
             } else if (!hidden && steady) {
@@ -214,7 +214,7 @@ public final class HurtPlaces {
 
     /** In how many places a ship smokes. */
     private int wanted(float hull) {
-        return hull >= SMOKES ? 0 : 1 + (int) ((most - 1) * Math.min(1f, (SMOKES - hull) / (SMOKES - ALL)) + 0.001f);
+        return hull >= SMOKES ? 0 : 1 + (int) ((places.length - 1) * Math.min(1f, (SMOKES - hull) / (SMOKES - ALL)) + 0.001f);
     }
 
     /** @param neighbour here with places on the ship, forward and to the left of its centre */

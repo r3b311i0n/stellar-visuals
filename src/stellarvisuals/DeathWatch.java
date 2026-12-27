@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BoundsAPI;
@@ -18,6 +19,7 @@ import com.fs.starfarer.api.combat.listeners.ApplyDamageResultAPI;
 import com.fs.starfarer.api.combat.listeners.DamageListener;
 import com.fs.starfarer.api.combat.listeners.HullDamageAboutToBeTakenListener;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import com.fs.starfarer.api.util.Misc;
 import org.apache.log4j.Logger;
 import org.dark.graphics.plugins.ShipDestructionEffects;
 import org.lazywizard.lazylib.MathUtils;
@@ -58,10 +60,10 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
     /** Ships of which a section has gone up with all of its light in this frame. */
     private final Set<ShipAPI> flashed = Collections.newSetFromMap(new IdentityHashMap<>());
     /** How large ships with sections were when they were complete. */
-    private final Map<ShipAPI, ShipSize.Whole> complete = new IdentityHashMap<>();
-    /** Those that were looked at for that. */
-    private final Set<ShipAPI> known = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Set<ShipAPI> pieces = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<ShipAPI, ShipSize.Whole> complete = new WeakHashMap<>();
+    /** Those that were looked at for that. Weak, or every fighter that was shot down would stay in memory until the battle ends. */
+    private final Set<ShipAPI> known = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<ShipAPI> pieces = Collections.newSetFromMap(new WeakHashMap<>());
     /** Those that appeared in the last frame. */
     private final List<ShipAPI> newPieces = new ArrayList<>();
     private final Queue<FighterWreck> fighterWrecks = new ArrayDeque<>();
@@ -81,8 +83,6 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         final ShipAPI parent;
         /** Not null if the ship with all of its sections is larger than the game's own ships. */
         final Giant giant;
-        /** With all of its light. A wreck has little left to burn, and sections that go up together would add up to white. */
-        boolean bright;
         /** A quick pop is enough for it. */
         final boolean small;
         final float scale;
@@ -146,17 +146,12 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         static ShipSize.Whole whole(ShipAPI ship, Set<ShipAPI> ships) {
             ShipSize.Whole whole = new ShipSize.Whole(ship.getLocation().x, ship.getLocation().y, (float) Math.toRadians(ship.getFacing()));
             ships.add(ship);
+            add(whole, ship); // first
             if (ship.getChildModulesCopy() != null) {
                 for (ShipAPI module : ship.getChildModulesCopy()) {
-                    if (module.isAlive() && module.getStationSlot() != null && !hasOwnExplosion(module)) {
-                        ships.add(module);
+                    if (module.isAlive() && module.getStationSlot() != null && !hasOwnExplosion(module) && ships.add(module)) {
+                        add(whole, module);
                     }
-                }
-            }
-            add(whole, ship); // first
-            for (ShipAPI part : ships) {
-                if (part != ship) {
-                    add(whole, part);
                 }
             }
             return whole;
@@ -198,21 +193,25 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
 
     /**
      * The game destroys all sections of a ship within the hit that kills the ship. A section that breaks off also takes the armour
-     * plates in front of it along. Of those that go up together only one may have all of its light.
+     * plates in front of it along. Of those that go up together only one may have all of its light, or it would add up to white.
+     * So ask once per death.
      */
-    private boolean isBright(Death death) {
-        if (death.wreck || death.parent == null) {
-            return !death.wreck;
+    private ExplosionFx.Flash flash(Death death) {
+        if (death.wreck) {
+            return ExplosionFx.Flash.NONE; // little left to burn
         }
-        if (death.parent.isHulk()) {
-            return false;
+        if (death.parent == null) {
+            return ExplosionFx.Flash.OWN;
+        }
+        if (death.parent.isHulk()) { // only pending if it dies in this very hit
+            return pending.containsKey(death.parent) ? ExplosionFx.Flash.SHARED : ExplosionFx.Flash.NONE;
         }
         for (Death other : pending.values()) {
             if (other.parent == death.parent) {
-                return false; // that one pulls this one with it, and explodes last
+                return ExplosionFx.Flash.SHARED; // that one pulls this one with it, and explodes last
             }
         }
-        return flashed.add(death.parent);
+        return flashed.add(death.parent) ? ExplosionFx.Flash.OWN : ExplosionFx.Flash.SHARED;
     }
 
     @Override
@@ -279,9 +278,9 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
             return; // part of that explosion. The section whose loss brought a station down isn't, but the game reports it first,
                     // so its fire lies below the great one
         }
-        death.bright = isBright(death);
+        ExplosionFx.Flash flash = flash(death);
         if (!death.small) {
-            Shockwave.add(death, fx.strength()); // reaches much further than the fire
+            Shockwave.add(death, flash == ExplosionFx.Flash.OWN, fx.strength()); // reaches much further than the fire
         }
         Vector2f at = death.location, drift = death.velocity;
         Giant giant = death.giant;
@@ -296,18 +295,8 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         if (death.small) {
             fx.fighter(at.x, at.y, drift.x, drift.y, death.size);
         } else {
-            fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth,
-                    death.size, flash(death));
+            fx.ship(at.x, at.y, drift.x, drift.y, death.facing, death.halfLength, death.halfWidth, death.size, flash);
         }
-    }
-
-    private ExplosionFx.Flash flash(Death death) {
-        if (death.bright) {
-            return ExplosionFx.Flash.OWN;
-        }
-        // The ship of a section is only pending if it dies in this very hit
-        boolean alone = death.wreck || death.parent.isHulk() && !pending.containsKey(death.parent);
-        return alone ? ExplosionFx.Flash.NONE : ExplosionFx.Flash.SHARED;
     }
 
     /** Has to run before GraphicsLib's part of the frame, so call it from a layered plugin. */
@@ -370,7 +359,7 @@ final class DeathWatch implements HullDamageAboutToBeTakenListener, DamageListen
         // The break is closer to the smaller half
         float radius = piece.getCollisionRadius(), otherRadius = rest.getCollisionRadius();
         float share = radius / (radius + otherRadius);
-        Vector2f there = new Vector2f(at.x + share * (rest.getLocation().x - at.x), at.y + share * (rest.getLocation().y - at.y));
+        Vector2f there = Misc.interpolateVector(at, rest.getLocation(), share);
         float smaller = Math.min(radius, otherRadius);
         if (engine.getViewport().isNearViewport(there, smaller * 2f)) {
             fx.breakUp(there.x, there.y, piece.getVelocity().x, piece.getVelocity().y, smaller);

@@ -42,7 +42,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     private float untilLook = 0f;
     private int smoked = 0, most = 0;
     private boolean broken = false;
-    /** If GraphicsLib ever drops this class, that fails here, before anything of ours is in the battle. Static, it would take SmokeRenderer along. */
+    /** If GraphicsLib ever drops this class, that fails here, before anything of ours is in the battle. */
     private final Class<? extends EveryFrameCombatPlugin> old = WeaponDamageSmoke.class;
     /** GraphicsLib's, while ours takes its place. It is made anew for each battle. */
     private EveryFrameCombatPlugin replaced;
@@ -62,17 +62,9 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         }
     }
 
-    /**
-     * Scripts of some alien weapons switch off guns that have no damage. Guns that are out for good, for example of ships in a
-     * very bad state, don't smoke with GraphicsLib either.
-     */
-    static boolean isOut(WeaponAPI weapon) {
-        return weapon.isDisabled() && !weapon.isForceDisabled() && !weapon.isPermanentlyDisabled();
-    }
-
     /** Those scripts also switch off guns that are knocked out already. Such a gun stays marked until it is repaired. */
     private static boolean isStillOut(WeaponAPI weapon, GunSmoke.Gun gun) {
-        return isOut(weapon) || gun.isOut() && weapon.isForceDisabled() && !weapon.isPermanentlyDisabled()
+        return Hull.isOut(weapon) || gun.isOut() && weapon.isForceDisabled() && !weapon.isPermanentlyDisabled()
                 && weapon.getCurrHealth() < weapon.getMaxHealth(); // it is repaired when this is full
     }
 
@@ -112,7 +104,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                     i.remove();
                     continue;
                 }
-                fx.advance(entry.getValue(), isStillOut(weapon, entry.getValue()), SmokeRenderer.isHidden(ship), ship.getLocation().x, ship.getLocation().y,
+                fx.advance(entry.getValue(), isStillOut(weapon, entry.getValue()), Hull.isHidden(ship), ship.getLocation().x, ship.getLocation().y,
                         (float) Math.toRadians(ship.getFacing()), amount);
                 if (entry.getValue().isOver()) {
                     i.remove();
@@ -130,7 +122,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                 continue;
             }
             for (WeaponAPI weapon : ship.getAllWeapons()) {
-                if (!isOut(weapon) || guns.containsKey(weapon) || weapon.isDecorative()) {
+                if (!Hull.isOut(weapon) || guns.containsKey(weapon) || weapon.isDecorative()) {
                     continue;
                 }
                 WeaponSlotAPI slot = weapon.getSlot();
@@ -142,7 +134,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                     case MEDIUM -> GunSmoke.Size.MEDIUM;
                     case LARGE -> GunSmoke.Size.LARGE;
                 };
-                guns.put(weapon, new GunSmoke.Gun(ship, size, slot.getLocation().x, slot.getLocation().y, SmokeRenderer.outline(ship)));
+                guns.put(weapon, new GunSmoke.Gun(ship, size, slot.getLocation().x, slot.getLocation().y, Hull.outline(ship)));
                 smoked++;
                 most = Math.max(most, guns.size());
                 if (++found == NEW) {

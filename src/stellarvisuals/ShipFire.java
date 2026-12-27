@@ -21,7 +21,7 @@ public final class ShipFire {
      *
      * @param x      middle of what can be seen of it
      * @param facing direction of its bow in radians
-     * @param hull   null if it doesn't matter where exactly there is hull
+     * @param hull   null for ordinary ships, whose wrecks don't keep burning
      */
     public record Section(float x, float y, float facing, float halfLength, float halfWidth, ShipSize hull) {
     }
@@ -87,8 +87,6 @@ public final class ShipFire {
     private final float axis, squeeze;
     /** Radius of the ball of fire at the end. */
     private final float reach;
-    /** Width of the white flash. As mighty as what the game and GraphicsLib show for the same ship. */
-    private final float flash;
     /** How long everything takes. 1 for super-capitals. */
     private final float pace;
     /** How many of everything. 1 for super-capitals, less if the battle is full of fire already. */
@@ -96,8 +94,8 @@ public final class ShipFire {
     /** Height and place of the waves in the outline of the fire. */
     private final float[] wave = new float[6], phase = new float[6];
 
-    private ShipFire(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, float reach, float flash,
-                    float pace, float plenty, float grandeur, List<Section> sections) {
+    private ShipFire(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, float reach, float pace,
+                     float plenty, float grandeur, List<Section> sections) {
         this.fx = fx;
         this.blaze = fx.blaze;
         this.random = random;
@@ -107,13 +105,12 @@ public final class ShipFire {
         this.driftY = driftY;
         this.sections = sections;
         this.reach = reach;
-        this.flash = flash;
         this.pace = pace;
         this.grandeur = grandeur;
         float room = blaze.puffs.room(0.33f);
         this.plenty = plenty * room;
         coarse = Math.min(1.45f, (float) Math.pow(plenty, -0.28)) * (float) Math.pow(room, -0.28);
-        float free = 1f - Math.min(1f, 2f * grandeur); // giants have to be full on all sides, the others may be of any shape
+        float free = 1f - takenOver(grandeur); // giants have to be full on all sides, the others may be of any shape
         axis = between(0f, TURN);
         squeeze = 1f - free * between(0f, 0.45f);
         for (int i = 2; i < wave.length; i++) {
@@ -136,6 +133,14 @@ public final class ShipFire {
         return Math.max(0f, Math.min(1f, (extent - LARGEST) / (FULL - LARGEST)));
     }
 
+    /**
+     * How far the look of giants has taken over from that of ordinary ships: from 0 to 1, complete halfway to a super-capital. Light
+     * and shape have to follow the same value, or there is a leap.
+     */
+    static float takenOver(float grandeur) {
+        return Math.min(1f, 2f * grandeur);
+    }
+
     /** Radius of the ball of fire at the end. The smallest one is as large as that of the largest ordinary ship. */
     static float reach(float extent, float grandeur) {
         return 590f + 560f * grandeur + 0.86f * Math.max(0f, extent - FULL);
@@ -154,9 +159,9 @@ public final class ShipFire {
      */
     static void giant(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, float spin, float extent,
                       float grandeur, List<Section> sections) {
-        ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, reach(extent, grandeur),
-                2600f + 3200f * grandeur + 3.4f * Math.max(0f, extent - FULL), pace(grandeur), 0.32f + 0.68f * grandeur, grandeur, sections);
-        fire.light();
+        ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, reach(extent, grandeur), pace(grandeur),
+                0.32f + 0.68f * grandeur, grandeur, sections);
+        fire.light(2600f + 3200f * grandeur + 3.4f * Math.max(0f, extent - FULL));
         fire.rings();
         fire.pieces();
         fire.body();
@@ -173,7 +178,7 @@ public final class ShipFire {
     static void ordinary(ExplosionFx fx, Random random, float x, float y, float driftX, float driftY, Section hull, float size,
                          ExplosionFx.Flash flash) {
         float share = Math.min(1f, size / 1940f);
-        ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, 0.305f * size, 0f, 0.13f + 0.011f * (float) Math.sqrt(size),
+        ShipFire fire = new ShipFire(fx, random, x, y, driftX, driftY, 0.305f * size, 0.13f + 0.011f * (float) Math.sqrt(size),
                 0.10f + 0.22f * share, 0f, List.of(hull));
         if (flash == ExplosionFx.Flash.OWN) {
             fire.fewPieces(Math.round(1f + 8f * share));
@@ -194,10 +199,11 @@ public final class ShipFire {
         return sum;
     }
 
-    private void light() {
+    /** @param flash width of the white flash. As mighty as what the game and GraphicsLib show for the same ship */
+    private void light(float flash) {
         // Around the fire. It stays bright until the fire itself is as large as the flash was
         // The smallest giants still have most of the light of ordinary ships instead (ExplosionFx.giant), or it would be a leap
-        float wide = Math.min(1f, 2f * grandeur), full = wide * wide;
+        float wide = takenOver(grandeur), full = wide * wide;
         shine(blaze.glow, FxTiles.HALO, 7.5f * reach, wide, 0f, 0.05f, 1.1f, AMBER);
         shine(blaze.glow, FxTiles.HALO, 5.6f * reach, 0.85f * wide, 0f, 0.10f, 2.1f, AMBER);
         shine(blaze.glow, FxTiles.HALO, 4.6f * reach, wide, 0f, 0.12f, 3.0f, GOLD);
@@ -330,7 +336,7 @@ public final class ShipFire {
         List<Dome> domes = new ArrayList<>();
         float start = between(0f, TURN), heart = between(0f, 0.16f);
         domes.add(new Dome(start, heart, between(0.44f, 0.58f), 1.06f));
-        int beside = 3 + Math.round(2f * Math.min(1f, 2f * grandeur)) + random.nextInt(4);
+        int beside = 3 + Math.round(2f * takenOver(grandeur)) + random.nextInt(4);
         for (int i = 0; i < beside; i++) {
             float direction = start + TURN * (i + between(-0.30f, 0.30f)) / beside;
             float wide = between(0.80f, 1.25f) * (0.22f + 1.1f / beside);
@@ -533,7 +539,7 @@ public final class ShipFire {
             float away = share * reach * 1.08f * (0.45f + 0.55f * full) * outline(towards), slowdown = 1.3f / pace;
             Spot spot = stretched(away * (float) Math.cos(towards), away * (float) Math.sin(towards));
             float direction = (float) Math.atan2(spot.y, spot.x), end = (float) Math.hypot(spot.x, spot.y);
-            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x, y, driftX, driftY, 0f, between(6.6f, 7.8f) * pace);
+            int p = smoke.add(FxTiles.smoke(random), x, y, driftX, driftY, 0f, between(6.6f, 7.8f) * pace);
             smoke.push(p, direction, end * slowdown, slowdown);
             smoke.driftX[p] += 0.05f * end * (float) Math.cos(direction);
             smoke.driftY[p] += 0.05f * end * (float) Math.sin(direction);
@@ -579,12 +585,12 @@ public final class ShipFire {
     private void lastFires(float spin) {
         int fires = grandeur < 0.25f ? 0 : Math.round(11f * grandeur); // one or two would look forgotten
         Section core = sections.get(0);
-        Spot centre = core.hull == null ? new Spot(core.x, core.y) : place(core, -core.hull.ahead, -core.hull.aside); // a ship turns around it
+        Spot centre = place(core, -core.hull.ahead, -core.hull.aside); // a ship turns around it
         float start = random.nextFloat();
         for (int i = 0; i < fires; i++) {
             Section on = sections.get(i % 2 == 0 ? 0 : random.nextInt(sections.size()));
             float along = 0.8f * (2f * ((start + i * 0.618f) % 1f) - 1f) * on.halfLength, across = between(-0.6f, 0.6f) * on.halfWidth;
-            for (int tries = 0; tries < 12 && on.hull != null && !on.hull.isHull(along, across); tries++) { // beside it nothing can burn
+            for (int tries = 0; tries < 12 && !on.hull.isHull(along, across); tries++) { // beside it nothing can burn
                 along *= 0.9f;
                 across = between(-0.6f, 0.6f) * on.halfWidth;
             }

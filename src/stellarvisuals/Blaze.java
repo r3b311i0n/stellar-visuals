@@ -131,7 +131,7 @@ public final class Blaze {
     /** What trails and rings have in common. One of the older ones makes room if there are too many. */
     private abstract static class Shapes {
         final int capacity;
-        final float[] x, y, driftX, driftY, age, life, seed, heat, alpha;
+        final float[] x, y, driftX, driftY, age, life, seed, heat;
         int alive = 0;
         private int next = 0;
 
@@ -145,7 +145,6 @@ public final class Blaze {
             life = new float[capacity]; // 0 = unused
             seed = new float[capacity];
             heat = new float[capacity];
-            alpha = new float[capacity];
         }
 
         int add(float atX, float atY, float drifX, float drifY, float seconds, float number) {
@@ -162,7 +161,6 @@ public final class Blaze {
             age[i] = 0f;
             life[i] = seconds;
             seed[i] = number;
-            alpha[i] = 1f;
             return i;
         }
 
@@ -255,7 +253,7 @@ public final class Blaze {
     static final class Rings extends Shapes {
         /** Shock fronts need so many seconds to appear. Inside the white flash they would look like discs. */
         static final float HIDDEN = 0.28f;
-        final float[] from, to, drag;
+        final float[] from, to, drag, alpha;
         /** From the inner to the outer edge, at the end. */
         final float[] deep;
         final boolean[] fire;
@@ -265,6 +263,7 @@ public final class Blaze {
             from = new float[capacity];
             to = new float[capacity];
             drag = new float[capacity];
+            alpha = new float[capacity];
             deep = new float[capacity];
             fire = new boolean[capacity];
         }

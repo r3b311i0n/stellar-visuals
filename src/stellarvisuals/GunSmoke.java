@@ -15,15 +15,8 @@ public final class GunSmoke {
     /** Per second. A ship that moves faster than STEADY leaves more puffs, or the line gets holes, but thinner ones. */
     private static final float PUFFS = 6.5f, STEADY = 40f, MOST_PUFFS = 10f, THINNEST = 0.35f;
     private static final float SOOTS = 4f, GLOWS = 5f;
-    /** Units per second. Between these there is less and less smoke, or a ship that travels would leave a torn line. */
-    private static final float FAST = 150f, TOO_FAST = 300f;
-    /** Units per second. Nothing flies that fast, so the ship has jumped. */
-    private static final float JUMP = 1000f;
     /** How much faster than in one second a gun starts to smoke, and stops again. */
     private static final float COMES = 2f, GOES = 1f;
-
-    /** The next three are the same as for smoke from the hull, see HurtFx. */
-    private static final float DRAGGED = 0.35f, SLOWDOWN = 0.45f, TILE = 1.8f;
 
     public enum Size {
         SMALL(1.7f, 6f, 28f, 26f, 0.95f, 0.8f, 0.23f),
@@ -118,7 +111,7 @@ public final class GunSmoke {
         float cos = (float) Math.cos(facing), sin = (float) Math.sin(facing);
         float atX = x + gun.forward * cos - gun.left * sin, atY = y + gun.forward * sin + gun.left * cos;
         float speedX = (atX - gun.x) / seconds, speedY = (atY - gun.y) / seconds, speed = (float) Math.hypot(speedX, speedY);
-        boolean steady = gun.known && speed < JUMP;
+        boolean steady = gun.known && speed < HurtPlaces.JUMP;
         gun.x = atX;
         gun.y = atY;
         gun.known = true;
@@ -128,36 +121,25 @@ public final class GunSmoke {
             return;
         }
         WeaponFx.Spot spot = new WeaponFx.Spot(atX, atY, speedX, speedY, facing + gun.wayOut, gun.ship, x, y, facing);
-        float slow = Math.max(0f, Math.min(1f, (TOO_FAST - speed) / (TOO_FAST - FAST)));
+        float slow = HurtFx.slow(speed);
         float thin = Math.max(THINNEST, Math.min(1f, 1f - (speed - STEADY) / 160f));
-        for (int i = due(gun, SMOKE, Math.min(MOST_PUFFS, PUFFS + Math.max(0f, speed - STEADY) / 16f) * slow, seconds, smoke); i > 0; i--) {
+        float puffs = Math.min(MOST_PUFFS, PUFFS + Math.max(0f, speed - STEADY) / 16f) * slow;
+        for (int i = smoke.due(gun.due, SMOKE, puffs * gun.strength * seconds, between(0.7f, 1.3f)); i > 0; i--) {
             puff(spot, gun.size, gun.strength * thin * slow);
         }
-        for (int i = due(gun, SOOT, SOOTS, seconds, soot.pool); i > 0; i--) {
+        for (int i = soot.pool.due(gun.due, SOOT, SOOTS * gun.strength * seconds, between(0.7f, 1.3f)); i > 0; i--) {
             blacken(spot, gun.size);
         }
-        for (int i = due(gun, GLOW, GLOWS, seconds, glow.pool); i > 0; i--) {
+        for (int i = glow.pool.due(gun.due, GLOW, GLOWS * gun.strength * seconds, between(0.7f, 1.3f)); i > 0; i--) {
             crack(spot, gun.size);
         }
-    }
-
-    /** How many are due now. Never more than there is room for: a missing puff is less noticeable than an old one that vanishes. */
-    private int due(Gun gun, int part, float perSecond, float seconds, FxPool pool) {
-        gun.due[part] += perSecond * gun.strength * seconds * pool.room(0f) * between(0.7f, 1.3f);
-        int whole = (int) gun.due[part];
-        gun.due[part] -= whole;
-        return Math.min(whole, pool.capacity - pool.alive());
     }
 
     /** Narrow, dark and dense at the gun, then wide, light and thin. Dark smoke couldn't be seen in space. */
     private void puff(WeaponFx.Spot spot, Size size, float share) {
         float life = size.seconds * between(0.85f, 1.2f), direction = spot.direction() + between(-0.2f, 0.2f), away = 0.14f * size.from;
-        int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x() + between(-away, away), spot.y() + between(-away, away), 0f, 0f, 0f, life);
-        smoke.push(p, direction, size.speed * between(0.85f, 1.15f), SLOWDOWN);
-        smoke.speedX[p] += DRAGGED * spot.driftX();
-        smoke.speedY[p] += DRAGGED * spot.driftY();
-        smoke.size[p] = TILE * size.from * between(0.85f, 1.15f);
-        smoke.growth[p] = TILE * (size.to - size.from) * SLOWDOWN / (1f - (float) Math.exp(-SLOWDOWN * life));
+        int p = smoke.add(FxTiles.smoke(random), spot.x() + between(-away, away), spot.y() + between(-away, away), 0f, 0f, 0f, life);
+        HurtFx.drift(smoke, p, spot, direction, size.speed * between(0.85f, 1.15f), size.from, size.to, between(0.85f, 1.15f));
         smoke.angle[p] = between(0f, 360f);
         smoke.spin[p] = between(-30f, 30f);
         smoke.rise[p] = 0.1f;
@@ -170,8 +152,8 @@ public final class GunSmoke {
     /** It stays on the gun, so that one sees at a glance which one is out, even on a fast ship. */
     private void blacken(WeaponFx.Spot spot, Size size) {
         float life = between(1.2f, 1.8f);
-        int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), beside(spot, 2.5f * size.soot), between(0f, 360f), size.dark * strength, life);
-        soot.pool.size[p] = TILE * 23f * size.soot * between(0.85f, 1.15f);
+        int p = soot.add(FxTiles.smoke(random), beside(spot, 2.5f * size.soot), between(0f, 360f), size.dark * strength, life);
+        soot.pool.size[p] = HurtFx.TILE * 23f * size.soot * between(0.85f, 1.15f);
         soot.pool.rise[p] = 0.4f * life;
         soot.pool.solid[p] = 0.5f * life;
         soot.pool.colour(p, 0.05f, 0.045f, 0.045f);

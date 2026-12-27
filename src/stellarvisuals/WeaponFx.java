@@ -269,7 +269,7 @@ public final class WeaponFx {
     private void smokeTrail(Spot spot, float length, float expected) {
         for (int i = count(expected, smoke); i > 0; i--) {
             float slowdown = 3f;
-            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x, spot.y, spot.driftX, spot.driftY,
+            int p = smoke.add(FxTiles.smoke(random), spot.x, spot.y, spot.driftX, spot.driftY,
                     between(0.02f, 0.08f), between(0.7f, 1.4f));
             smoke.push(p, spot.direction + between(-0.25f, 0.25f), length * between(0.2f, 0.9f) * slowdown, slowdown);
             smoke.size[p] = length * between(0.22f, 0.34f);
@@ -313,7 +313,7 @@ public final class WeaponFx {
         Spot at = inside(spot, 0f, 0.09f * size); // a shot is stopped at the edge of the hull, and there is nothing outside it that could glow
         if (count(dark, soot.pool) > 0) {
             FxPool pool = soot.pool;
-            int p = soot.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), at, between(0f, 360f),
+            int p = soot.add(FxTiles.smoke(random), at, between(0f, 360f),
                     Math.min(1f, 0.85f * brightness * strength), seconds * 1.4f);
             pool.size[p] = size * 0.55f;
             pool.solid[p] = 0.5f * pool.life[p];
@@ -344,7 +344,7 @@ public final class WeaponFx {
     private void puffs(Spot spot, float size, float expected, float brightness) {
         for (int i = Math.min(3, count(expected, smoke)); i > 0; i--) {
             float direction = spot.direction + between(-0.9f, 0.9f), slowdown = 2.6f;
-            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), spot.x, spot.y, spot.driftX, spot.driftY,
+            int p = smoke.add(FxTiles.smoke(random), spot.x, spot.y, spot.driftX, spot.driftY,
                     between(0f, 0.05f), between(0.7f, 1.3f));
             smoke.push(p, direction, size * between(0.10f, 0.40f) * slowdown, slowdown);
             smoke.size[p] = size * between(0.25f, 0.40f);

@@ -9,6 +9,7 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 - [What stays the same](#what-stays-the-same)
 - [Installation](#installation)
 - [Settings](#settings)
+- [License](#license)
 
 ## Features
 
@@ -284,6 +285,13 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 | Have the static at jumps back | Turn off **Fly Through the Wormhole** |
 
 The new pictures of stars, nebula and hyperspace clouds, rings and map icons have no switch.
+
+## License
+
+- **Code:** [Mozilla Public License 2.0](LICENSE). You can use these files in your own mod. If you change them and publish the result, publish the source of the changed files too, under the same license.
+- **Pictures** in `graphics` and `docs/images`: [CC BY-NC-SA 4.0](LICENSE-ART.txt). You can use and change them if you give credit, don't sell them and share your version under the same license.
+
+Some pictures are partly based on the game's art or show the work of other modders. That part belongs to Fractal Softworks and the authors of those mods. [NOTICE.txt](NOTICE.txt) lists the details.
 
 ## Author
 

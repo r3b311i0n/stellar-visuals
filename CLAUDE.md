@@ -309,4 +309,6 @@ Of the other installed mods, only these are relevant:
 - **Trailer Moments**: a data-only trail mod, useful as an example. Trails merge by trail ID, not projectile, so adding one to a projectile it already covers will probably show both. Skip those projectiles or reuse its trail ID.
 
 ## Release
+Code is under MPL 2.0 (`LICENSE`), pictures under CC BY-NC-SA 4.0 (`LICENSE-ART.txt`), chosen by the user on 2026-12-27. `NOTICE.txt` says what covers which folder and which pictures are partly made from the game's: add new ones there. All three and `src/` belong into the zip. Never add code or art under the GPL or "no derivatives".
+
 Leave `CLAUDE.md`, `.claude/`, `build/`, `build.ps1`, `docs/` (pictures of the README, made by `tools/readme_media.sh`) and `tools/` out of the zip. Before the first release, add a `.version` file, listed in `data/config/version/version_files.csv`, once there is a download URL.

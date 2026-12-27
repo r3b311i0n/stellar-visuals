@@ -1,0 +1,22 @@
+Stellar Visuals
+Copyright (c) 2026 r3b311i0n
+
+Code and everything not listed below
+    Mozilla Public License 2.0, see LICENSE.
+    This covers src/, jars/, data/ (shaders included), tools/ and build.ps1.
+    This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+    If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Pictures
+    Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see LICENSE-ART.txt
+    or https://creativecommons.org/licenses/by-nc-sa/4.0/.
+    This covers graphics/ and docs/images/.
+
+What belongs to others
+    Both licenses only cover the author's own work. Starsector and its art belong to Fractal Softworks, and the mods that
+    Stellar Visuals requires belong to their authors. No rights to their work are granted here. In particular:
+    - graphics/svfx/clouds/ takes outline, opacity, colors and brightness of each cloud from the game's own pictures.
+    - graphics/svfx/icons/ uses the shape of the game's black hole icon.
+    - docs/images/ shows ships, planets and effects of the game, of GraphicsLib and of Unknown Skies.
+
+Stellar Visuals is not affiliated with or endorsed by Fractal Softworks.

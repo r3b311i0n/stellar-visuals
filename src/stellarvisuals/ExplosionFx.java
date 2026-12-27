@@ -26,6 +26,9 @@ public final class ExplosionFx {
     /** Fighters have no white core, so their fire has to be hotter. */
     private static final float FIGHTER_HEAT = 1.8f, FIGHTER_GREEN = 0.62f, FIGHTER_BLUE = 0.18f;
 
+    /** Of missiles that are shot down. How hot their fire is, and how much of their speed it keeps. */
+    private static final float MISSILE_HEAT = 1.05f, MISSILE_DRIFT = 0.12f;
+
     /** Smoke is still lit by the fire at first. */
     private static final Tint BLAST_SMOKE = new Tint(0.85f, 0.42f, 0.20f, 0.30f, 0.28f, 0.28f);
     private static final Tint SHIP_SMOKE = new Tint(0.78f, 0.56f, 0.39f, 0.30f, 0.28f, 0.28f);
@@ -90,6 +93,11 @@ public final class ExplosionFx {
     /** Separate, so that heavy fire can't push out a ship that is still exploding. */
     public static ExplosionFx forBlasts(Random random, float strength) {
         return new ExplosionFx(random, strength, 48, 160, 32, new Blaze(0, 0, 0, 0));
+    }
+
+    /** Separate again, because a whole volley can be shot down within a second. */
+    public static ExplosionFx forMissiles(Random random, float strength) {
+        return new ExplosionFx(random, strength, 160, 200, 400, new Blaze(0, 0, 0, 0));
     }
 
     /**
@@ -191,6 +199,71 @@ public final class ExplosionFx {
         ball(x, y, driftX, driftY, size * 1.65f, pace, 3, FIGHTER_HEAT, 1f, 1f, FIGHTER_GREEN, FIGHTER_BLUE);
         smoke(x, y, driftX, driftY, 0.15f, size, pace, 1, 1f, SHIP_SMOKE);
         embers(light, x, y, driftX, driftY, 0f, size * 1.4f, pace, 1, 1);
+    }
+
+    /**
+     * A missile is shot down: a small sister of the pop above, in the colour the game has for it. It drifts on a little, while the
+     * game's own puff stands still.
+     *
+     * @param speedX of the missile
+     * @param size   width of the game's puff
+     */
+    public void missile(float x, float y, float speedX, float speedY, float size, float red, float green, float blue) {
+        float driftX = MISSILE_DRIFT * speedX, driftY = MISSILE_DRIFT * speedY, pace = 0.42f;
+        Tint tint = burning(red, green, blue);
+        light(FxTiles.FLASH, x, y, driftX, driftY, 0f, size * 1.7f, 1f, 0.13f, tint.red, tint.green, tint.blue);
+        light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 2.3f, 0.5f, 0.6f, tint.endRed, tint.endGreen, tint.endBlue);
+        ball(x, y, driftX, driftY, size * 2.2f, pace, count(3, room()), MISSILE_HEAT, 1f, tint.endRed, tint.endGreen, tint.endBlue);
+        smoke(x, y, driftX, driftY, 0.12f, size * 1.2f, pace, 1, 0.8f, new Tint(0.28f + 0.5f * tint.endRed, 0.28f + 0.45f * tint.endGreen,
+                0.28f + 0.3f * tint.endBlue, 0.30f, 0.28f, 0.28f)); // still lit by the fire at first
+        sparks(x, y, driftX, driftY, size, tint);
+    }
+
+    /** A decoy flare is shot down. It has no warhead, so there is no fire: only gas that glows, as soft as the game's puff, and sparks. */
+    public void flare(float x, float y, float speedX, float speedY, float size, float red, float green, float blue) {
+        float driftX = MISSILE_DRIFT * speedX, driftY = MISSILE_DRIFT * speedY, slowdown = 4f;
+        Tint tint = burning(red, green, blue);
+        light(FxTiles.GLOW, x, y, driftX, driftY, 0f, size * 1.9f, 0.75f, 0.45f, tint.endRed, tint.endGreen, tint.endBlue);
+        for (int i = count(3, room()); i > 0; i--) {
+            int p = smoke.add(FxTiles.smoke(random.nextInt(FxTiles.SMOKE_PUFFS)), x + size * between(-0.15f, 0.15f), y + size * between(-0.15f, 0.15f),
+                    driftX, driftY, 0f, between(0.7f, 1.0f));
+            smoke.drag[p] = slowdown;
+            smoke.size[p] = size * 0.94f;
+            smoke.growth[p] = size * between(0.60f, 0.85f) * slowdown;
+            smoke.angle[p] = between(0f, 360f);
+            smoke.spin[p] = between(-20f, 20f);
+            smoke.rise[p] = 0.03f;
+            smoke.solid[p] = 0.1f;
+            smoke.alpha[p] = Math.min(1f, 0.55f * strength);
+            smoke.colour(p, tint.endRed, Math.min(1f, 1.1f * tint.endGreen), Math.min(1f, 1.5f * tint.endBlue));
+            smoke.colourAtEnd(p, 0.75f * tint.endRed, 0.6f * tint.endGreen, 0.5f * tint.endBlue);
+        }
+        sparks(x, y, driftX, driftY, size * 1.2f, tint);
+    }
+
+    /**
+     * The colours the game has for missiles are meant for soft puffs. Our fire turns white where it is hot, so it needs a deeper one.
+     *
+     * @return pale at the start, for things that are white-hot at first, and deep at the end
+     */
+    private static Tint burning(float red, float green, float blue) {
+        return new Tint(0.6f + 0.4f * red, 0.6f + 0.4f * green, 0.6f + 0.4f * blue, Math.max(PALE, (float) Math.pow(red, 1.35f)),
+                Math.max(PALE, (float) Math.pow(green, 1.35f)), Math.max(PALE, (float) Math.pow(blue, 1.7f)));
+    }
+
+    /** Three of them. Compared to such a small fire they are larger than those of ships, or nobody would see them. */
+    private void sparks(float x, float y, float driftX, float driftY, float size, Tint tint) {
+        for (int i = 0; i < 3; i++) {
+            float direction = between(0f, TURN), slowdown = 5f;
+            int p = light.add(FxTiles.SPARK, x, y, driftX, driftY, between(0f, 0.04f), between(0.35f, 0.75f));
+            light.push(p, direction, size * between(0.5f, 1.1f) * slowdown, slowdown);
+            light.angle[p] = (float) Math.toDegrees(direction);
+            light.size[p] = size * between(0.28f, 0.50f);
+            light.stretch[p] = 0.45f;
+            light.solid[p] = 0.4f * light.life[p];
+            light.alpha[p] = Math.min(1f, strength);
+            paint(light, p, tint);
+        }
     }
 
     /**

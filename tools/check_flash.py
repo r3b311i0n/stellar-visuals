@@ -1,6 +1,7 @@
 """Measures how much exploding ships flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene, giants
 a minute.
 Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ...     (hull:look[:option...], as in boom: scenes)
+       python tools/check_flash.py pop:volley:ours     (missiles that are shot down, as in pop: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -26,18 +27,20 @@ def preview(size, out, *scenes):
 
 
 def is_giant(scene):
-    hull, look, *options = scene
+    kind, hull, look, *options = scene
+    if kind == "pop":
+        return False
     with tempfile.TemporaryDirectory() as folder:
         return "a giant" in preview(64, os.path.join(folder, "f.png"), ":".join([f"boom:{hull}:0.1:ours", *options]))
 
 
 def films(scene, giant, zoom, seeds):
     """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
-    hull, look, *options = scene
+    kind, hull, look, *options = scene
     size, seconds = (900 if giant else SCREEN) * zoom, 4 if giant else 3
     with tempfile.TemporaryDirectory() as folder:
         out = os.path.join(folder, "f.raw")
-        preview(size, out, *(":".join([f"boom:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
+        preview(size, out, *(":".join([f"{kind}:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
         with open(out, "rb") as file:
             for _ in seeds:
                 yield (np.frombuffer(file.read(size * size * 3), np.uint8).reshape(size, size, 3) for _ in range(seconds * FPS))
@@ -96,7 +99,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple(a.split(":")) for a in sys.argv[1:]] or [("onslaught", "ours")]
+    scenes = [tuple((a if a.startswith("pop:") else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]

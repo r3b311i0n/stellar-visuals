@@ -4,6 +4,7 @@
 # Asteroids: tools/preview.sh out.png rocks:campaign rocks:combat rocks:breakup:2 (all scenes are listed in ShaderPreview.java)
 # Exploding ships: tools/preview.sh out.png boom:onslaught:strip:vanilla boom:onslaught:strip:ours boom:lasher:1:ours:bright
 # Torpedoes and mines: tools/preview.sh out.png blast:reaper_torp:strip:ours
+# Missiles that are shot down: tools/preview.sh out.png pop:harpoon_mrm:strip:vanilla pop:harpoon_mrm:strip:ours pop:flare_seeker:strip:ours pop:volley:0.7:ours:bright (tools/film.sh makes films of them)
 # Engine flames: tools/preview.sh out.png engines:eagle:strip:vanilla engines:eagle:strip:ours engines:wolf:full:ours:close:3
 # Trails of fleets: tools/preview.sh out.png trails:straight:vanilla trails:straight:ours trails:fleet:ours:nebula:2
 # Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright hit:shield:hellbore:0.1:ours:front hit:armour:heavyblaster:strip:ours:moves

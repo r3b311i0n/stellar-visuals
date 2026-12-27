@@ -28,8 +28,8 @@ import org.lwjgl.opengl.PixelFormat;
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
  * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
- * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...],
- * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Engines, Trails, Weapons, Hurts and Shields at the end.
+ * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...],
+ * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts and Shields at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -83,6 +83,8 @@ public class ShaderPreview {
                 Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
             } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
                 tiles.addAll(Hurts.tiles(arg));
+            } else if (arg.startsWith("pop:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
+                tiles.addAll(Pops.tiles(arg));
             } else if (arg.startsWith("shield:") && arg.split(":")[2].matches("film[0-9]+")) {
                 tiles.addAll(Shields.film(arg));
             } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
@@ -108,7 +110,7 @@ public class ShaderPreview {
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -121,6 +123,7 @@ public class ShaderPreview {
                     case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
                     case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
+                    case "pop" -> Pops.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
@@ -2787,6 +2790,158 @@ public class ShaderPreview {
     }
 
     /**
+     * Missiles that are shot down in front of a ship: pop:missile:seconds:look[:option...]. "strip" instead of the seconds makes one tile
+     * per moment in STRIP, "film2" two seconds for tools/film.sh.
+     *   missile = file name of a missile or decoy flare in data/weapons/proj or data/shipsystems/proj, or "volley": 26 of them within
+     *             a second     look = vanilla, ours, plain (ours without shaders)
+     *   options = bright (in front of a nebula), seed3 (another one), a number (pixels per unit)
+     * MEASURE=300 in front prints the time per frame of ours. The vanilla look follows ExplosionParticleSystem.spawnExplosion, only the
+     * flying splinters of the missile are left out, which the game draws either way. Ours comes from the classes in the jar.
+     */
+    static class Pops {
+        static final List<String> STRIP = List.of("0.03", "0.1", "0.25", "0.5", "0.9", "1.5");
+        /** Top speeds from weapon_data.csv. */
+        static final Map<String, Integer> SPEEDS = Map.of("type_1_srm", 300, "annihilator_rocket", 400, "harpoon_mrm", 300, "reaper_torp", 400,
+                "atropos_torp", 400, "hydra", 300, "gazer", 150, "sabot_srm", 150, "squall_rocket", 600);
+        static final String[] VOLLEY = {"type_1_srm", "type_1_srm", "flare_standard", "type_1_srm", "harpoon_mrm", "type_1_srm", "flare_standard",
+                "annihilator_rocket", "annihilator_rocket", "reaper_torp", "flare_standard", "harpoon_mrm", "hydra"};
+
+        /** @param x where it is shot down @param at when that happens @param facing in degrees, like the speed in this direction */
+        record Shot(String name, float radius, Color colour, float x, float y, float facing, float speed, float at) {
+            boolean flare() {
+                return name.startsWith("flare");
+            }
+        }
+
+        static Path file(String name) {
+            Path file = core.resolve("data/weapons/proj/" + name + ".proj");
+            return Files.exists(file) ? file : core.resolve("data/shipsystems/proj/" + name + ".proj");
+        }
+
+        static Shot shot(String name, float x, float y, float facing, float at) throws Exception {
+            String json = Files.readString(file(name)).replaceAll("#[^\\n]*", "");
+            return new Shot(name, Blasts.number(json, "collisionRadius", 0f), Blasts.colour(json, "destroyedExplosionColor", new Color(255, 165, 100)),
+                    x, y, facing, SPEEDS.getOrDefault(name, 200), at);
+        }
+
+        static List<String> tiles(String arg) {
+            String film = arg.split(":")[2];
+            return film.equals("strip") ? STRIP.stream().map(time -> arg.replace(":strip:", ":" + time + ":")).toList() : Booms.tiles(arg);
+        }
+
+        static List<Shot> shots(String name, Random random) throws Exception {
+            if (!name.equals("volley")) {
+                return List.of(shot(name, 0f, 0f, -90f, 0f));
+            }
+            List<Shot> shots = new ArrayList<>();
+            for (int i = 0; i < 2 * VOLLEY.length; i++) {
+                shots.add(shot(VOLLEY[i % VOLLEY.length], 320f * (random.nextFloat() - 0.5f), 180f * (random.nextFloat() - 0.3f), -90f + 50f * (random.nextFloat() - 0.5f),
+                        random.nextFloat()));
+            }
+            return shots;
+        }
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            boolean volley = name.equals("volley"), vanilla = look.equals("vanilla");
+            float zoom = volley ? 1f : 2.5f;
+            int seed = 3;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                if (option.startsWith("seed")) seed = option.hashCode() * 0x9E3779B9;
+            }
+            List<Shot> shots = shots(name, new Random(seed));
+            var fx = stellarvisuals.ExplosionFx.forMissiles(new Random(seed + 1), Booms.STRENGTH);
+            if (Integer.getInteger("measure", 0) > 0) {
+                Rocks.view(zoom);
+                measure(shots, Integer.getInteger("measure"));
+            }
+            Booms.backdrop(zoom, options.contains("bright"));
+            var hull = Booms.hull("eagle");
+            Rocks.picture(hull.sprite(), 0, -hull.height() / 2 - (volley ? 70 : 45), hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
+
+            if (!vanilla) {
+                float before = 0f;
+                for (float t = 0f; t <= time; t += 1 / 60f) {
+                    fx.advance(1 / 60f);
+                    explode(fx, shots, before, t);
+                    before = t + 1e-6f;
+                }
+                Booms.smoke(fx, 0f, look.equals("plain"));
+            }
+            Engines.start = 3f + time;
+            Engines.alpha = 1f;
+            for (Shot shot : shots) {
+                if (time < shot.at) {
+                    float back = (time - shot.at) * shot.speed, turn = (float) Math.toRadians(shot.facing);
+                    float x = shot.x + back * (float) Math.cos(turn), y = shot.y + back * (float) Math.sin(turn);
+                    var body = Engines.body(shot.name);
+                    if (shot.flare()) {
+                        GL11.glPushMatrix();
+                        GL11.glTranslatef(x, y, 0f);
+                        Booms.glow(26f, 0.9f, new Color(255, 125, 25));
+                        GL11.glPopMatrix();
+                    } else {
+                        Engines.flames(body.slots(), x, y, shot.facing, Engines.state("full"), "ours", body.kind());
+                    }
+                    Rocks.picture(body.sprite(), x, y, body.width(), body.height(), shot.facing - 90, Color.WHITE, 1f, false);
+                } else if (vanilla) {
+                    GL11.glPushMatrix();
+                    GL11.glTranslatef(shot.x, shot.y, 0f);
+                    Booms.fireball(4f * shot.radius, 2f, time - shot.at, shot.colour, new Random(seed + shots.indexOf(shot)));
+                    GL11.glPopMatrix();
+                }
+            }
+            if (!vanilla) {
+                Booms.fire(fx, true, look.equals("plain"));
+            }
+        }
+
+        /** Starts those that are shot down between these two moments. */
+        static void explode(stellarvisuals.ExplosionFx fx, List<Shot> shots, float from, float to) {
+            for (Shot s : shots) {
+                if (s.at >= from && s.at <= to) {
+                    float turn = (float) Math.toRadians(s.facing), vx = s.speed * (float) Math.cos(turn), vy = s.speed * (float) Math.sin(turn);
+                    float r = s.colour.getRed() / 255f, g = s.colour.getGreen() / 255f, b = s.colour.getBlue() / 255f;
+                    if (s.flare()) fx.flare(s.x, s.y, vx, vy, 4f * s.radius, r, g, b);
+                    else fx.missile(s.x, s.y, vx, vy, 4f * s.radius, r, g, b);
+                }
+            }
+        }
+
+        /** Time per frame on average over 1.5 seconds. */
+        static void measure(List<Shot> shots, int times) throws Exception {
+            var out = System.out;
+            double moved = 0, drawn = 0;
+            String used = "";
+            for (int n = -5; n < times / 10; n++) {
+                var fx = stellarvisuals.ExplosionFx.forMissiles(new Random(n), Booms.STRENGTH);
+                float before = 0f;
+                for (int frame = 0; frame < 90; frame++) {
+                    long start = System.nanoTime();
+                    fx.advance(1 / 60f);
+                    explode(fx, shots, before, frame / 60f);
+                    before = frame / 60f + 1e-6f;
+                    long middle = System.nanoTime();
+                    GL11.glFinish();
+                    long begin = System.nanoTime();
+                    System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+                    Booms.smoke(fx, 0f, false);
+                    Booms.fire(fx, true, false);
+                    System.setOut(out);
+                    GL11.glFinish();
+                    double took = (System.nanoTime() - begin) / 1e6;
+                    if (n >= 0) {
+                        moved += (middle - start) / 1e6 / 90 / (times / 10);
+                        drawn += took / 90 / (times / 10);
+                    }
+                }
+                used = fx.toString();
+            }
+            System.out.printf("%d missiles: moving %.3f ms, drawing %.3f ms per frame. Most at once: %s%n", shots.size(), moved, drawn, used);
+        }
+    }
+
+    /**
      * Engine flames of a real hull or missile: engines:hull:state:look[:option...]. "strip" instead of the state makes one tile per
      * state in STRIP.
      *   hull = file name in data/hulls or data/weapons/proj     look = vanilla, ours
@@ -2895,7 +3050,7 @@ public class ShaderPreview {
         record Body(Path sprite, float width, float height, float centreX, float centreY, stellarvisuals.FlameShape.Kind kind, List<Slot> slots) {}
 
         static Body body(String name) throws Exception {
-            Path missile = core.resolve("data/weapons/proj/" + name + ".proj");
+            Path missile = Pops.file(name);
             if (Files.exists(missile)) {
                 String json = Files.readString(missile).replaceAll("#[^\\n]*", "");
                 String[] size = Booms.find(json, "\"size\":\\s*\\[([0-9., ]+)").split(","), centre = Booms.find(json, "\"center\":\\s*\\[([0-9., ]+)").split(",");

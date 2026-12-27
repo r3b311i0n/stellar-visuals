@@ -30,7 +30,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
 
 `tools/make_star_surfaces.py` regenerates the star textures, `tools/make_icons.py` the map icons, `tools/make_asteroids.py` the asteroids, `tools/make_giants.py` the giants (`--draft` and names for a quick try). A new asteroid picture also has to be added to `RockArt.Material`, `data/config/settings.json` and `data/lights/svfx_texture_data.csv`.
 
@@ -150,6 +150,23 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - The cloud on `TERRAIN_7` hides nine tenths of what is below it, so the line is drawn on 6B and again on 7A. The light in the cloud multiplies what is there (`GL_DST_COLOR, GL_ONE`) and is weaker close up: strong flashes have to stay below a quarter of any 341x256 pixels (WCAG 2.3.1), measure that after making anything brighter.
 - Ships on the map are drawn at 0.07 (capital) to 0.11 (frigate) of their size. `FleetShips` uses a game class outside the API for their place, check it after a game update.
 - Preview: `storm:cloud:strip:ours`, `storm:strike:0.06:ours:2`, `storm:push:...`, with `vanilla` for the game's flash alone.
+
+## Jumps
+`JumpRenderer` draws them, `JumpWatch` reads the fleets, `JumpFx` holds the rules and what happens when, `JumpBatch` and `svfx_jump.frag` draw. `JumpScreen` shows the player's own way through instead of the game's static. `JumpFx` and `JumpBatch` are shared with the preview tool and must not import game classes.
+- Chosen by the user on 2026-12-27 from three drafts, "bent space" for all three parts: in open space a round wormhole as in Interstellar, each ship shrinks into its middle with a small ripple, and the player's view flies through. The others were torn space with bolts and streaks of light. Only the jump itself: jump points, gravity wells and gates at rest stay the game's.
+- At jump points and gates the game's opening stays, ours only lets space around it tremble. Bending there pushed the game's ring outwards like a second opening.
+- **Only read.** All jumps run through one script of the game (`CampaignEngine$2`). It waits until ships have stopped shaking, so never call `setJitter`, `endJitter` or `setExtraAlphaMult`.
+- **Never show where an unseen fleet is:** nothing for `isHidden()`, light times both sensor faders.
+- `isInJumpTransitionWarpOutStage()` stays true until the end, so it can't tell leaving from arriving. A jump within one system shows by the fleet's leap (`LEAP`), because sped up there may be no frame without ships.
+- Ships are moved on copies of the screen, without and with the fleets: taken away with the first, put back smaller from the second. Whatever is the same in both isn't part of the ship. Stars that shine through between the shaking copies must not be moved or brightened. Ripples need another copy after that, or gone ships come back.
+- Openings are drawn in two passes, first the space around all of them, then insides and rims. In one pass an opening wipes out the rim of one beside it, and copying the screen in between cuts them open.
+- The layers matter: openings on `TERRAIN_SLIPSTREAM`, the copy without ships at the start of `FLEETS`, ships on `TERRAIN_8`.
+- **The sky behind an opening** is the texture of the game's default background, which the game fills with the sky of the system it draws. Before the player arrives, it is still that of the last system. So the way into a system shows only haze and lines until then (`swaps` in the shader). An opening in hyperspace shows the last system visited, also if it leads to another.
+- `Passage` follows the game's fading of the map, so it fits while paused or sped up. LunaLib's layers aren't drawn while the map is black, so `JumpScreen` is a transient UI listener. It silences the static only in frames in which ours is drawn. Without shaders the static stays.
+- Light compared with the game's: 98 to 100% at jump points and gates, more than before in open space. The way through is much darker than the static (0.012 instead of 0.10 on average in its first half second), as the user wanted it soft.
+- After every change: `python tools/check_jumps.py` (3 seconds, also after a game update) lets the game's own script move pretended fleets. Then `python tools/check_flash.py jump:transverse:ours:huge:from4 jump:arrive:ours:huge jump:screen:ours:huge:inward:from1.5` (45 seconds, at 9% of 25%, the game's own arrival is at 14%).
+- Preview: `jump:transverse:strip:ours:1.5`, `point`, `gate`, `arrive`, `screen`, with `large`, `nebula`, `inward` (into a system), `five` fleets at once, `film6:...:from4`, and `vanilla` for the game's version.
+- Cost on the test computer at 1920x1080: 0.1 ms for an opening, 0.3 to 0.7 ms with its ships, 1.7 ms for five large fleets, 0.5 ms for the way through.
 
 ## Combat effects
 - Drawn with our own `FxPool` and `FxBatch`, never with the engine's particles: those are capped and drop the oldest. `FxPool`, `FxBatch`, `FxTiles`, `ExplosionFx`, `ShipFire`, `Blaze`, `ShipSize`, `WeaponFx`, `ShieldArcs`, `HullSpots`, `HurtPlaces`, `HurtFx`, `GunSmoke`, `BeamGlow`, `ShieldSkin` and `ShieldBatch` are shared with the preview tool and must not import game classes.

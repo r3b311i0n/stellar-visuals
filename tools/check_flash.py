@@ -3,6 +3,7 @@ a minute.
 Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ...     (hull:look[:option...], as in boom: scenes)
        python tools/check_flash.py pop:volley:ours     (missiles that are shot down, as in pop: scenes)
        python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
+       python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5     (jumps, as in jump: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -100,7 +101,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith(("pop:", "beam:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
+    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]
@@ -110,6 +111,6 @@ if __name__ == "__main__":
     for scene, zoom in [(s, zoom) for s in scenes for zoom in (1, 2)]:
         many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] == scene and job[2] == zoom], 0)
         bad |= bool(many > 0.25)
-        print(f"{':'.join(scene):28} zoom {zoom}: more than 3 flashes a second on {many:4.0%} of the worst window, 3 on {three:4.0%}, "
+        print(f"{':'.join(scene):36} zoom {zoom}: more than 3 flashes a second on {many:4.0%} of the worst window, 3 on {three:4.0%}, "
               f"at most {white:4.0%} of the screen white{'  <-- too much' if many > 0.25 else ''}")
     sys.exit(bad)

@@ -63,6 +63,12 @@ public final class HurtFx {
         glow.pool.advance(seconds);
     }
 
+    /** The smoke covers the hot metal it comes from. */
+    public void draw(FxBatch batch, int smokePicture, int lightPicture) {
+        batch.drawLight(glow.pool, lightPicture);
+        batch.drawSmoke(smoke, smokePicture);
+    }
+
     /**
      * One place, in every frame while it smokes.
      *

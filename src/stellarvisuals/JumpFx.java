@@ -18,6 +18,8 @@ public final class JumpFx {
     public static final float ARRIVE = 0.45f;
     /** Seconds an opening needs to open for ships that arrive, and to close. */
     private static final float OPEN = 0.3f, CLOSE = 0.7f;
+    /** Radius of an opening in open space. The largest is as large as a jump point. */
+    private static final float SMALLEST = 45f, LARGEST = 150f;
     /** How far it opens while the ability winds up. The rest comes with the jump. */
     public static final float WOUND_UP = 0.8f;
 
@@ -69,6 +71,19 @@ public final class JumpFx {
     public final List<Ship> ships = new ArrayList<>();
     private float seconds;
     private int count;
+
+    /**
+     * How large an opening is.
+     *
+     * @param size radius of the jump point or gate. In open space, how far the ships are from the middle of their fleet
+     */
+    public static float radius(Place place, float size) {
+        return switch (place) {
+            case SPACE -> Math.max(SMALLEST, Math.min(LARGEST, (size + 25f) / 0.8f));
+            case POINT -> 0.93f * size;
+            case GATE -> 0.6f * size;
+        };
+    }
 
     /** @param seconds since the last frame, 0 while paused */
     public void begin(float seconds) {

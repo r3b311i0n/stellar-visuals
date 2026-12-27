@@ -98,6 +98,46 @@ public final class WeaponFx {
         return Math.max(radius * share, Math.min(radius, SMALL_GLOW));
     }
 
+    /** The same for a shot without a size of its own: the game goes by its shape. */
+    public static float usualGlow(String spawnType, float length, float width) {
+        return switch (spawnType) {
+            case "BALLISTIC" -> 2f * length;
+            case "BALLISTIC_AS_BEAM" -> 0.5f * length;
+            case "PLASMA" -> 2f * width;
+            default -> 0f;
+        };
+    }
+
+    /** How far the game's muzzle flash reaches. That of plasma cannons is -34 units long. */
+    public static float flash(float length, float smallest, float range) {
+        return Math.abs(length) + smallest + 0.5f * range;
+    }
+
+    /**
+     * Seconds until a gun fires its next shot.
+     *
+     * @param burst shots in a burst
+     * @param delay between two of them
+     * @param load  until the next burst
+     */
+    public static float pause(float burst, float delay, float load) {
+        return burst > 2f && delay > 0f ? delay : load;
+    }
+
+    /** What lies below missiles and shots. */
+    public void drawSmoke(FxBatch batch, int picture) {
+        batch.drawSmoke(soot.pool, picture);
+        batch.drawSmoke(smoke, picture);
+    }
+
+    /** What lies above them. */
+    public void drawLight(FxBatch batch, int picture) {
+        batch.drawArcs(shields, picture);
+        batch.drawLight(flashes, picture);
+        batch.drawLight(glow.pool, picture);
+        batch.drawLight(sparks, picture);
+    }
+
     /** @param unitsPerPixel higher when the view is zoomed out. Then small effects get simpler */
     public void zoom(float unitsPerPixel) {
         this.unitsPerPixel = unitsPerPixel;

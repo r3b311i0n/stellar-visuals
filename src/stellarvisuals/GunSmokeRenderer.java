@@ -129,12 +129,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                 if (slot == null || slot.isHidden() || slot.isDecorative() || slot.isSystemSlot()) {
                     continue;
                 }
-                GunSmoke.Size size = switch (weapon.getSize()) {
-                    case SMALL -> GunSmoke.Size.SMALL;
-                    case MEDIUM -> GunSmoke.Size.MEDIUM;
-                    case LARGE -> GunSmoke.Size.LARGE;
-                };
-                guns.put(weapon, new GunSmoke.Gun(ship, size, slot.getLocation().x, slot.getLocation().y, Hull.outline(ship)));
+                guns.put(weapon, new GunSmoke.Gun(ship, size(weapon), slot.getLocation().x, slot.getLocation().y, Hull.outline(ship)));
                 smoked++;
                 most = Math.max(most, guns.size());
                 if (++found == NEW) {
@@ -142,6 +137,14 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
                 }
             }
         }
+    }
+
+    static GunSmoke.Size size(WeaponAPI weapon) {
+        return switch (weapon.getSize()) {
+            case SMALL -> GunSmoke.Size.SMALL;
+            case MEDIUM -> GunSmoke.Size.MEDIUM;
+            case LARGE -> GunSmoke.Size.LARGE;
+        };
     }
 
     // Also called while the game is paused.
@@ -159,9 +162,7 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         }
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(), viewport.getAlphaMult());
         try {
-            batch.drawSmoke(fx.soot.pool, smokeTexture);
-            batch.drawLight(fx.glow.pool, lightTexture);
-            batch.drawSmoke(fx.smoke, smokeTexture);
+            fx.draw(batch, smokeTexture, lightTexture);
         } finally {
             batch.end();
         }

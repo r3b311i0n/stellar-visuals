@@ -37,6 +37,8 @@ public class ShaderPreview {
     static final int TILE = Integer.getInteger("tile", 480);
     static final Path mod = Path.of(System.getProperty("mod"));
     static final Path core = Path.of(System.getProperty("core"));
+    /** How often to repeat what is timed, 0 to time nothing. */
+    static final int MEASURE = Integer.getInteger("measure", 0);
 
     record Star(String surface, Color tint, Color atmosphere) {}
 
@@ -68,37 +70,7 @@ public class ShaderPreview {
     public static void main(String[] args) throws Exception {
         List<String> tiles = new ArrayList<>();
         for (String arg : List.of(args).subList(1, args.length)) {
-            if (arg.startsWith("boom:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
-                tiles.addAll(Booms.tiles(arg));
-            } else if (arg.startsWith("blast:") && arg.contains(":strip:")) {
-                Blasts.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
-            } else if (arg.equals("engines:fighters")) {
-                tiles.addAll(Engines.sheet(List.of("idle", "full"), "talon", "broadsword", "warthog", "wasp", "thunder", "drone_terminator"));
-            } else if (arg.equals("engines:missiles")) {
-                tiles.addAll(Engines.sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv"));
-            } else if (arg.startsWith("engines:") && arg.contains(":strip:")) {
-                Engines.STRIP.forEach(state -> tiles.add(arg.replace(":strip:", ":" + state + ":")));
-            } else if (arg.startsWith("field:") && arg.contains(":strip:")) {
-                Fields.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
-            } else if (arg.startsWith("storm:") && arg.contains(":strip:")) {
-                Storms.STRIP.forEach(time -> tiles.add(arg.replace(":strip:", ":" + time + ":")));
-            } else if (arg.startsWith("hurt:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
-                tiles.addAll(Hurts.tiles(arg));
-            } else if (arg.startsWith("pop:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
-                tiles.addAll(Pops.tiles(arg));
-            } else if (arg.startsWith("beam:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
-                tiles.addAll(Beams.tiles(arg));
-            } else if (arg.startsWith("shield:") && arg.split(":")[2].matches("film[0-9]+")) {
-                tiles.addAll(Shields.film(arg));
-            } else if (arg.startsWith("jump:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
-                tiles.addAll(Jumps.tiles(arg));
-            } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
-                tiles.addAll(Flares.film(arg));
-            } else if (arg.startsWith("hit:") || arg.startsWith("muzzle:")) {
-                tiles.addAll(Weapons.tiles(arg));
-            } else {
-                tiles.add(arg);
-            }
+            tiles.addAll(tiles(arg));
         }
         int cols = Math.min(Integer.getInteger("cols", 4), tiles.size());
         int rows = (tiles.size() + cols - 1) / cols;
@@ -107,81 +79,123 @@ public class ShaderPreview {
         buffer.makeCurrent();
         System.out.println("GL " + GL11.glGetString(GL11.GL_VERSION) + " / " + GL11.glGetString(GL11.GL_RENDERER));
 
-        String vert = Files.readString(mod.resolve("data/shaders/svfx_star.vert"));
-        String common = Files.readString(mod.resolve("data/shaders/svfx_common.frag"));
-
         BufferedImage sheet = args[0].endsWith(".raw") ? null : new BufferedImage(cols * TILE, rows * TILE, BufferedImage.TYPE_INT_RGB);
         var raw = args[0].endsWith(".raw") ? new java.io.FileOutputStream(args[0]).getChannel() : null;
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
-            String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "beam", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop", "jump").contains(t[0])) {
-                switch (t[0]) {
-                    case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
-                    case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
-                    case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "field" -> Fields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length)).draw();
-                    case "clouds" -> Clouds.draw(t[1], t[2], List.of(t).subList(3, t.length));
-                    case "rings" -> Rings.draw(t[1], t[2], List.of(t).subList(3, t.length));
-                    case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
-                    case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "pop" -> Pops.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
-                    case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
-                    case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
-                    case "beam" -> Beams.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "jump" -> Jumps.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
-                    case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
-                    default -> Trails.draw(t[1], t[2], List.of(t).subList(3, t.length));
-                }
-                int err = GL11.glGetError();
-                if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
-                if (raw != null) {
-                    GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
-                    GL11.glReadPixels(0, 0, TILE, TILE, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
-                    while (pixels.hasRemaining()) {
-                        raw.write(pixels);
-                    }
-                    pixels.clear();
-                    continue;
-                }
-                read(sheet, (i % cols) * TILE, (i / cols) * TILE);
-                continue;
-            }
-            Star star = star(t[1]);
-            float time = Float.parseFloat(t[2]);
-            float zoom = t.length > 3 ? Float.parseFloat(t[3]) : 3.2f;
-            int effect = program(vert, common + "\n" + Files.readString(mod.resolve("data/shaders/svfx_" + t[0] + ".frag")), t[0]);
-
-            GL11.glViewport(0, 0, TILE, TILE);
-            GL11.glClearColor(0.012f, 0.014f, 0.024f, 1f);
-            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-zoom, zoom, -zoom, zoom, -1, 1);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-            GL11.glLoadIdentity();
-            GL11.glEnable(GL11.GL_BLEND);
-
-            sun(star, t[0], effect, time);
-
+            draw(tiles.get(i).split(":"));
             int err = GL11.glGetError();
             if (err != 0) throw new IllegalStateException("GL error " + err + " in " + tiles.get(i));
-            read(sheet, (i % cols) * TILE, (i / cols) * TILE);
+            if (raw != null) {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                GL11.glReadPixels(0, 0, TILE, TILE, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
+                while (pixels.hasRemaining()) {
+                    raw.write(pixels);
+                }
+                pixels.clear();
+            } else {
+                read(sheet, (i % cols) * TILE, (i / cols) * TILE);
+            }
         }
         if (raw != null) {
             raw.close();
-            return;
+        } else {
+            ImageIO.write(sheet, "png", new File(args[0]));
+            System.out.println("Wrote " + args[0]);
         }
-        ImageIO.write(sheet, "png", new File(args[0]));
-        System.out.println("Wrote " + args[0]);
         buffer.destroy();
+    }
+
+    /** What an argument stands for: one picture, or those of a strip, a film or a sheet. */
+    static List<String> tiles(String arg) {
+        return switch (arg.split(":")[0]) {
+            case "boom" -> moments(arg, Booms.STRIP, i -> (i - 9) / 30f); // it goes up after a third of a second
+            case "pop" -> moments(arg, Pops.STRIP, i -> (i - 9) / 30f);
+            case "beam" -> moments(arg, Beams.STRIP, i -> (i - 9) / 30f);
+            case "blast" -> moments(arg, Blasts.STRIP, null);
+            case "field" -> moments(arg, Fields.STRIP, null);
+            case "storm" -> moments(arg, Storms.STRIP, null);
+            case "hurt" -> moments(arg, Hurts.STRIP, i -> 3f + i / 30f);
+            case "shield" -> moments(arg, null, i -> i / 30f);
+            case "engines" -> Engines.tiles(arg);
+            case "jump" -> Jumps.tiles(arg);
+            case "flare", "sun" -> Flares.tiles(arg);
+            case "hit", "muzzle" -> Weapons.tiles(arg);
+            default -> List.of(arg);
+        };
+    }
+
+    /**
+     * One picture for each moment of a strip or a film.
+     *
+     * @param strip what takes the place of "strip", null if there is none
+     * @param film  the time of each picture of a film, null if there is none. "film3" are three seconds with 30 pictures each
+     */
+    static List<String> moments(String arg, List<String> strip, java.util.function.IntFunction<Object> film) {
+        var part = java.util.regex.Pattern.compile(":(?:strip|film([0-9]+)):").matcher(arg);
+        if (!part.find()) return List.of(arg);
+        String seconds = part.group(1);
+        if (seconds == null) return strip.stream().map(time -> part.replaceFirst(":" + time + ":")).toList();
+        return java.util.stream.IntStream.range(0, 30 * Integer.parseInt(seconds)).mapToObj(i -> part.replaceFirst(":" + film.apply(i) + ":")).toList();
+    }
+
+    static void draw(String[] t) throws Exception {
+        switch (t[0]) {
+            case "giant" -> Giants.draw(t[1], options(t, 2));
+            case "city" -> Cities.draw(t[1], t[2], options(t, 3));
+            case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "field" -> Fields.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], options(t, 4)).draw();
+            case "clouds" -> Clouds.draw(t[1], t[2], options(t, 3));
+            case "rings" -> Rings.draw(t[1], t[2], options(t, 3));
+            case "rocks" -> Rocks.draw(t[1], t.length > 2 ? t[2] : "");
+            case "boom" -> Booms.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "blast" -> Blasts.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "pop" -> Pops.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "engines" -> Engines.draw(t[1], t[2], t[3], options(t, 4));
+            case "trails" -> Trails.draw(t[1], t[2], options(t, 3));
+            case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], options(t, 5));
+            case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], options(t, 5));
+            case "beam" -> Beams.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "jump" -> Jumps.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], options(t, 3));
+            case "muzzle" -> Weapons.muzzle(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            default -> star(t[0], star(t[1]), Float.parseFloat(t[2]), t.length > 3 ? Float.parseFloat(t[3]) : 3.2f);
+        }
+    }
+
+    static List<String> options(String[] t, int from) {
+        return List.of(t).subList(from, t.length);
+    }
+
+    /** The number among the options, in most scenes how large it is in pixels per unit. */
+    static float zoom(List<String> options, float otherwise) {
+        for (String option : options) {
+            if (option.matches("[0-9.]+")) otherwise = Float.parseFloat(option);
+        }
+        return otherwise;
+    }
+
+    /** @param zoom half of what can be seen, in radii of the star */
+    static void star(String effect, Star star, float time, float zoom) throws Exception {
+        int program = shader("star", effect, true);
+        Rocks.area(zoom);
+        GL11.glClearColor(0.012f, 0.014f, 0.024f, 1f);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        sun(star, effect, program, time);
+    }
+
+    interface Drawing {
+        void draw() throws Exception;
+    }
+
+    /** The time in nanoseconds, once the graphics card has drawn everything. */
+    static long finished() {
+        GL11.glFinish();
+        return System.nanoTime();
     }
 
     static int disc = 0, band = 0, halo = 0;
@@ -237,12 +251,17 @@ public class ShaderPreview {
         GL20.glUseProgram(0);
     }
 
+    static final Map<String, Integer> surfaces = new HashMap<>();
+
     /** A star of radius 1 in the middle, with the shader called name. */
     static void sun(Star star, String name, int effect, float time) throws Exception {
         halo(star);
         effect(effect, star, time, extent(name, false), false);
         if (star.surface() != null) {
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
+            if (!surfaces.containsKey(star.surface())) {
+                surfaces.put(star.surface(), texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
+            }
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, surfaces.get(star.surface()));
             GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ZERO);
             GL20.glUseProgram(disc);
             GL20.glUniform1f(GL20.glGetUniformLocation(disc, "time"), time);
@@ -262,18 +281,58 @@ public class ShaderPreview {
         effect(effect, star, time, extent(name, true), true);
     }
 
-    /** Reads the extent constants from StarRenderer, so preview and game can't drift apart. */
     static float extent(String effect, boolean front) throws Exception {
-        String name = switch (effect) {
+        return number("StarRenderer", switch (effect) {
             case "corona" -> front ? "RIM_EXTENT" : "CORONA_EXTENT";
             case "neutron" -> "NEUTRON_EXTENT";
             case "blackhole", "gargantua" -> "BLACK_HOLE_EXTENT";
             default -> throw new IllegalArgumentException("Unknown effect " + effect);
-        };
-        String src = Files.readString(mod.resolve("src/stellarvisuals/StarRenderer.java"));
-        var m = java.util.regex.Pattern.compile(name + " = ([0-9.]+)f").matcher(src);
-        if (!m.find()) throw new IllegalStateException(name + " not found in StarRenderer.java");
-        return Float.parseFloat(m.group(1));
+        });
+    }
+
+    static final Map<String, Float> numbers = new HashMap<>();
+
+    /** A constant from one of our classes that need the game, so that preview and game can't drift apart. */
+    static float number(String type, String name) throws Exception {
+        String key = type + "." + name;
+        if (!numbers.containsKey(key)) {
+            numbers.put(key, Float.parseFloat(find(Files.readString(mod.resolve("src/stellarvisuals/" + type + ".java")), name + " = ([0-9.]+)f")));
+        }
+        return numbers.get(key);
+    }
+
+    static String find(String text, String pattern) {
+        var m = java.util.regex.Pattern.compile(pattern).matcher(text);
+        if (!m.find()) throw new IllegalStateException("No match for " + pattern);
+        return m.group(1);
+    }
+
+    /** A file from the game's data folder. */
+    static String json(String file) throws Exception {
+        return json(core.resolve("data/" + file));
+    }
+
+    /** Without comments. */
+    static String json(Path file) throws Exception {
+        return Files.readString(file).replaceAll("#[^\\n]*", "");
+    }
+
+    static final Map<String, List<String[]>> tables = new HashMap<>();
+
+    /** One value of the row with this ID, from a table in the game's data folder. */
+    static String cell(String table, String id, String column) throws Exception {
+        List<String[]> rows = tables.get(table);
+        if (rows == null) {
+            rows = Files.readAllLines(core.resolve("data/" + table), java.nio.charset.StandardCharsets.ISO_8859_1).stream()
+                    .map(line -> line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1)).toList();
+            tables.put(table, rows);
+        }
+        List<String> columns = List.of(rows.get(0));
+        int name = columns.indexOf("id"), at = columns.indexOf(column);
+        for (String[] row : rows) {
+            if (row.length > Math.max(name, at) && row[name].equals(id)) return row[at];
+        }
+        throw new IllegalArgumentException("No " + id + " in " + table);
     }
 
     static void effect(int program, Star star, float time, float extent, boolean front) {
@@ -301,6 +360,30 @@ public class ShaderPreview {
         GL11.glTexCoord2f(texMax, texMin);
         GL11.glVertex2f(half, -half);
         GL11.glEnd();
+    }
+
+    /** A file of the mod, or the draft that this property names. */
+    static Path draft(String property, String usual) {
+        String own = System.getProperty(property, "");
+        return own.isEmpty() ? mod.resolve(usual) : Path.of(own);
+    }
+
+    static final Map<String, Integer> shaders = new HashMap<>();
+
+    /**
+     * One of our shaders. A property with the name of frag, such as FLARE in front of preview.sh, takes another file in its place.
+     *
+     * @param common whether it needs svfx_common.frag
+     */
+    static int shader(String vert, String frag, boolean common) throws Exception {
+        Integer known = shaders.get(frag);
+        if (known == null) {
+            Path folder = mod.resolve("data/shaders");
+            known = program(Files.readString(folder.resolve("svfx_" + vert + ".vert")), (common ? Files.readString(folder.resolve("svfx_common.frag")) + "\n" : "")
+                    + Files.readString(draft(frag, "data/shaders/svfx_" + frag + ".frag")), frag);
+            shaders.put(frag, known);
+        }
+        return known;
     }
 
     static int program(String vert, String frag, String name) {
@@ -376,13 +459,13 @@ public class ShaderPreview {
     static class Rocks {
         static final float EXTENT = 1.3f; // as in make_asteroids.py
         static final Color WHITE = Color.WHITE;
-        static final Map<Path, Integer> loaded = new HashMap<>();
-        static int rock, old;
+        static final Map<Path, Picture> loaded = new HashMap<>();
+        static int old;
+
+        record Picture(int texture, int width, int height) {}
 
         static void draw(String scene, String option) throws Exception {
-            if (rock == 0) {
-                rock = program(Files.readString(mod.resolve("data/shaders/svfx_rock.vert")),
-                        Files.readString(mod.resolve("data/shaders/svfx_rock.frag")), "rock");
+            if (old == 0) {
                 // The game's own campaign look: a grey picture under a soft shadow on the side away from the star
                 old = program("""
                         #version 120
@@ -420,16 +503,12 @@ public class ShaderPreview {
                 }
                 case "cluster" -> {
                     String material = option.isEmpty() ? "stony" : option;
-                    int big = switch (material) { case "stony" -> 12; case "metal" -> 2; default -> 3; };
-                    int small = material.equals("stony") ? 6 : 2;
+                    // How many pictures of large and small rocks there are, and the colour of the dust
+                    String source = Files.readString(mod.resolve("src/stellarvisuals/RockArt.java")), type = material.toUpperCase() + "\\(";
+                    int big = Integer.parseInt(find(source, type + "([0-9]+)")), small = Integer.parseInt(find(source, type + "[0-9]+, ([0-9]+)"));
                     float size = 550;
                     if (!before) {
-                        Color dust = switch (material) {
-                            case "dark" -> new Color(96, 92, 92);
-                            case "metal" -> new Color(150, 122, 100);
-                            case "ice" -> new Color(150, 172, 190);
-                            default -> new Color(150, 139, 126);
-                        };
+                        Color dust = Booms.rgb(find(source, type + ".*new Color\\(([0-9, ]+)").replace(" ", ""));
                         // The game's own layout, from the jar
                         var layout = new stellarvisuals.ClusterLayout(material.hashCode(), size);
                         for (var p : layout.dust) {
@@ -461,7 +540,7 @@ public class ShaderPreview {
                         if (before) {
                             picture(core.resolve("graphics/asteroids/asteroid" + (size + 1) + ".png"), spots[i][0], spots[i][1], w, h, angle, tint, 1f, false);
                         } else {
-                            float radius = (w + h) * 0.25f * 0.87f;
+                            float radius = (w + h) * 0.25f * number("CombatAsteroids", "HITBOX");
                             rock(radius < 8 ? "pebble_stony_01" : stony(i * 5 + 3), spots[i][0], spots[i][1], radius, angle, 0.7071f, 0.7071f, true, tint, 1f);
                         }
                     }
@@ -482,17 +561,27 @@ public class ShaderPreview {
 
         /** An empty tile. @param zoom pixels per unit */
         static void view(float zoom) {
-            float half = TILE / 2f / zoom;
+            area(TILE / 2f / zoom);
+        }
+
+        /** @param half of what can be seen, in units */
+        static void area(float half) {
             GL11.glViewport(0, 0, TILE, TILE);
             GL11.glClearColor(0f, 0f, 0f, 1f);
             GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glLoadIdentity();
-            GL11.glOrtho(-half, half, -half, half, -1, 1);
+            GL11.glOrtho(-half, half, -half, half, -1e4, 1e4); // deep enough for planets and stars
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glLoadIdentity();
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
+        }
+
+        /** The game's default sky, the part that is seen beside a planet. */
+        static void sky(float zoom) throws Exception {
+            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
+            region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
         }
 
         static String stony(int i) {
@@ -506,7 +595,7 @@ public class ShaderPreview {
         /** @param radius what the game calls the asteroid's radius; the vanilla pictures don't fill it */
         static void campaignRock(boolean before, String name, float x, float y, float radius, float angle, float lightX, float lightY) throws Exception {
             if (!before) {
-                rock(name, x, y, radius * 0.89f, angle, lightX, lightY, false, WHITE, 1f);
+                rock(name, x, y, radius * number("CampaignAsteroidRenderer", "VISIBLE_RADIUS"), angle, lightX, lightY, false, WHITE, 1f);
                 return;
             }
             int file = radius < 7 ? 1 : radius < 10 ? 2 : radius < 13 ? 3 : 4;
@@ -533,33 +622,21 @@ public class ShaderPreview {
 
         /** Same as RockShader.draw. */
         static void rock(String name, float x, float y, float radius, float angle, float lightX, float lightY, boolean combat, Color tint, float alpha) throws Exception {
+            int rock = shader("rock", "rock", false);
             GL20.glUseProgram(rock);
             GL20.glUniform1i(GL20.glGetUniformLocation(rock, "colourMap"), 0);
             GL20.glUniform1i(GL20.glGetUniformLocation(rock, "normalMap"), 1);
-            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "darkSide"), number(combat ? "COMBAT_DARK_SIDE" : "CAMPAIGN_DARK_SIDE"));
-            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "gain"), number(combat ? "COMBAT_GAIN" : "CAMPAIGN_GAIN"));
+            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "darkSide"), number("RockShader", combat ? "COMBAT_DARK_SIDE" : "CAMPAIGN_DARK_SIDE"));
+            GL20.glUniform1f(GL20.glGetUniformLocation(rock, "gain"), number("RockShader", combat ? "COMBAT_GAIN" : "CAMPAIGN_GAIN"));
             GL13.glActiveTexture(GL13.GL_TEXTURE1);
             bind(ours(name + "_n"));
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             float cos = (float) Math.cos(Math.toRadians(angle)), sin = (float) Math.sin(Math.toRadians(angle));
-            float gloss = name.contains("ice") ? number("ICE_GLOSS") : name.contains("metal") ? number("METAL_GLOSS") : 0f;
-            GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, lightX * cos + lightY * sin, lightY * cos - lightX * sin, number("LIGHT_HEIGHT"), gloss);
+            float gloss = name.contains("ice") ? number("RockShader", "ICE_GLOSS") : name.contains("metal") ? number("RockShader", "METAL_GLOSS") : 0f;
+            GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, lightX * cos + lightY * sin, lightY * cos - lightX * sin, number("RockShader", "LIGHT_HEIGHT"), gloss);
             picture(ours(name), x, y, 2 * EXTENT * radius, 2 * EXTENT * radius, angle, tint, alpha, false);
             GL20.glUseProgram(0);
         }
-
-        /** A constant from RockShader.java, so preview and game can't drift apart. */
-        static float number(String name) throws Exception {
-            if (!numbers.containsKey(name)) {
-                var m = java.util.regex.Pattern.compile(name + " = ([0-9.]+)f")
-                        .matcher(Files.readString(mod.resolve("src/stellarvisuals/RockShader.java")));
-                if (!m.find()) throw new IllegalStateException(name + " not found in RockShader.java");
-                numbers.put(name, Float.parseFloat(m.group(1)));
-            }
-            return numbers.get(name);
-        }
-
-        static final Map<String, Float> numbers = new HashMap<>();
 
         static void breakup(float time, Random random) throws Exception {
             float radius = 37, lx = 0.7071f, ly = 0.7071f;
@@ -638,6 +715,12 @@ public class ShaderPreview {
             GL20.glUseProgram(0);
         }
 
+        /** At its own size. */
+        static void picture(Path file, float x, float y, float angle, Color c, float alpha, boolean additive) throws Exception {
+            Picture picture = load(file);
+            picture(file, x, y, picture.width, picture.height, angle, c, alpha, additive);
+        }
+
         static void picture(Path file, float x, float y, float w, float h, float angle, Color c, float alpha, boolean additive) throws Exception {
             bind(file);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, additive ? GL11.GL_ONE : GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -669,19 +752,25 @@ public class ShaderPreview {
             GL11.glEnd();
         }
 
+        static int bind(Path file) throws Exception {
+            int texture = load(file).texture;
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+            return texture;
+        }
+
         /** Like the game: trilinear mipmaps up to 1024 px, and for the pictures in CloudSheets. */
-        static void bind(Path file) throws Exception {
-            Integer id = loaded.get(file);
-            if (id == null) {
-                id = texture(file);
+        static Picture load(Path file) throws Exception {
+            Picture picture = loaded.get(file);
+            if (picture == null) {
                 BufferedImage img = ImageIO.read(file.toFile());
-                if (Math.max(img.getWidth(), img.getHeight()) <= 1024 || file.getFileName().toString().startsWith("svfx_nebula")) {
+                picture = new Picture(texture(img), img.getWidth(), img.getHeight());
+                if (Math.max(picture.width, picture.height) <= 1024 || file.getFileName().toString().startsWith("svfx_nebula")) {
                     GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
                     GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
                 }
-                loaded.put(file, id);
+                loaded.put(file, picture);
             }
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+            return picture;
         }
     }
 
@@ -731,16 +820,13 @@ public class ShaderPreview {
             }
             Rocks.view(zoom);
             float half = TILE / 2f / zoom;
-            if (options.contains("bright")) {
-                Rocks.picture(core.resolve("graphics/backgrounds/background5.jpg"), 0, 0, 2 * half, 2 * half, 0, Color.WHITE, 1f, false);
-            } else if (!options.contains("black")) {
-                Rocks.picture(core.resolve("graphics/backgrounds/background4.jpg"), 0, 0, 2 * half, 2 * half, 0, Color.WHITE, 1f, false);
+            if (!options.contains("black")) {
+                Rocks.picture(core.resolve("graphics/backgrounds/background" + (options.contains("bright") ? 5 : 4) + ".jpg"), 0, 0, 2 * half, 2 * half, 0, Color.WHITE, 1f, false);
             }
             if (scene.equals("bands")) {
                 for (int i = 0; i < 8; i++) {
                     Path sheet = sheet(i < 4 ? "dust" : "ice", look);
-                    float x = -1024f + 256f * i, height = ImageIO.read(sheet.toFile()).getHeight();
-                    repeat(sheet);
+                    float x = -1024f + 256f * i, height = repeat(sheet).height();
                     Rocks.region(sheet, x, -half, x + 256f, half, (i % 4) / 4f, 0f, (i % 4 + 1) / 4f, 2 * half / height);
                 }
                 return;
@@ -756,35 +842,34 @@ public class ShaderPreview {
             }
         }
 
-        static void repeat(Path sheet) throws Exception {
+        static Rocks.Picture repeat(Path sheet) throws Exception {
             Rocks.bind(sheet);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            return Rocks.load(sheet);
         }
 
         static Path sheet(String kind, String look) {
-            String own = System.getProperty("rings", "");
             if (look.equals("vanilla") || kind.equals("special")) {
                 return core.resolve("graphics/planets/rings_" + kind + "0.png");
             }
             if (kind.equals("asteroids")) {
                 return Rocks.ours("rings_asteroids");
             }
-            return (own.isEmpty() ? mod.resolve("graphics/svfx/rings") : Path.of(own)).resolve("svfx_rings_" + kind + ".png");
+            return draft("rings", "graphics/svfx/rings").resolve("svfx_rings_" + kind + ".png");
         }
 
         /** See RingBand.render. A band in a disc winds inwards and fades in its first and last turn. */
         static void band(Band band, Path sheet, Color light, float turn) throws Exception {
-            BufferedImage picture = ImageIO.read(sheet.toFile());
+            var picture = repeat(sheet);
             float strongest = Math.max(light.getRed(), Math.max(light.getGreen(), light.getBlue()));
             float share = 1f - 0.33f + 0.33f * 255f / strongest; // a third of the way to full brightness
             float red = light.getRed() * share / 255f, green = light.getGreen() * share / 255f, blue = light.getBlue() * share / 255f;
             float width = 256f, inner = band.radius - width / 2f, segments = Math.round(2 * Math.PI * band.radius / 50f);
-            float step = Math.max(1f, Math.round(50f / picture.getHeight() * segments)) / segments;
-            float left = band.index * 256f / picture.getWidth(), right = left + 256f / picture.getWidth() - 0.001f;
+            float step = Math.max(1f, Math.round(50f / picture.height() * segments)) / segments;
+            float left = band.index * 256f / picture.width(), right = left + 256f / picture.width() - 0.001f;
             boolean spiral = band.turns > 0f;
             float turns = spiral ? Math.max(2f, inner / (width * band.turns)) : 1f, v = 0f;
-            repeat(sheet);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glPushMatrix();
             GL11.glRotatef(band.angle + turn, 0f, 0f, 1f);
@@ -839,9 +924,7 @@ public class ShaderPreview {
             if (!options.contains("black")) {
                 // The game's backgrounds keep their size when the map is zoomed
                 String back = hyper ? "hyperspace_bg_cool" : options.contains("bright") ? "background3" : "background4";
-                float crop = Math.min(1f, TILE / 2048f);
-                Path picture = core.resolve("graphics/backgrounds/" + back + ".jpg");
-                Rocks.region(picture, -half, -half, half, half, 0.5f - crop / 2, 0.5f - crop / 2, 0.5f + crop / 2, 0.5f + crop / 2);
+                sky(back, half);
                 if (abyss > 0) {
                     GL11.glDisable(GL11.GL_TEXTURE_2D);
                     GL11.glColor4f(0f, 0f, 0f, Math.min(1f, abyss));
@@ -866,35 +949,40 @@ public class ShaderPreview {
                 return;
             }
             if (battle) {
-                GL11.glTranslatef(-at * 1700f - move, -at * 900f, 0f);
-                battle(at * 1700f, at * 900f, half);
-            } else {
-                float size = hyper ? 200f : 400f, x = (at * 9 + 0.5f) * size, y = (at * 5 + 0.5f) * size;
+                float x = at * 1700f, y = at * 900f;
                 GL11.glTranslatef(-x - move, -y, 0f);
-                if (hyper) {
-                    hyper(x, y, half, options, look, sheet, time, 1f - Math.min(1f, abyss), null);
-                } else {
-                    tiles(x, y, half, size, 0, 1f, null, null);
-                    if (options.contains("ships")) {
-                        fleet(x, y);
-                        Rings.repeat(sheet);
-                    }
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    GL11.glColor4f(1f, 1f, 1f, 0.2f);
-                    tiles(x, y, half, size, 0, 1f, null, null);
-                    return;
+                battle(x, y, half);
+                if (options.contains("ships")) {
+                    ship("onslaught", x - 60, y - 40, 35, 1f);
+                    ship("lasher", x + 200, y + 160, 200, 1f);
+                    ship("wolf", x + 150, y - 190, 120, 1f);
+                    ship("talon", x - 210, y + 180, 300, 1f);
                 }
+                return;
             }
-            if (options.contains("ships") && battle) {
-                ship("onslaught", at * 1700f - 60, at * 900f - 40, 35, 1f);
-                ship("lasher", at * 1700f + 200, at * 900f + 160, 200, 1f);
-                ship("wolf", at * 1700f + 150, at * 900f - 190, 120, 1f);
-                ship("talon", at * 1700f - 210, at * 900f + 180, 300, 1f);
+            float size = hyper ? 200f : 400f, x = (at * 9 + 0.5f) * size, y = (at * 5 + 0.5f) * size;
+            GL11.glTranslatef(-x - move, -y, 0f);
+            if (hyper) {
+                hyper(x, y, half, options, look, sheet, time, 1f - Math.min(1f, abyss), null);
+                return;
             }
+            tiles(x, y, half, size, 0, 1f, null, null);
+            if (options.contains("ships")) {
+                fleet(x, y);
+                Rings.repeat(sheet);
+            }
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(1f, 1f, 1f, 0.2f);
+            tiles(x, y, half, size, 0, 1f, null, null);
+        }
+
+        /** The middle of a background. */
+        static void sky(String name, float half) throws Exception {
+            float crop = Math.min(1f, TILE / 2048f);
+            Rocks.region(core.resolve("graphics/backgrounds/" + name + ".jpg"), -half, -half, half, half, 0.5f - crop / 2, 0.5f - crop / 2, 0.5f + crop / 2, 0.5f + crop / 2);
         }
 
         static Path sheet(String kind, String look) {
-            String own = System.getProperty("clouds", "");
             if (look.equals("vanilla")) {
                 return core.resolve("graphics/terrain/" + switch (kind) {
                     case "nebula" -> "nebula";
@@ -904,7 +992,7 @@ public class ShaderPreview {
                     default -> "deep_hyperspace2";
                 } + ".png");
             }
-            return (own.isEmpty() ? mod.resolve("graphics/svfx/clouds") : Path.of(own)).resolve("svfx_" + switch (kind) {
+            return draft("clouds", "graphics/svfx/clouds").resolve("svfx_" + switch (kind) {
                 case "nebula" -> "nebula";
                 case "glow" -> "hyperspace_glow";
                 case "hyper" -> "hyperspace";
@@ -1098,8 +1186,7 @@ public class ShaderPreview {
                 surface = core.resolve(type.surface);
                 clouds = core.resolve(type.clouds);
             } else {
-                String own = System.getProperty("giants", "");
-                Path folder = own.isEmpty() ? mod.resolve("graphics/svfx/planets") : Path.of(own);
+                Path folder = draft("giants", "graphics/svfx/planets");
                 surface = folder.resolve("svfx_giant_" + look + ".jpg");
                 clouds = folder.resolve("svfx_giant_haze.png");
                 boolean glows = look.equals("fluorescent");
@@ -1107,6 +1194,7 @@ public class ShaderPreview {
                 type = new Type(null, null, glows ? new Color(150, 150, 255, 255) : average(surface, 1.12f, 255), edge, glows ? 0.25f : 0.18f, -10, -15, SIDE, glows);
             }
             float tilt = type.tilt, pitch = type.pitch;
+            Color cloud = type.cloud, rim = type.edge;
             boolean battle = false, bare = false;
             float live = -1, above = Float.NaN;
             for (String option : options) {
@@ -1120,8 +1208,8 @@ public class ShaderPreview {
                 else if (option.startsWith("tilt")) tilt = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("haze")) haze = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("edge")) strength = Float.parseFloat(option.substring(4));
-                else if (option.startsWith("cloud")) type = new Type(type.surface, type.clouds, color(option.substring(5)), type.edge, type.thickness, tilt, pitch, type.light, type.glows);
-                else if (option.startsWith("rim")) type = new Type(type.surface, type.clouds, type.cloud, color(option.substring(3)), type.thickness, tilt, pitch, type.light, type.glows);
+                else if (option.startsWith("cloud")) cloud = color(option.substring(5));
+                else if (option.startsWith("rim")) rim = color(option.substring(3));
                 else if (option.startsWith("above")) above = Float.parseFloat(option.substring(5));
                 else if (option.startsWith("sky")) clouds = clouds.resolveSibling("svfx_giant_" + option.substring(3) + ".png");
                 else if (option.equals("battle")) battle = true;
@@ -1131,14 +1219,7 @@ public class ShaderPreview {
                 else throw new IllegalArgumentException("Unknown option " + option);
             }
             Rocks.view(1f);
-            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -TILE / 2f, -TILE / 2f, TILE / 2f, TILE / 2f, 0.2f, 0.2f,
-                    0.2f + Math.min(0.8f, TILE / 2048f), 0.2f + Math.min(0.8f, TILE / 2048f));
-
-            GL11.glMatrixMode(GL11.GL_PROJECTION); // Rocks.view is only 2 deep, too little for a sphere
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-TILE / 2f, TILE / 2f, -TILE / 2f, TILE / 2f, -2 * TILE, 2 * TILE);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-            GL11.glLoadIdentity();
+            Rocks.sky(1f);
 
             // CampaignPlanet.render: the light stands at the star, 0.75 * distance * (1.5 * height - 0.5) above the plane
             float far = 3000 * r / units;
@@ -1148,14 +1229,7 @@ public class ShaderPreview {
                 y = type.light[1] * r;
                 z = type.light[2] * r;
             }
-            GL11.glEnable(GL11.GL_LIGHT0);
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(x, y, z, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, floats(1, 1, 1, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, floats(0, 0, 0, 1));
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            light(x, y, z, star);
 
             if (live >= 0) {
                 flow(surface, live, false);
@@ -1178,17 +1252,15 @@ public class ShaderPreview {
             }
             if (!bare && Files.exists(clouds)) {
                 smooth(clouds);
-                material(type.cloud, type.cloud.getAlpha() / 255f * haze);
+                material(cloud, cloud.getAlpha() / 255f * haze);
                 sphere(r, tilt, pitch, Float.isNaN(above) ? turn * 1.7f : above);
             }
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glDisable(GL11.GL_LIGHT0);
-            GL11.glDisable(GL11.GL_CULL_FACE);
+            dark();
             if (battle) { // there the band is equally bright all around
                 x = y = 0;
                 z = 1;
             }
-            if (!bare) edge(type.edge, type.thickness, 62, r, units, x, y, z, star, strength, 1.5);
+            if (!bare) edge(rim, type.thickness, 62, r, units, x, y, z, star, strength, 1.5);
             if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type.thickness, 62, r, units, -x, -y, z, star, 0.2f * strength, 2);
             moving.forEach(stellarvisuals.GiantFlow::end); // the next tile may want the still pictures
             moving.clear();
@@ -1200,25 +1272,46 @@ public class ShaderPreview {
             return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), c.length > 3 ? Integer.parseInt(c[3]) : 255);
         }
 
-        static int flowing;
+        /** The star's light on a planet, and what else the game sets before it draws one. */
+        static void light(float x, float y, float z, Color star) {
+            GL11.glEnable(GL11.GL_LIGHT0);
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(x, y, z, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, floats(1, 1, 1, 1));
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, floats(0, 0, 0, 1));
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        static void dark() {
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_LIGHT0);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+        }
+
+        /** Lights that a planet has at night: they are lit from the other side, less steeply, and drawn twice. */
+        static void night(int picture, Color glow, float x, float y, float z, float r, float tilt, float pitch, float turn) {
+            float[] c = glow.getRGBColorComponents(null);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, picture);
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(-x, -y, -0.75f * z, 1));
+            GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, floats(0, 0, 0, glow.getAlpha() / 255f));
+            GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, floats(c[0], c[1], c[2], glow.getAlpha() / 255f));
+            sphere(r + 0.5f, tilt, pitch, turn);
+            sphere(r + 0.5f, tilt, pitch, turn);
+            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, floats(x, y, z, 1));
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        }
 
         /** Lets the clouds drift for some seconds, with the class the game uses. Draws into the loaded picture. */
         static void flow(Path surface, float seconds, boolean clouds) throws Exception {
-            if (flowing == 0) {
-                Path shaders = mod.resolve("data/shaders");
-                flowing = program(Files.readString(shaders.resolve("svfx_giant.vert")), Files.readString(shaders.resolve("svfx_giant.frag")), "svfx_giant");
-            }
-            Path wind = wind(surface);
-            smooth(wind);
-            smooth(surface);
-            stellarvisuals.GiantFlow flow = new stellarvisuals.GiantFlow(flowing, textures.get(surface), textures.get(wind), clouds);
-            int times = Integer.getInteger("measure", 0);
-            if (times > 0) {
-                GL11.glFinish();
-                long start = System.nanoTime();
-                for (int i = 0; i < times; i++) flow.draw(0.1f);
-                GL11.glFinish();
-                System.out.printf("%.3f ms for each new picture%n", (System.nanoTime() - start) / 1e6 / times);
+            int wind = smooth(wind(surface)), picture = smooth(surface);
+            var flow = new stellarvisuals.GiantFlow(shader("giant", "giant", false), picture, wind, clouds);
+            if (MEASURE > 0) {
+                long start = finished();
+                for (int i = 0; i < MEASURE; i++) flow.draw(0.1f);
+                System.out.printf("%.3f ms for each new picture%n", (finished() - start) / 1e6 / MEASURE);
             }
             flow.draw(seconds);
             moving.add(flow);
@@ -1281,7 +1374,7 @@ public class ShaderPreview {
         }
 
         /** With mipmaps and repeating, as the game loads them */
-        static void smooth(Path file) throws Exception {
+        static int smooth(Path file) throws Exception {
             Integer id = textures.get(file);
             if (id == null) {
                 textures.put(file, id = texture(file));
@@ -1290,6 +1383,7 @@ public class ShaderPreview {
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
             }
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+            return id;
         }
 
         /** The average colour of a surface, times a factor */
@@ -1323,18 +1417,16 @@ public class ShaderPreview {
      * MEASURE=1 in front prints how long planning and painting take. Runs the classes in the jar, so build first.
      */
     static class Cities {
-        static List<String> names;
         static final Map<String, Map<String, String>> worlds = new HashMap<>();
-        static int curtain = 0;
 
         static Map<String, String> world(String id) throws Exception {
             if (worlds.isEmpty()) {
                 List<String> lines = Files.readAllLines(mod.resolve("tools/worlds.tsv"));
-                names = List.of(lines.get(1).split("\t"));
+                String[] names = lines.get(1).split("\t");
                 for (String line : lines.subList(2, lines.size())) {
                     String[] fields = line.split("\t", -1);
                     Map<String, String> world = new HashMap<>();
-                    for (int i = 0; i < fields.length; i++) world.put(names.get(i), fields[i]);
+                    for (int i = 0; i < fields.length; i++) world.put(names[i], fields[i]);
                     worlds.put(fields[0], world);
                 }
             }
@@ -1371,52 +1463,44 @@ public class ShaderPreview {
                 else if (option.equals("white")) star = Color.WHITE;
                 else throw new IllegalArgumentException("Unknown option " + option);
             }
-            Path surface = core.resolve(w.get("surface"));
-            Giants.smooth(surface);
+            Path surface = core.resolve(w.get("surface")), known = core.resolve(w.get("glow")); // the lights that the world has without us
             int lights = 0;
             Color glow = w.get("glowColor").isEmpty() ? Color.WHITE : Giants.color(w.get("glowColor"));
             boolean night = Boolean.parseBoolean(w.get("night"));
             if (style.equals("vanilla") && !w.get("glow").isEmpty()) {
-                Giants.smooth(core.resolve(w.get("glow")));
-                lights = Giants.textures.get(core.resolve(w.get("glow")));
+                lights = Giants.smooth(known);
             } else if (style.equals("ours")) {
+                int loaded = Giants.smooth(surface), width = units < 90 ? 1024 : 2048;
                 long start = System.nanoTime();
-                var ground = stellarvisuals.CityLights.Surface.read(Giants.textures.get(surface));
+                var ground = stellarvisuals.CityLights.Surface.read(loaded);
                 long read = System.nanoTime();
                 java.util.Set<String> conditions = java.util.Set.of(w.get("conditions").split(" "));
                 var look = stellarvisuals.CityLooks.of(id, w.get("type"), conditions::contains);
                 var plan = look.traced() ? null : new stellarvisuals.CityPlan(seed, look, ground);
                 long planned = System.nanoTime();
-                var picture = new stellarvisuals.CityLights(plan, look, new stellarvisuals.CityLights.State(size, alive, damage), units, units < 90 ? 1024 : 2048);
+                var picture = new stellarvisuals.CityLights(plan, look, new stellarvisuals.CityLights.State(size, alive, damage), units, width);
                 if (aurora) {
-                    Giants.smooth(core.resolve(w.get("glow")));
-                    picture.under(stellarvisuals.CityLights.Surface.read(Giants.textures.get(core.resolve(w.get("glow")))), glow, star);
+                    picture.under(stellarvisuals.CityLights.Surface.read(Giants.smooth(known)), glow, star);
                 }
                 if (look.traced()) {
-                    Giants.smooth(core.resolve(w.get("glow")));
-                    picture.trace(stellarvisuals.CityLights.Surface.read(Giants.textures.get(core.resolve(w.get("glow")))), Float.parseFloat(w.get("size")), glow, star);
+                    picture.trace(stellarvisuals.CityLights.Surface.read(Giants.smooth(known)), Float.parseFloat(w.get("size")), glow, star);
                 }
                 boolean moving = moved >= 0 && look.sky() == stellarvisuals.CityLooks.Sky.AURORA;
                 if (!moving && (curtains > 0 || look.sky() == stellarvisuals.CityLooks.Sky.AURORA)) picture.aurora(glow, curtains > 0 ? curtains : stellarvisuals.CityLights.AURORA);
                 lights = GL11.glGenTextures();
                 picture.upload(lights);
                 if (moving) {
-                    if (curtain == 0) curtain = program(Files.readString(mod.resolve("data/shaders/svfx_giant.vert")), Files.readString(mod.resolve("data/shaders/svfx_aurora.frag")), "svfx_aurora");
-                    int width = units < 90 ? 1024 : 2048;
-                    var flow = new stellarvisuals.AuroraFlow(curtain, lights, width, picture.pixels(org.lwjgl.BufferUtils.createByteBuffer(stellarvisuals.CityLights.bytes(width))), glow, look, moved);
+                    var flow = new stellarvisuals.AuroraFlow(shader("giant", "aurora", false), lights, width, picture.pixels(BufferUtils.createByteBuffer(stellarvisuals.CityLights.bytes(width))), glow, look, moved);
                     flow.draw(0);
-                    if (Integer.getInteger("measure", 0) > 0) {
-                        GL11.glFinish();
-                        long begin = System.nanoTime();
+                    if (MEASURE > 0) {
+                        long begin = finished();
                         for (int i = 0; i < 300; i++) flow.draw(0);
-                        GL11.glFinish();
-                        System.out.printf("aurora of %s: %.3f ms for one picture%n", id, (System.nanoTime() - begin) / 300e6);
+                        System.out.printf("aurora of %s: %.3f ms for one picture%n", id, (finished() - begin) / 300e6);
                     }
                     flow.end();
                 }
-                GL11.glFinish();
-                long end = System.nanoTime();
-                if (Integer.getInteger("measure", 0) > 0 && plan != null) {
+                long end = finished();
+                if (MEASURE > 0 && plan != null) {
                     System.out.printf("%s: read %.1f, plan %.1f, paint %.1f ms, %s, %d towns, %d villages, %d roads%n", id, (read - start) / 1e6, (planned - read) / 1e6, (end - planned) / 1e6,
                             plan.kind, plan.towns.size(), plan.villages.size(), plan.roads.size());
                 }
@@ -1439,25 +1523,12 @@ public class ShaderPreview {
                 if (style.equals("ours")) GL11.glDeleteTextures(lights);
                 return;
             }
-            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -TILE / 2f, -TILE / 2f, TILE / 2f, TILE / 2f, 0.2f, 0.2f,
-                    0.2f + Math.min(0.8f, TILE / 2048f), 0.2f + Math.min(0.8f, TILE / 2048f));
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-TILE / 2f, TILE / 2f, -TILE / 2f, TILE / 2f, -2 * TILE - 2 * r, 2 * TILE + 2 * r);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-            GL11.glLoadIdentity();
+            Rocks.sky(1f);
 
             float far = 3000 * r / units, tilt = Float.parseFloat(w.get("tilt")), pitch = Float.parseFloat(w.get("pitch"));
             float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
-            GL11.glEnable(GL11.GL_LIGHT0);
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, Giants.floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, Giants.floats(1, 1, 1, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, Giants.floats(0, 0, 0, 1));
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            Giants.light(x, y, z, star);
             GL11.glEnable(GL11.GL_LIGHTING);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             Color tint = Giants.color(w.get("tint"));
             Giants.smooth(surface);
             Giants.material(tint, 1f);
@@ -1465,24 +1536,17 @@ public class ShaderPreview {
             Giants.material(tint, 0.37f);
             Giants.sphere(r + 0.25f, tilt, pitch, turn);
             Giants.sphere(r + 0.5f, tilt, pitch, turn);
-            if (lights != 0) {
+            if (lights != 0 && night) {
+                Giants.night(lights, glow, x, y, z, r, tilt, pitch, turn);
+            } else if (lights != 0) {
                 float[] c = glow.getRGBColorComponents(null);
+                GL11.glDisable(GL11.GL_LIGHTING);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, lights);
-                if (night) { // lit from the other side, less steeply, and drawn twice
-                    GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(-x, -y, -0.75f * z, 1));
-                    GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, Giants.floats(0, 0, 0, glow.getAlpha() / 255f));
-                    GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, Giants.floats(c[0], c[1], c[2], glow.getAlpha() / 255f));
-                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
-                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
-                    GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
-                } else {
-                    GL11.glDisable(GL11.GL_LIGHTING);
-                    GL11.glColor4f(c[0], c[1], c[2], glow.getAlpha() / 255f);
-                    Giants.sphere(r + 0.5f, tilt, pitch, turn);
-                    GL11.glEnable(GL11.GL_LIGHTING);
-                }
+                GL11.glColor4f(c[0], c[1], c[2], glow.getAlpha() / 255f);
+                Giants.sphere(r + 0.5f, tilt, pitch, turn);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glEnable(GL11.GL_LIGHTING);
             }
             if (!bare && !w.get("clouds").isEmpty()) {
                 Color cloud = Giants.color(w.get("cloudColor"));
@@ -1490,9 +1554,7 @@ public class ShaderPreview {
                 Giants.material(cloud, cloud.getAlpha() / 255f);
                 Giants.sphere(r + 1, tilt, pitch, above);
             }
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glDisable(GL11.GL_LIGHT0);
-            GL11.glDisable(GL11.GL_CULL_FACE);
+            Giants.dark();
             float thickness = Float.parseFloat(w.get("thickness")), least = Float.parseFloat(w.get("thicknessMin"));
             if (!bare && thickness > 0) {
                 Giants.edge(Giants.color(w.get("rim")), thickness, least, r, units, x, y, z, star, 1, 1.5);
@@ -1557,26 +1619,20 @@ public class ShaderPreview {
             };
         }
 
-        static int program = 0, city = 0;
-        static stellarvisuals.PolarLight polar;
+        static int city = 0;
 
         /** Lights that a world has at night: the game's picture, or city lights of ours. */
         static void night(String name, boolean ours, boolean aurora, java.util.function.BiConsumer<Integer, Color> draw) throws Exception {
             if (name.equals("balar") && !aurora) {
-                Path picture = core.resolve("graphics/planets/clouds_aurorae.png");
-                Giants.smooth(picture);
-                draw.accept(Giants.textures.get(picture), new Color(0, 255, 205, 64));
+                draw.accept(Giants.smooth(core.resolve("graphics/planets/clouds_aurorae.png")), new Color(0, 255, 205, 64));
             } else if (name.equals("mazalot") && !ours) {
-                Path picture = core.resolve("graphics/planets/sindria_glow.png");
-                Giants.smooth(picture);
-                draw.accept(Giants.textures.get(picture), new Color(240, 175, 200, 255));
+                draw.accept(Giants.smooth(core.resolve("graphics/planets/sindria_glow.png")), new Color(240, 175, 200, 255));
             } else if (name.equals("mazalot")) {
                 Map<String, String> w = Cities.world(name);
                 var look = stellarvisuals.CityLooks.of(name, w.get("type"), java.util.Set.of(w.get("conditions").split(" "))::contains);
                 if (city == 0) {
-                    Path surface = core.resolve(w.get("surface"));
-                    Giants.smooth(surface);
-                    var plan = new stellarvisuals.CityPlan(stellarvisuals.CityLooks.seed(name), look, stellarvisuals.CityLights.Surface.read(Giants.textures.get(surface)));
+                    var ground = stellarvisuals.CityLights.Surface.read(Giants.smooth(core.resolve(w.get("surface"))));
+                    var plan = new stellarvisuals.CityPlan(stellarvisuals.CityLooks.seed(name), look, ground);
                     city = GL11.glGenTextures();
                     new stellarvisuals.CityLights(plan, look, new stellarvisuals.CityLights.State(Float.parseFloat(w.get("size")), 1, 0), 165, 2048).upload(city);
                 }
@@ -1609,21 +1665,20 @@ public class ShaderPreview {
                 else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
                 else if (!List.of("nebula", "black", "alone", "hidden", "ambient", "left").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
-            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
             Rocks.view(zoom);
             if (!options.contains("black")) {
-                Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
+                Rocks.sky(zoom);
             }
             if (options.contains("nebula")) {
                 Rings.repeat(Clouds.sheet("nebula", "ours"));
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                Clouds.tiles(200, 200, half, 400, 0, 1f, null, null);
+                Clouds.tiles(200, 200, TILE / 2f / zoom, 400, 0, 1f, null, null);
             }
             if (name.startsWith("star")) {
                 GL11.glTranslatef((options.contains("left") ? 0.5f : -0.5f) * (w.inner + w.outer), 0, 0);
             }
             if (w.surface != null && !options.contains("alone")) {
-                globe(name, w, pitch, turned, from, height, half, !look.equals("vanilla"), aurora > 0);
+                globe(name, w, pitch, turned, from, height, !look.equals("vanilla"), aurora > 0);
             }
             List<Color> colors = java.util.Arrays.stream(PALETTES[palette].split(" ")).map(Giants::color).toList();
             var flare = storm == null ? null : new stellarvisuals.FieldRing.Storm(storm[0], storm[1], storm[2], colors);
@@ -1631,83 +1686,47 @@ public class ShaderPreview {
                 vanilla(w, time, flare, options.contains("hidden"));
                 return;
             }
-            if (program == 0) {
-                Path shaders = mod.resolve("data/shaders");
-                program = program(Files.readString(shaders.resolve("svfx_field.vert")),
-                        Files.readString(shaders.resolve("svfx_common.frag")) + "\n" + Files.readString(shaders.resolve("svfx_field.frag")), "svfx_field");
-            }
-            var ring = new stellarvisuals.FieldRing(program);
+            var ring = new stellarvisuals.FieldRing(shader("field", "field", true));
             float[] pole = name.startsWith("star") ? null : stellarvisuals.FieldRing.axes(w.tilt, pitch, turned, seed, ice);
             String before = Storms.state();
             if (aurora > 0 && pole != null) {
-                if (polar == null) {
-                    Path shaders = mod.resolve("data/shaders");
-                    polar = new stellarvisuals.PolarLight(program(Files.readString(shaders.resolve("svfx_polar.vert")), Files.readString(shaders.resolve("svfx_polar.frag")), "svfx_polar"));
-                }
+                var polar = new stellarvisuals.PolarLight(shader("polar", "polar", false));
                 double at = Math.toRadians(from), up = 0.75 * (1.5 * height - 0.5), length = Math.sqrt(1 + up * up);
                 float[] sun = options.contains("ambient") ? null : new float[] {(float) (Math.cos(at) / length), (float) (Math.sin(at) / length), (float) (up / length)};
                 var shades = name.equals("balar") ? stellarvisuals.PolarLight.Colors.of(new Color(0, 255, 205)) : stellarvisuals.PolarLight.Colors.of(colors);
                 polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, aurora);
-                if (Integer.getInteger("measure", 0) > 0) {
-                    GL11.glFinish();
-                    long begin = System.nanoTime();
+                if (MEASURE > 0) {
+                    long start = finished();
                     for (int i = 0; i < 300; i++) polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, 0.0001f);
-                    GL11.glFinish();
-                    System.out.printf("aurora of %s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 300e6);
+                    System.out.printf("aurora of %s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 300e6);
                 }
             }
             ring.draw(0, 0, w.inner, w.outer, w.base, flare, pole, seed, time, 1f / zoom, bright);
-            if (Integer.getInteger("measure", 0) > 0) {
-                GL11.glFinish();
-                long begin = System.nanoTime();
+            if (MEASURE > 0) {
+                long start = finished();
                 for (int i = 0; i < 300; i++) ring.draw(0, 0, w.inner, w.outer, w.base, flare, pole, seed, time, 1f / zoom, 0.001f);
-                GL11.glFinish();
-                System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 300e6);
+                System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 300e6);
             }
             if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
         }
 
         /** The planet as the game draws it, see Giants.draw. */
-        static void globe(String name, World w, float pitch, float turned, float from, float height, float half, boolean ours, boolean aurora) throws Exception {
-            float r = w.radius, deep = 2 * r + 10, far = 3000;
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-half, half, -half, half, -deep, deep);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        static void globe(String name, World w, float pitch, float turned, float from, float height, boolean ours, boolean aurora) throws Exception {
+            float r = w.radius, far = 3000;
             float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
             Color star = new Color(255, 223, 183);
-            GL11.glEnable(GL11.GL_LIGHT0);
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_DIFFUSE, Giants.floats(star.getRed() / 255f, star.getGreen() / 255f, star.getBlue() / 255f, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_AMBIENT, Giants.floats(1, 1, 1, 1));
-            GL11.glLight(GL11.GL_LIGHT0, GL11.GL_SPECULAR, Giants.floats(0, 0, 0, 1));
-            GL11.glEnable(GL11.GL_CULL_FACE);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            Giants.light(x, y, z, star);
             GL11.glEnable(GL11.GL_LIGHTING);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             Giants.smooth(w.surface);
             Giants.material(Color.WHITE, 1f);
             Giants.sphere(r, w.tilt, pitch, turned);
-            night(name, ours, aurora, (picture, glow) -> { // as in Cities.draw
-                float[] c = glow.getRGBColorComponents(null);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-                GL11.glBindTexture(GL11.GL_TEXTURE_2D, picture);
-                GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(-x, -y, -0.75f * z, 1));
-                GL11.glMaterial(GL11.GL_FRONT, GL11.GL_AMBIENT, Giants.floats(0, 0, 0, glow.getAlpha() / 255f));
-                GL11.glMaterial(GL11.GL_FRONT, GL11.GL_DIFFUSE, Giants.floats(c[0], c[1], c[2], glow.getAlpha() / 255f));
-                Giants.sphere(r + 0.5f, w.tilt, pitch, turned);
-                Giants.sphere(r + 0.5f, w.tilt, pitch, turned);
-                GL11.glLight(GL11.GL_LIGHT0, GL11.GL_POSITION, Giants.floats(x, y, z, 1));
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            });
+            night(name, ours, aurora, (picture, glow) -> Giants.night(picture, glow, x, y, z, r, w.tilt, pitch, turned));
             if (w.clouds != null) {
                 Giants.smooth(w.clouds);
                 Giants.material(w.cloud, w.cloud.getAlpha() / 255f);
                 Giants.sphere(r + 1, w.tilt, pitch, turned + 110);
             }
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glDisable(GL11.GL_LIGHT0);
-            GL11.glDisable(GL11.GL_CULL_FACE);
+            Giants.dark();
             if (w.thickness > 0) {
                 Giants.edge(w.rim, w.thickness, w.least, r, r, x, y, z, star, 1, 1.5);
             }
@@ -1796,13 +1815,10 @@ public class ShaderPreview {
         record World(String star, float radius, float size) {}
 
         /** film6 instead of the seconds is a film of six seconds, film6x5 shows 30 seconds in that time. */
-        static List<String> film(String arg) {
-            String[] t = arg.split(":"), film = t[2].substring(4).split("x");
-            List<String> tiles = new ArrayList<>();
-            for (int i = 0; i < 30 * Integer.parseInt(film[0]); i++) {
-                tiles.add(arg.replace(":" + t[2] + ":", String.format(java.util.Locale.ROOT, ":%.4f:", i / 30f * (film.length > 1 ? Float.parseFloat(film[1]) : 1))));
-            }
-            return tiles;
+        static List<String> tiles(String arg) {
+            var film = java.util.regex.Pattern.compile("(:film[0-9]+)x([0-9.]+):").matcher(arg);
+            float fast = film.find() ? Float.parseFloat(film.group(2)) : 1f;
+            return moments(film.replaceFirst("$1:"), null, i -> String.format(java.util.Locale.ROOT, "%.4f", i / 30f * fast));
         }
 
         static final Map<String, World> WORLDS = Map.of("yellow", new World("yellow", 850, 850), "red", new World("red", 1200, 1200),
@@ -1810,8 +1826,6 @@ public class ShaderPreview {
                 "brown", new World("brown", 425, 425), "orange", new World("orange", 700, 700), "askonia", new World("red", 1000, 1500), "asphodel", new World("red", 1724, 2016));
 
         record Planet(float angle, float distance, float radius) {}
-
-        static int program = 0;
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             World w = WORLDS.get(name);
@@ -1841,10 +1855,9 @@ public class ShaderPreview {
                 } else if (!List.of("large", "black", "hidden", "falling").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
             }
             float inner = w.radius + 50, outer = w.radius + w.size, reach = inner + (outer - inner) * longer + flat;
-            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f);
             Rocks.view(zoom);
             if (!options.contains("black")) {
-                Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
+                Rocks.sky(zoom);
             }
             double way = Math.toRadians(direction);
             GL11.glTranslated(-Math.cos(way) * middle * reach, -Math.sin(way) * middle * reach, 0);
@@ -1852,7 +1865,7 @@ public class ShaderPreview {
                 GL11.glPushMatrix();
                 GL11.glScalef(w.radius, w.radius, 1);
                 GL11.glEnable(GL11.GL_BLEND);
-                sun(star, "corona", corona(), time);
+                sun(star, "corona", shader("star", "corona", true), time);
                 GL11.glPopMatrix();
                 GL11.glDisable(GL11.GL_TEXTURE_2D);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -1876,35 +1889,17 @@ public class ShaderPreview {
                 vanilla(inner, outer, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 25), flare, longer, flat, shadows, time, options.contains("hidden"));
                 return;
             }
-            if (program == 0) {
-                Path shaders = mod.resolve("data/shaders");
-                String own = System.getProperty("flare", "");
-                program = program(Files.readString(shaders.resolve("svfx_flare.vert")), Files.readString(shaders.resolve("svfx_common.frag")) + "\n"
-                        + Files.readString(own.isEmpty() ? shaders.resolve("svfx_flare.frag") : Path.of(own)), "svfx_flare");
-            }
-            var ring = new stellarvisuals.FlareRing(program);
+            var ring = new stellarvisuals.FlareRing(shader("flare", "flare", true));
             stellarvisuals.FlareRing.Shadows limits = shadows.isAnythingShortened() ? shadows::getCurrMaxAt : null; // the same rule as in FlareRenderer
             var ours = flare == null ? null : new stellarvisuals.FlareRing.Flare(direction, arc, strength, falling, stellarvisuals.FlareRing.shown(outer, reach), tint);
             String before = Storms.state();
             ring.draw(0, 0, w.radius, outer, tint, ours, limits, seed, time, 1f / zoom, bright);
             if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
-            if (Integer.getInteger("measure", 0) > 0) {
-                GL11.glFinish();
-                long begin = System.nanoTime();
+            if (MEASURE > 0) {
+                long start = finished();
                 for (int i = 0; i < 200; i++) ring.draw(0, 0, w.radius, outer, tint, ours, limits, seed, time, 1f / zoom, 0.01f);
-                GL11.glFinish();
-                System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 200e6);
+                System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 200e6);
             }
-        }
-
-        static int corona = 0;
-
-        static int corona() throws Exception {
-            if (corona == 0) {
-                corona = program(Files.readString(mod.resolve("data/shaders/svfx_star.vert")), Files.readString(mod.resolve("data/shaders/svfx_common.frag"))
-                        + "\n" + Files.readString(mod.resolve("data/shaders/svfx_corona.frag")), "corona");
-            }
-            return corona;
         }
 
         /** The game's helper class Misc asks for a few settings when it is first used, which don't matter here, and later for angles. */
@@ -1986,11 +1981,12 @@ public class ShaderPreview {
      * Runs the classes in the jar, so build first. SURFACE=file tries another shader than svfx_surface.frag, STARS=folder other pictures.
      */
     static class Suns {
-        static int program = 0;
+        static final Map<Path, float[]> averages = new HashMap<>();
 
         /** As the game's getAverageColor. */
         static float[] average(Path picture) throws Exception {
-            var image = javax.imageio.ImageIO.read(picture.toFile());
+            if (averages.containsKey(picture)) return averages.get(picture);
+            var image = ImageIO.read(picture.toFile());
             long[] sum = new long[3];
             for (int y = 0; y < image.getHeight(); y++) {
                 for (int x = 0; x < image.getWidth(); x++) {
@@ -1999,15 +1995,15 @@ public class ShaderPreview {
                 }
             }
             long pixels = (long) image.getWidth() * image.getHeight();
-            return new float[] {sum[0] / pixels / 255f, sum[1] / pixels / 255f, sum[2] / pixels / 255f};
+            averages.put(picture, new float[] {sum[0] / pixels / 255f, sum[1] / pixels / 255f, sum[2] / pixels / 255f});
+            return averages.get(picture);
         }
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             Flares.World w = Flares.WORLDS.get(name);
             Star star = star(w.star);
             float zoom = 0.33f, middle = 0, seed = 0.37f, bright = 1, radius = w.radius, tilt = 0, pitch = 0;
-            String folder = System.getProperty("stars", "");
-            Path stars = folder.isEmpty() ? mod.resolve("graphics/svfx/stars") : Path.of(folder);
+            Path stars = draft("stars", "graphics/svfx/stars");
             Path picture = stars.resolve("svfx_star_" + star.surface() + ".jpg");
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
@@ -2021,23 +2017,20 @@ public class ShaderPreview {
                 else if (option.matches("x[0-9.]+")) bright = Float.parseFloat(option.substring(1));
                 else if (!option.equals("plain")) throw new IllegalArgumentException("Unknown option " + option);
             }
-            float half = TILE / 2f / zoom, crop = Math.min(0.8f, TILE / 2048f), turned = 90 + 3 * time;
+            float turned = 90 + 3 * time;
             Rocks.view(zoom);
-            Rocks.region(core.resolve("graphics/backgrounds/background4.jpg"), -half, -half, half, half, 0.2f, 0.2f, 0.2f + crop, 0.2f + crop);
+            Rocks.sky(zoom);
             GL11.glTranslatef(-middle * radius, 0, 0);
             boolean plain = options.contains("plain");
+            int corona = shader("star", "corona", true);
             GL11.glPushMatrix();
             GL11.glScalef(radius, radius, 1);
             if (!plain) {
-                effect(Flares.corona(), star, time, extent("corona", false), false);
+                effect(corona, star, time, extent("corona", false), false);
             }
             GL11.glPopMatrix();
 
             // Planet.render3d: a star gets no light, so no shading either. The same sphere three times, a little larger and weaker
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glLoadIdentity();
-            GL11.glOrtho(-half, half, -half, half, -2 * radius - 10, 2 * radius + 10);
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glEnable(GL11.GL_CULL_FACE);
             GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
@@ -2055,23 +2048,15 @@ public class ShaderPreview {
             band(star);
             GL11.glPopMatrix();
             if (look.equals("ours")) {
-                if (program == 0) {
-                    Path shaders = mod.resolve("data/shaders");
-                    String own = System.getProperty("surface", "");
-                    program = program(Files.readString(shaders.resolve("svfx_star.vert")), Files.readString(shaders.resolve("svfx_common.frag")) + "\n"
-                            + Files.readString(own.isEmpty() ? shaders.resolve("svfx_surface.frag") : Path.of(own)), "svfx_surface");
-                }
-                var surface = new stellarvisuals.StarSurface(program);
+                var surface = new stellarvisuals.StarSurface(shader("star", "surface", true));
                 float[] tint = average(picture);
                 String before = Storms.state();
                 surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, bright);
                 if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
-                if (Integer.getInteger("measure", 0) > 0) {
-                    GL11.glFinish();
-                    long begin = System.nanoTime();
+                if (MEASURE > 0) {
+                    long start = finished();
                     for (int i = 0; i < 200; i++) surface.draw(0, 0, radius, tilt, pitch, turned, tint, seed, time, 1f / zoom, 0.0001f);
-                    GL11.glFinish();
-                    System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (System.nanoTime() - begin) / 200e6);
+                    System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 200e6);
                 }
             } else if (!look.equals("vanilla")) {
                 throw new IllegalArgumentException("Unknown look " + look);
@@ -2079,7 +2064,7 @@ public class ShaderPreview {
             if (!plain) {
                 GL11.glPushMatrix();
                 GL11.glScalef(radius, radius, 1);
-                effect(Flares.corona(), star, time, extent("corona", true), true);
+                effect(corona, star, time, extent("corona", true), true);
                 halo(star);
                 GL11.glPopMatrix();
             }
@@ -2319,11 +2304,10 @@ public class ShaderPreview {
 
         void draw() throws Exception {
             Rocks.view(zoom);
-            float half = TILE / 2f / zoom, crop = Math.min(1f, TILE / 2048f), light = 1f - Math.min(1f, abyss);
+            float half = TILE / 2f / zoom, light = 1f - Math.min(1f, abyss);
             if (!options.contains("black")) {
                 GL11.glColor4f(1f, 1f, 1f, 1f);
-                Rocks.region(core.resolve("graphics/backgrounds/hyperspace_bg_cool.jpg"), -half, -half, half, half,
-                        0.5f - crop / 2, 0.5f - crop / 2, 0.5f + crop / 2, 0.5f + crop / 2);
+                Clouds.sky("hyperspace_bg_cool", half);
             }
             float x = strike ? fleetX : (ci + 0.5f) * 200f, y = strike ? fleetY : (cj + 0.5f) * 200f;
             GL11.glTranslatef(-x, -y, 0f);
@@ -2351,19 +2335,6 @@ public class ShaderPreview {
     static class Booms {
         static final List<String> STRIP = List.of("0.05", "0.2", "0.5", "1", "2", "3.5");
         static final float STRENGTH = Float.parseFloat(System.getProperty("strength", "1"));
-
-        static List<String> tiles(String arg) {
-            String film = arg.split(":")[2];
-            List<String> result = new ArrayList<>();
-            if (film.equals("strip")) {
-                STRIP.forEach(time -> result.add(arg.replace(":strip:", ":" + time + ":")));
-            } else {
-                for (int i = 0; i < 30 * Integer.parseInt(film.substring(4)); i++) { // it goes up after a third of a second
-                    result.add(arg.replace(":" + film + ":", ":" + (i - 9) / 30f + ":"));
-                }
-            }
-            return result;
-        }
 
         record Hull(Path sprite, float width, float height, stellarvisuals.ShipSize seen, float radius, String size, Color flash, Color fire) {
             boolean fighter() {
@@ -2407,16 +2378,15 @@ public class ShaderPreview {
                         long start = System.nanoTime();
                         fx.advance(1 / 60f);
                         long middle = System.nanoTime();
-                        GL11.glFinish();
-                        long before = System.nanoTime();
+                        long before = finished();
                         System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
                         smoke(fx, 0f, false);
                         fire(fx, true, false);
                         System.setOut(out);
-                        GL11.glFinish();
+                        long end = finished();
                         if (n >= 0) {
                             moved[frame] += (middle - start) / 1e6 / times;
-                            drawn[frame] += (System.nanoTime() - before) / 1e6 / times;
+                            drawn[frame] += (end - before) / 1e6 / times;
                         }
                     }
                     used = fx.toString();
@@ -2492,9 +2462,9 @@ public class ShaderPreview {
                     }
                 }
             }
-            if (Integer.getInteger("measure", 0) > 0) {
+            if (MEASURE > 0) {
                 Rocks.view(zoom);
-                measure(parts, zoom, Integer.getInteger("measure"));
+                measure(parts, zoom, MEASURE);
             }
             backdrop(zoom, bright);
             float grey = 1f - Math.min(1f, Math.max(0f, time) / 0.5f) * (1f - 120f / 255f); // wrecks turn dark
@@ -2560,39 +2530,30 @@ public class ShaderPreview {
             for (float t = 0; t < time; t += 1 / 60f) {
                 fx.advance(1 / 60f);
             }
-            if (blaze == 0) {
-                blaze = program(Files.readString(mod.resolve("data/shaders/svfx_blaze.vert")), Files.readString(mod.resolve("data/shaders/svfx_blaze.frag")), "blaze");
-            }
             int smoke = sheet("smoke"), light = sheet("light"), large = sheet("blaze"), debris = sheet("pieces"), boil = sheet("boil");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
             batch.drawSmoke(fx.smoke, smoke);
             int puffs = batch.drawn();
-            batch.drawBlaze(fx.blaze, large, boil, light, debris, plain ? 0 : blaze);
+            batch.drawBlaze(fx.blaze, large, boil, light, debris, plain ? 0 : shader("blaze", "blaze", false));
             batch.end();
             System.out.printf("%.2f s: %d smoke, %d fire of ships", time, puffs, batch.drawn() - puffs);
         }
 
         /** The rest, in the same order as ExplosionRenderer. The game draws missiles, shots and its own particles before this. */
         static void fire(stellarvisuals.ExplosionFx fx, boolean covers, boolean plain) throws Exception {
-            if (fire == 0) {
-                fire = program(Files.readString(mod.resolve("data/shaders/svfx_fire.vert")), Files.readString(mod.resolve("data/shaders/svfx_fire.frag")), "fire");
-            }
             int flames = sheet("fire"), light = sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
-            batch.drawFire(fx.fire, flames, covers, plain ? 0 : fire);
+            batch.drawFire(fx.fire, flames, covers, plain ? 0 : shader("fire", "fire", false));
             batch.drawLight(fx.light, light);
             batch.drawFlash(fx.blaze, light);
             batch.end();
             System.out.printf(", %d fire and light. In use: %s%n", batch.drawn(), fx);
         }
 
-        static int fire, blaze;
-
         static int sheet(String name) throws Exception {
-            Rocks.bind(mod.resolve("graphics/svfx/fx/svfx_fx_" + name + ".png"));
-            return GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            return Rocks.bind(mod.resolve("graphics/svfx/fx/svfx_fx_" + name + ".png"));
         }
 
         static void vanilla(Hull hull, float time, Random random) throws Exception {
@@ -2663,19 +2624,19 @@ public class ShaderPreview {
         /** Mods write their files in many ways, so the size comes from the picture and the colours are those of low tech ships. */
         static Hull modHull(String folder, String name) throws Exception {
             Path root = mod.resolveSibling(folder);
-            String json = Files.readString(root.resolve("data/hulls/" + name + ".ship")).replaceAll("#[^\\n]*", "");
+            String json = json(root.resolve("data/hulls/" + name + ".ship"));
             Path sprite = root.resolve(find(json, "\"spriteName\"\\s*:\\s*\"([^\"]+)\""));
-            var picture = javax.imageio.ImageIO.read(sprite.toFile());
-            return new Hull(sprite, picture.getWidth(), picture.getHeight(), seen(json, picture.getHeight(), picture.getWidth()), Float.parseFloat(find(json, "\"collisionRadius\"\\s*:\\s*([0-9.]+)")),
+            var picture = Rocks.load(sprite);
+            return new Hull(sprite, picture.width(), picture.height(), seen(json, picture.height(), picture.width()), Float.parseFloat(find(json, "\"collisionRadius\"\\s*:\\s*([0-9.]+)")),
                     find(json, "\"hullSize\"\\s*:\\s*\"(\\w+)\""), new Color(255, 165, 90), new Color(255, 125, 50));
         }
 
         static Hull coreHull(String name) throws Exception {
-            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            String json = json("hulls/" + name + ".ship");
             String size = find(json, "\"hullSize\":\\s*\"(\\w+)\"");
             // The hull's own style and size stand at the top level, which is indented less than those of its parts
             String style = find(json, "\\n {4}\"style\":\\s*\"(\\w+)\"");
-            String styles = Files.readString(core.resolve("data/config/hull_styles.json"));
+            String styles = json("config/hull_styles.json");
             styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
             float width = Float.parseFloat(find(json, "\\n {4}\"width\":\\s*([0-9.]+)")), height = Float.parseFloat(find(json, "\\n {4}\"height\":\\s*([0-9.]+)"));
             return new Hull(core.resolve(find(json, "\"spriteName\":\\s*\"([^\"]+)\"")), width, height, seen(json, height, width),
@@ -2696,12 +2657,6 @@ public class ShaderPreview {
             return result;
         }
 
-        static String find(String text, String pattern) {
-            var m = java.util.regex.Pattern.compile(pattern).matcher(text);
-            if (!m.find()) throw new IllegalStateException("No match for " + pattern);
-            return m.group(1);
-        }
-
         static Color rgb(String list) {
             String[] c = list.split(",");
             return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
@@ -2718,15 +2673,12 @@ public class ShaderPreview {
         static final List<String> STRIP = List.of("0.03", "0.1", "0.2", "0.4", "0.6", "0.9");
 
         static void draw(String name, float time, String look, List<String> options) throws Exception {
-            String json = Files.readString(core.resolve("data/weapons/proj/" + name + ".proj")).replaceAll("#[^\\n]*", "");
+            String json = json("weapons/proj/" + name + ".proj");
             String spec = json.substring(json.indexOf("\"explosionSpec\""));
             spec = spec.substring(0, spec.indexOf('}'));
             float radius = number(spec, "radius", 0f);
             Color colour = colour(spec, "explosionColor", colour(spec, "particleColor", Color.WHITE));
-            float zoom = TILE / (4.4f * radius);
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
+            float zoom = zoom(options, TILE / (4.4f * radius));
             Booms.backdrop(zoom, options.contains("bright"));
             var hull = Booms.hull("eagle");
             Rocks.picture(hull.sprite(), 0, -hull.height() / 2 - 10, hull.width(), hull.height(), 0, Color.WHITE, 1f, false);
@@ -2765,20 +2717,14 @@ public class ShaderPreview {
                 Booms.glow(width, fade, colour(spec, "detailedExplosionFlashColorFringe", colour));
                 Booms.glow(width / 4f, fade, colour(spec, "detailedExplosionFlashColorCore", Color.WHITE));
             } else {
-                hit(3f * radius, time, colour);
-                hit(0.75f * radius, time, Color.WHITE);
+                Weapons.hitParticle(3f * radius, time, colour, 1f);
+                Weapons.hitParticle(0.75f * radius, time, Color.WHITE, 1f);
             }
             float wide = 2.17f * number(json, "explosionRadius", 0f);
             if (wide > 0f) {
-                hit(wide, time, colour(json, "explosionColor", colour));
-                hit(wide / 4f, time, Color.WHITE);
+                Weapons.hitParticle(wide, time, colour(json, "explosionColor", colour), 1f);
+                Weapons.hitParticle(wide / 4f, time, Color.WHITE, 1f);
             }
-        }
-
-        /** CombatEngine.addHitParticle without a duration. */
-        static void hit(float width, float time, Color colour) throws Exception {
-            float seconds = width < 50f ? width / 100f : width < 100f ? 0.5f : Math.min(2f, 0.5f + (width - 100f) / 100f);
-            Booms.glow(width, 1f - time / seconds, colour);
         }
 
         static void circle(float radius) {
@@ -2833,14 +2779,9 @@ public class ShaderPreview {
         }
 
         static Shot shot(String name, float x, float y, float facing, float at) throws Exception {
-            String json = Files.readString(file(name)).replaceAll("#[^\\n]*", "");
+            String json = json(file(name));
             return new Shot(name, Blasts.number(json, "collisionRadius", 0f), Blasts.colour(json, "destroyedExplosionColor", new Color(255, 165, 100)),
                     x, y, facing, SPEEDS.getOrDefault(name, 200), at);
-        }
-
-        static List<String> tiles(String arg) {
-            String film = arg.split(":")[2];
-            return film.equals("strip") ? STRIP.stream().map(time -> arg.replace(":strip:", ":" + time + ":")).toList() : Booms.tiles(arg);
         }
 
         static List<Shot> shots(String name, Random random) throws Exception {
@@ -2865,9 +2806,9 @@ public class ShaderPreview {
             }
             List<Shot> shots = shots(name, new Random(seed));
             var fx = stellarvisuals.ExplosionFx.forMissiles(new Random(seed + 1), Booms.STRENGTH);
-            if (Integer.getInteger("measure", 0) > 0) {
+            if (MEASURE > 0) {
                 Rocks.view(zoom);
-                measure(shots, Integer.getInteger("measure"));
+                measure(shots, MEASURE);
             }
             Booms.backdrop(zoom, options.contains("bright"));
             var hull = Booms.hull("eagle");
@@ -2882,8 +2823,6 @@ public class ShaderPreview {
                 }
                 Booms.smoke(fx, 0f, look.equals("plain"));
             }
-            Engines.start = 3f + time;
-            Engines.alpha = 1f;
             for (Shot shot : shots) {
                 if (time < shot.at) {
                     float back = (time - shot.at) * shot.speed, turn = (float) Math.toRadians(shot.facing);
@@ -2895,7 +2834,7 @@ public class ShaderPreview {
                         Booms.glow(26f, 0.9f, new Color(255, 125, 25));
                         GL11.glPopMatrix();
                     } else {
-                        Engines.flames(body.slots(), x, y, shot.facing, Engines.state("full"), "ours", body.kind());
+                        Engines.flames(body.slots(), x, y, shot.facing, Engines.state("full"), "ours", body.kind(), 3f + time, 1f);
                     }
                     Rocks.picture(body.sprite(), x, y, body.width(), body.height(), shot.facing - 90, Color.WHITE, 1f, false);
                 } else if (vanilla) {
@@ -2936,14 +2875,12 @@ public class ShaderPreview {
                     explode(fx, shots, before, frame / 60f);
                     before = frame / 60f + 1e-6f;
                     long middle = System.nanoTime();
-                    GL11.glFinish();
-                    long begin = System.nanoTime();
+                    long begin = finished();
                     System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
                     Booms.smoke(fx, 0f, false);
                     Booms.fire(fx, true, false);
                     System.setOut(out);
-                    GL11.glFinish();
-                    double took = (System.nanoTime() - begin) / 1e6;
+                    double took = (finished() - begin) / 1e6;
                     if (n >= 0) {
                         moved += (middle - start) / 1e6 / 90 / (times / 10);
                         drawn += took / 90 / (times / 10);
@@ -2969,7 +2906,6 @@ public class ShaderPreview {
      */
     static class Engines {
         static final List<String> STRIP = List.of("idle", "half", "full", "boost", "travel", "burn", "strafe", "turn", "system");
-        static final Path SHIP_STYLES = Path.of("data/config/engine_styles.json");
 
         /** @param x forward, y to the left, both from the centre of the ship */
         record Slot(float x, float y, float angle, float length, float width, boolean hidden, Color colour, Color glow, float glowSize) {}
@@ -2998,6 +2934,14 @@ public class ShaderPreview {
             };
         }
 
+        static List<String> tiles(String arg) {
+            return switch (arg) {
+                case "engines:fighters" -> sheet(List.of("idle", "full"), "talon", "broadsword", "warthog", "wasp", "thunder", "drone_terminator");
+                case "engines:missiles" -> sheet(List.of("full", "abyss"), "reaper_torp", "hammer_torp", "harpoon_mrm", "type_1_srm", "squall_rocket", "type_1_mirv");
+                default -> moments(arg, STRIP, null);
+            };
+        }
+
         static List<String> sheet(List<String> states, String... names) {
             List<String> tiles = new ArrayList<>();
             for (String hull : names) {
@@ -3011,22 +2955,19 @@ public class ShaderPreview {
         }
 
         static final float DT = 1 / 60f;
-        static int flame;
-        static float start, alpha;
 
         static void draw(String name, String stateName, String look, List<String> options) throws Exception {
             Body body = body(name);
             Case state = state(stateName);
             boolean small = body.kind() != stellarvisuals.FlameShape.Kind.SHIP;
             float zoom = small ? 3f : options.contains("wide") ? 1f : Math.min(3f, TILE / (body.height() + 130f));
-            start = 3f;
-            alpha = 1f;
+            float start = 3f, alpha = 1f;
             Color flameColour = null, glowColour = null;
             float glowSize = 1f;
             for (String option : options) {
-                if (option.startsWith("rgb")) flameColour = rgba(option.substring(3));
+                if (option.startsWith("rgb")) flameColour = Giants.color(option.substring(3));
                 if (option.startsWith("size")) glowSize = Float.parseFloat(option.substring(4));
-                if (option.startsWith("glow")) glowColour = rgba(option.substring(4));
+                if (option.startsWith("glow")) glowColour = Giants.color(option.substring(4));
                 if (option.matches("a[0-9.]+")) alpha = Float.parseFloat(option.substring(1));
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 if (option.matches("[0-9.]+s")) start = Float.parseFloat(option.replace("s", ""));
@@ -3053,7 +2994,7 @@ public class ShaderPreview {
             for (boolean flames : new boolean[]{flamesFirst, !flamesFirst}) {
                 for (float[] at : places) {
                     if (flames) {
-                        flames(slots, x + at[0], y + at[1], 90, state, look, body.kind());
+                        flames(slots, x + at[0], y + at[1], 90, state, look, body.kind(), start, alpha);
                     } else {
                         Rocks.picture(body.sprite(), at[0], up + at[1], body.width(), body.height(), 0, Color.WHITE, alpha, false);
                     }
@@ -3066,22 +3007,23 @@ public class ShaderPreview {
         static Body body(String name) throws Exception {
             Path missile = Pops.file(name);
             if (Files.exists(missile)) {
-                String json = Files.readString(missile).replaceAll("#[^\\n]*", "");
-                String[] size = Booms.find(json, "\"size\":\\s*\\[([0-9., ]+)").split(","), centre = Booms.find(json, "\"center\":\\s*\\[([0-9., ]+)").split(",");
+                String json = json(missile);
+                String[] size = find(json, "\"size\":\\s*\\[([0-9., ]+)").split(","), centre = find(json, "\"center\":\\s*\\[([0-9., ]+)").split(",");
                 List<Slot> slots = new ArrayList<>();
                 for (String part : json.substring(json.indexOf("\"engineSlots\"")).split("\"id\"")) {
                     if (part.contains("\"engineColor\"")) slots.add(slot(part, "loc", part));
                 }
-                return new Body(core.resolve(Booms.find(json, "\"sprite\":\\s*\"([^\"]+)")), Float.parseFloat(size[0]), Float.parseFloat(size[1]),
+                return new Body(core.resolve(find(json, "\"sprite\":\\s*\"([^\"]+)")), Float.parseFloat(size[0]), Float.parseFloat(size[1]),
                         Float.parseFloat(centre[0]), Float.parseFloat(centre[1]), stellarvisuals.FlameShape.Kind.MISSILE, slots);
             }
             var hull = Booms.hull(name);
-            String[] centre = Booms.find(Files.readString(core.resolve("data/hulls/" + name + ".ship")), "\\n {4}\"center\":\\s*\\[\\s*([0-9.]+,\\s*[0-9.]+)").split(",");
+            String[] centre = find(json("hulls/" + name + ".ship"), "\\n {4}\"center\":\\s*\\[\\s*([0-9.]+,\\s*[0-9.]+)").split(",");
             return new Body(hull.sprite(), hull.width(), hull.height(), Float.parseFloat(centre[0].trim()), Float.parseFloat(centre[1].trim()),
                     hull.fighter() ? stellarvisuals.FlameShape.Kind.FIGHTER : stellarvisuals.FlameShape.Kind.SHIP, slots(name));
         }
 
-        static void flames(List<Slot> slots, float x, float y, float facing, Case state, String look, stellarvisuals.FlameShape.Kind kind) throws Exception {
+        /** @param start seconds after which the picture is taken, because flames flicker. @param alpha how visible the ship is */
+        static void flames(List<Slot> slots, float x, float y, float facing, Case state, String look, stellarvisuals.FlameShape.Kind kind, float start, float alpha) throws Exception {
             var flames = new stellarvisuals.FlameState(slots.size(), start);
             for (float t = 0; t < 1.5f; t += DT) {
                 flames.advance(DT, 1.5f - t < state.thrust(), state.brakes(), state.boost(), state.system());
@@ -3092,12 +3034,9 @@ public class ShaderPreview {
             var batch = new stellarvisuals.FlameBatch();
             var shape = new stellarvisuals.FlameShape();
             if (look.equals("ours")) {
-                if (flame == 0) {
-                    flame = program(Files.readString(mod.resolve("data/shaders/svfx_engine.vert")), Files.readString(mod.resolve("data/shaders/svfx_engine.frag")), "engine");
-                }
                 int noise = Booms.sheet("noise");
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-                batch.begin(flame, noise, Booms.STRENGTH, kind);
+                batch.begin(shader("engine", "engine", false), noise, Booms.STRENGTH, kind);
             }
             float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
             for (int i = 0; i < slots.size(); i++) {
@@ -3110,7 +3049,7 @@ public class ShaderPreview {
                     shape.set(kind, slot.length(), slot.width(), slot.glowSize(), level, flames, state.moreLength(), state.moreWidth(), state.moreGlow());
                     batch.flame(shape, atX, atY, facing + slot.angle(), state.turning(), colour, glow, alpha, flames.time(), (i * 0.618f) % 1f);
                 } else {
-                    vanilla(slot, kind, atX, atY, facing + slot.angle(), level, state, flames, colour, glow, (flames.time() + i * 0.618f) % 1f);
+                    vanilla(slot, kind, atX, atY, facing + slot.angle(), level, state, flames, colour, glow, (flames.time() + i * 0.618f) % 1f, alpha);
                 }
             }
             if (look.equals("ours")) {
@@ -3125,13 +3064,8 @@ public class ShaderPreview {
                     (int) (c.getBlue() + (state.to().getBlue() - c.getBlue()) * s), (int) (c.getAlpha() + (255 - c.getAlpha()) * s));
         }
 
-        static Color rgba(String list) {
-            String[] c = list.split("-");
-            return new Color(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]), c.length > 3 ? Integer.parseInt(c[3]) : 255);
-        }
-
         static void vanilla(Slot slot, stellarvisuals.FlameShape.Kind kind, float x, float y, float angle, float level, Case state,
-                            stellarvisuals.FlameState flames, Color colour, Color glow, float scroll) throws Exception {
+                            stellarvisuals.FlameState flames, Color colour, Color glow, float scroll, float alpha) throws Exception {
             boolean fighter = kind == stellarvisuals.FlameShape.Kind.FIGHTER;
             float wide = Math.max((float) Math.pow(Math.min(level, 0.8f) / 0.8f, 2), 0.45f);
             float longer = (float) Math.pow(Math.max(0f, level - 0.8f) / 0.2f, 2);
@@ -3206,7 +3140,7 @@ public class ShaderPreview {
         }
 
         static List<Slot> slots(String hull) throws Exception {
-            String json = Files.readString(core.resolve("data/hulls/" + hull + ".ship")).replaceAll("#[^\\n]*", "");
+            String json = json("hulls/" + hull + ".ship");
             List<Slot> slots = new ArrayList<>();
             if (!json.contains("\"engineSlots\"")) {
                 return slots; // a module of a station
@@ -3215,8 +3149,8 @@ public class ShaderPreview {
             list = list.substring(0, list.indexOf("\n    ]"));
             for (String part : list.split("\\{")) {
                 if (!part.contains("\"length\"")) continue;
-                String style = Booms.find(part, "\"style\":\\s*\"(\\w+)\"");
-                String styles = Files.readString(core.resolve(SHIP_STYLES)).replaceAll("#[^\\n]*", "");
+                String style = find(part, "\"style\":\\s*\"(\\w+)\"");
+                String styles = json("config/engine_styles.json");
                 styles = styles.substring(styles.indexOf("\"" + style + "\":{"));
                 styles = styles.substring(0, styles.indexOf('}'));
                 slots.add(slot(part, "location", styles));
@@ -3225,7 +3159,7 @@ public class ShaderPreview {
         }
 
         static Slot slot(String json, String place, String style) {
-            String[] at = Booms.find(json, "\"" + place + "\":\\s*\\[\\s*([-0-9.]+,\\s*[-0-9.]+)").split(",");
+            String[] at = find(json, "\"" + place + "\":\\s*\\[\\s*([-0-9.]+,\\s*[-0-9.]+)").split(",");
             Color colour = Blasts.colour(style, "engineColor", null);
             return new Slot(Float.parseFloat(at[0].trim()), Float.parseFloat(at[1].trim()), Blasts.number(json, "angle", 180f),
                     Blasts.number(json, "length", 0f), Blasts.number(json, "width", 0f), Blasts.number(json, "contrailSize", 0f) == 128f,
@@ -3243,7 +3177,6 @@ public class ShaderPreview {
     static class Trails {
         static final Color LOW_TECH = new Color(200, 90, 70, 75), MIDLINE = new Color(150, 120, 100, 75), HIGH_TECH = new Color(100, 165, 255, 75);
         static final float DT = 1 / 60f;
-        static int trail;
 
         /** @param x where it flies in its fleet, to the right. @param y forward. @param width of the trail at the start. @param life in seconds */
         record Ship(float x, float y, float width, float life, Color colour, String sprite, float length) {}
@@ -3286,8 +3219,7 @@ public class ShaderPreview {
             if (scene.equals("fast")) speed = 400f;
 
             var engine = new com.fs.starfarer.campaign.fleet.ContrailEngineV2();
-            Rocks.bind(core.resolve("graphics/fx/contrail64b.png"));
-            var picture = new com.fs.graphics.Texture(GL11.GL_TEXTURE_2D, GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D));
+            var picture = new com.fs.graphics.Texture(GL11.GL_TEXTURE_2D, Rocks.bind(core.resolve("graphics/fx/contrail64b.png")));
             for (Ship ship : ships) {
                 var c = new com.fs.starfarer.campaign.fleet.ContrailEngineV2.Contrail();
                 c.source = ship;
@@ -3331,14 +3263,11 @@ public class ShaderPreview {
             if (look.equals("vanilla")) {
                 engine.render(1f);
             } else {
-                if (trail == 0) {
-                    trail = program(Files.readString(mod.resolve("data/shaders/svfx_trail.vert")), Files.readString(mod.resolve("data/shaders/svfx_trail.frag")), "trail");
-                }
                 int noise = Booms.sheet("noise");
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
                 var batch = new stellarvisuals.TrailBatch();
                 var shape = new stellarvisuals.TrailShape();
-                batch.begin(trail, noise, until);
+                batch.begin(shader("trail", "trail", false), noise, until);
                 for (Ship ship : ships) {
                     var contrail = engine.getContrails().get(ship);
                     if (contrail != null && stellarvisuals.FleetTrails.build(shape, contrail, place(ship, x, y, cos, sin, -0.45f * ship.length), place(ship, x, y, cos, sin, 0), out)) {
@@ -3384,7 +3313,7 @@ public class ShaderPreview {
         static final float HIT_X = 60f, HIT_Y = 30f, FACES = (float) Math.toRadians(18);
 
         /** @param glow width of the wide part of the game's hit glow, before damage changes it */
-        record Gun(float damage, String type, String shot, Color colour, float glow) {
+        record Gun(float damage, String type, Color colour, float glow) {
             stellarvisuals.WeaponFx.Kind kind() {
                 return switch (type) {
                     case "KINETIC" -> stellarvisuals.WeaponFx.Kind.KINETIC;
@@ -3408,19 +3337,16 @@ public class ShaderPreview {
         static final float SHIELD = 155f, SHIELD_Y = 25f;
 
         static void hit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
-            if (surface.equals("shield") && !isTorpedo(weapon)) {
-                shield(weapon, time, look, options);
-                return;
-            }
             if (isTorpedo(weapon)) {
                 torpedo(surface, weapon, time, look, options);
                 return;
             }
-            Gun gun = gun(weapon, look);
-            float zoom = 1.5f;
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+            if (surface.equals("shield")) {
+                shield(weapon, time, look, options);
+                return;
             }
+            Gun gun = gun(weapon, look);
+            float zoom = zoom(options, 1.5f);
             boolean moves = options.contains("moves");
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-HIT_X - 20f, -HIT_Y, 0f);
@@ -3453,7 +3379,7 @@ public class ShaderPreview {
         }
 
         static String projectile(String weapon) throws Exception {
-            return json("data/weapons/proj/" + Booms.find(json("data/weapons/" + weapon + ".wpn"), "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
+            return json("weapons/proj/" + find(json("weapons/" + weapon + ".wpn"), "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
         }
 
         /** Whether it is a missile with a blast that can be seen, see HitListener.hasVisibleBlast. */
@@ -3479,13 +3405,10 @@ public class ShaderPreview {
 
         /** The blast as in Blasts, and what the hit itself leaves on the hull or the shield. Look blast is ours without the latter. */
         static void torpedo(String surface, String weapon, float time, String look, List<String> options) throws Exception {
-            String json = projectile(weapon), id = Booms.find(json("data/weapons/" + weapon + ".wpn"), "\"id\":\\s*\"(\\w+)\"");
+            String json = projectile(weapon), id = find(json("weapons/" + weapon + ".wpn"), "\"id\":\\s*\"(\\w+)\"");
             String spec = blast(json);
-            float radius = Blasts.number(spec, "radius", 0f), damage = Float.parseFloat(cell(id, "damage/shot")), zoom = 1f;
+            float radius = Blasts.number(spec, "radius", 0f), damage = value(id, "damage/shot"), zoom = zoom(options, 1f);
             Color colour = Blasts.colour(spec, "explosionColor", Blasts.colour(spec, "particleColor", Color.WHITE));
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
             boolean onShield = surface.equals("shield"), front = options.contains("front");
             float direction = (float) Math.toRadians(20), arc = (float) Math.toRadians(front ? 60 : 180), middle = direction - (front ? arc - 0.3f : 0f);
             float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
@@ -3530,20 +3453,16 @@ public class ShaderPreview {
         }
 
         static void muzzle(String weapon, float time, String look, List<String> options) throws Exception {
-            String json = json("data/weapons/" + weapon + ".wpn");
-            float zoom = 2f;
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
+            String json = json("weapons/" + weapon + ".wpn");
+            float zoom = zoom(options, 2f);
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-0.28f * TILE / zoom, 0f, 0f);
-            String[] offsets = Booms.find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)").split(",");
+            String[] offsets = find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)").split(",");
             float x = Float.parseFloat(offsets[0].trim()), y = Float.parseFloat(offsets[1].trim());
             for (String part : new String[]{"turretSprite", "turretGunSprite"}) {
                 if (json.contains("\"" + part + "\":\"graphics")) {
-                    Path sprite = core.resolve(Booms.find(json, "\"" + part + "\":\"([^\"]+)"));
-                    BufferedImage picture = ImageIO.read(sprite.toFile());
-                    Rocks.picture(sprite, 0f, 0f, picture.getWidth(), picture.getHeight(), -90f, Color.WHITE, 1f, false);
+                    Path sprite = core.resolve(find(json, "\"" + part + "\":\"([^\"]+)"));
+                    Rocks.picture(sprite, 0f, 0f, -90f, Color.WHITE, 1f, false);
                 }
             }
             Muzzle gun = Muzzle.of(weapon);
@@ -3571,14 +3490,13 @@ public class ShaderPreview {
          */
         record Muzzle(String flash, Color colour, float reach, float damage, boolean ballistic, float pause, float average) {
             static Muzzle of(String weapon) throws Exception {
-                String json = json("data/weapons/" + weapon + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+                String json = json("weapons/" + weapon + ".wpn"), id = find(json, "\"id\":\\s*\"(\\w+)\"");
                 String flash = json.contains("\"muzzleFlashSpec\"") ? json.substring(json.indexOf("\"muzzleFlashSpec\"")) : "";
-                float delay = Float.parseFloat("0" + cell(id, "burst delay")), burst = Math.max(1f, Float.parseFloat("0" + cell(id, "burst size")));
-                float load = Float.parseFloat("0" + cell(id, "chargeup")) + Float.parseFloat("0" + cell(id, "chargedown"));
-                float pause = delay == 0f || burst <= 2f ? load : delay;
+                float delay = value(id, "burst delay"), burst = Math.max(1f, value(id, "burst size"));
+                float load = value(id, "chargeup") + value(id, "chargedown");
                 return new Muzzle(flash, Blasts.colour(flash, "particleColor", Color.WHITE),
-                        Math.abs(signed(flash, "length")) + signed(flash, "particleSizeMin") + 0.5f * signed(flash, "particleSizeRange"),
-                        Float.parseFloat(cell(id, "damage/shot")), Booms.find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"), pause,
+                        stellarvisuals.WeaponFx.flash(signed(flash, "length"), signed(flash, "particleSizeMin"), signed(flash, "particleSizeRange")),
+                        value(id, "damage/shot"), find(json, "\"type\":\\s*\"(\\w+)\"").equals("BALLISTIC"), stellarvisuals.WeaponFx.pause(burst, delay, load),
                         (load + (burst - 1f) * delay) / burst);
             }
 
@@ -3601,15 +3519,8 @@ public class ShaderPreview {
             }
         }
 
-        interface Drawing {
-            void draw() throws Exception;
-        }
-
         static void battle(float time, String look, List<String> options) throws Exception {
-            float zoom = 0.33f;
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
+            float zoom = zoom(options, 0.33f);
             Booms.backdrop(zoom, options.contains("bright"));
             Random random = new Random(3);
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
@@ -3718,6 +3629,11 @@ public class ShaderPreview {
             return new float[]{-1050f, -500f, 500f, 1050f}[i / 8];
         }
 
+        /** From weapon_data.csv, 0 if there is nothing. */
+        static float value(String id, String column) throws Exception {
+            return Float.parseFloat("0" + cell("weapons/weapon_data.csv", id, column));
+        }
+
         /** Like Blasts.number, but the flash of the plasma cannon is -34 units long. */
         static float signed(String json, String key) {
             var m = java.util.regex.Pattern.compile("\"" + key + "\":\\s*(-?[0-9.]+)").matcher(json);
@@ -3725,13 +3641,10 @@ public class ShaderPreview {
         }
 
         static void beamHit(String surface, String weapon, float time, String look, List<String> options) throws Exception {
-            String json = json("data/weapons/" + weapon + ".wpn");
-            float damage = Float.parseFloat(cell(Booms.find(json, "\"id\":\\s*\"(\\w+)\""), "damage/second"));
-            float width = Blasts.number(json, "width", 10f), zoom = 1.5f;
+            String json = json("weapons/" + weapon + ".wpn");
+            float damage = value(find(json, "\"id\":\\s*\"(\\w+)\""), "damage/second");
+            float width = Blasts.number(json, "width", 10f), zoom = zoom(options, 1.5f);
             Color fringe = Blasts.colour(json, "fringeColor", Color.WHITE), core = Blasts.colour(json, "coreColor", Color.WHITE);
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
             boolean onShield = surface.equals("shield"), hull = surface.equals("hull");
             float direction = (float) Math.toRadians(20);
             float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
@@ -3783,7 +3696,7 @@ public class ShaderPreview {
 
         /** Like BeamWeaponRay.render, with the glow at its end. Comes from the right, a little from above. */
         static void beam(String json, float x, float y, float width, Color fringe, Color core) throws Exception {
-            String kind = Booms.find(json, "\"textureType\":\\s*\"?(\\w+)");
+            String kind = find(json, "\"textureType\":\\s*\"?(\\w+)");
             GL11.glPushMatrix();
             GL11.glTranslatef(x, y, 0f);
             GL11.glRotatef(8f, 0f, 0f, 1f);
@@ -3816,10 +3729,7 @@ public class ShaderPreview {
 
         static void shield(String weapon, float time, String look, List<String> options) throws Exception {
             Gun gun = gun(weapon, look);
-            float zoom = 1.5f;
-            for (String option : options) {
-                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
-            }
+            float zoom = zoom(options, 1.5f);
             float direction = (float) Math.toRadians(20), arc = (float) Math.toRadians(options.contains("front") ? 60 : 180);
             float x = SHIELD * (float) Math.cos(direction), y = SHIELD_Y + SHIELD * (float) Math.sin(direction);
             Color colour = options.contains("red") ? new Color(255, 125, 125) : new Color(125, 125, 255);
@@ -3896,21 +3806,16 @@ public class ShaderPreview {
             int smoke = Booms.sheet("smoke");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
-            batch.drawSmoke(fx.soot.pool, smoke);
-            batch.drawSmoke(fx.smoke, smoke);
+            fx.drawSmoke(batch, smoke);
             batch.end();
             return batch.drawn();
         }
 
-        /** In the same order as WeaponEffects. */
         static int light(stellarvisuals.WeaponFx fx) throws Exception {
             int light = Booms.sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
-            batch.drawArcs(fx.shields, light);
-            batch.drawLight(fx.flashes, light);
-            batch.drawLight(fx.glow.pool, light);
-            batch.drawLight(fx.sparks, light);
+            fx.drawLight(batch, light);
             batch.end();
             return batch.drawn();
         }
@@ -3939,6 +3844,7 @@ public class ShaderPreview {
             return size * Math.max(least, Math.min(1.5f, (armour + hull) / gun.damage));
         }
 
+        /** CombatEngine.addHitParticle without a duration. */
         static void hitParticle(float width, float time, Color colour, float brightness) throws Exception {
             float seconds = width < 50f ? width / 100f : width < 100f ? 0.5f : Math.min(2f, 0.5f + (width - 100f) / 100f);
             Booms.glow(width, brightness * (1f - time / seconds), colour);
@@ -3965,41 +3871,38 @@ public class ShaderPreview {
             }
             String own = System.getProperty("glow", "");
             if (own.isEmpty()) {
-                own = Booms.find(Files.readString(mod.resolve("data/config/LunaSettings.csv")), "svfx_hitGlowSize,[^,]*,Double,([0-9.]+)");
+                own = find(Files.readString(mod.resolve("data/config/LunaSettings.csv")), "svfx_hitGlowSize,[^,]*,Double,([0-9.]+)");
             }
             return Float.parseFloat(own);
         }
 
+        static final Map<String, Gun> guns = new HashMap<>();
+
         static Gun gun(String name, String look) throws Exception {
-            String json = json("data/weapons/" + name + ".wpn");
-            String shot = json("data/weapons/proj/" + Booms.find(json, "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
-            String id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+            String key = name + (look.equals("vanilla") ? ":vanilla" : "");
+            if (!guns.containsKey(key)) {
+                guns.put(key, read(name, look));
+            }
+            return guns.get(key);
+        }
+
+        private static Gun read(String name, String look) throws Exception {
+            String json = json("weapons/" + name + ".wpn");
+            String shot = json("weapons/proj/" + find(json, "\"projectileSpecId\":\\s*\"(\\w+)\"") + ".proj");
+            String id = find(json, "\"id\":\\s*\"(\\w+)\"");
             if (shot.matches("(?s).*\"specClass\":\\s*\"missile\".*")) { // HitGlow leaves missiles alone
-                return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "explosionColor", Color.WHITE),
+                return new Gun(value(id, "damage/shot"), cell("weapons/weapon_data.csv", id, "type"), Blasts.colour(shot, "explosionColor", Color.WHITE),
                         Blasts.number(shot, "explosionRadius", 0f) / 1.25f); // the factor in hit() is only for shots
             }
             float length = Blasts.number(shot, "length", 0f), width = Blasts.number(shot, "width", 0f);
             float glow = Blasts.number(shot, "hitGlowRadius", 0f);
             if (glow == 0f) {
-                glow = switch (Booms.find(shot, "\"spawnType\":\\s*\"(\\w+)\"")) { case "BALLISTIC" -> 2f * length; case "PLASMA" -> 2f * width; default -> 0.5f * length; };
+                glow = stellarvisuals.WeaponFx.usualGlow(find(shot, "\"spawnType\":\\s*\"(\\w+)\""), length, width);
             }
-            return new Gun(Float.parseFloat(cell(id, "damage/shot")), cell(id, "type"), shot, Blasts.colour(shot, "fringeColor", Color.WHITE),
+            return new Gun(value(id, "damage/shot"), cell("weapons/weapon_data.csv", id, "type"), Blasts.colour(shot, "fringeColor", Color.WHITE),
                     stellarvisuals.WeaponFx.gameGlow(glow, share(look)));
         }
 
-        static String json(String file) throws Exception {
-            return Files.readString(core.resolve(file)).replaceAll("#[^\\n]*", "");
-        }
-
-        static String cell(String id, String column) throws Exception {
-            List<String> lines = Files.readAllLines(core.resolve("data/weapons/weapon_data.csv"), java.nio.charset.StandardCharsets.ISO_8859_1);
-            int at = List.of(lines.get(0).split(",")).indexOf(column);
-            for (String line : lines) {
-                String[] cells = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)");
-                if (cells.length > at && cells[1].equals(id)) return cells[at];
-            }
-            throw new IllegalArgumentException("No weapon " + id);
-        }
     }
 
     /**
@@ -4020,16 +3923,12 @@ public class ShaderPreview {
 
             static Gun of(String name) throws Exception {
                 if (known.containsKey(name)) return known.get(name);
-                String json = Weapons.json("data/weapons/" + name + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
-                Gun gun = new Gun(name, json, Booms.numbers(Booms.find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)")), Blasts.number(json, "width", 10f), value(id, "chargeup"),
-                        value(id, "burst size"), value(id, "chargedown"), json.contains("\"skipIdleFrameIfZeroBurstDelay\":true") ? 0f : Math.max(1.01f * DT, value(id, "burst delay")), value(id, "damage/second"),
+                String json = ShaderPreview.json("weapons/" + name + ".wpn"), id = find(json, "\"id\":\\s*\"(\\w+)\"");
+                Gun gun = new Gun(name, json, Booms.numbers(find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)")), Blasts.number(json, "width", 10f), Weapons.value(id, "chargeup"),
+                        Weapons.value(id, "burst size"), Weapons.value(id, "chargedown"), json.contains("\"skipIdleFrameIfZeroBurstDelay\":true") ? 0f : Math.max(1.01f * DT, Weapons.value(id, "burst delay")), Weapons.value(id, "damage/second"),
                         Blasts.colour(json, "fringeColor", Color.WHITE), Blasts.colour(json, "coreColor", Color.WHITE));
                 known.put(name, gun);
                 return gun;
-            }
-
-            static float value(String id, String column) throws Exception {
-                return Float.parseFloat("0" + Weapons.cell(id, column));
             }
 
             /** From 0 to 1. Weapons that fire on and on do so for two seconds, then pause for one. */
@@ -4069,9 +3968,9 @@ public class ShaderPreview {
             /** The weapon with its glow. Twice, each time a little beside its place, see JitterRenderer. */
             void picture(float x, float y, float t, Random random) throws Exception {
                 if (name.endsWith("_payload")) {
-                    String missile = Files.readString(core.resolve("data/weapons/proj/" + name.replace("_payload", "") + ".proj"));
-                    float[] size = Booms.numbers(Booms.find(missile, "\"size\":\\s*\\[([^\\]]+)"));
-                    Rocks.picture(core.resolve(Booms.find(missile, "\"sprite\":\\s*\"([^\"]+)")), x, y, size[0], size[1], -90f, Color.WHITE, 1f, false);
+                    String missile = ShaderPreview.json("weapons/proj/" + name.replace("_payload", "") + ".proj");
+                    float[] size = Booms.numbers(find(missile, "\"size\":\\s*\\[([^\\]]+)"));
+                    Rocks.picture(core.resolve(find(missile, "\"sprite\":\\s*\"([^\"]+)")), x, y, size[0], size[1], -90f, Color.WHITE, 1f, false);
                     return;
                 }
                 sprite("turretSprite", x, y, Color.WHITE, 1f, false);
@@ -4084,10 +3983,9 @@ public class ShaderPreview {
             }
 
             void sprite(String key, float x, float y, Color colour, float alpha, boolean additive) throws Exception {
-                Path file = core.resolve(Booms.find(json, "\"" + key + "\":\\s*\"([^\"]+)"));
-                BufferedImage picture = ImageIO.read(file.toFile());
+                Path file = core.resolve(find(json, "\"" + key + "\":\\s*\"([^\"]+)"));
                 if (alpha > 0f) {
-                    Rocks.picture(file, x, y, picture.getWidth(), picture.getHeight(), -90f, colour, alpha, additive);
+                    Rocks.picture(file, x, y, -90f, colour, alpha, additive);
                 }
             }
 
@@ -4098,7 +3996,7 @@ public class ShaderPreview {
                     float fromX = x + places[2 * i], fromY = y + places[2 * i + 1], length = end - fromX;
                     for (boolean inner : new boolean[]{false, true}) {
                         Color c = inner ? middle : fringe;
-                        Rocks.bind(Weapons.core(Booms.find(json, "\"textureType\":\\s*\"?(\\w+)"), inner));
+                        Rocks.bind(Weapons.core(find(json, "\"textureType\":\\s*\"?(\\w+)"), inner));
                         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
                         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
                         GL11.glColor4f(c.getRed() / 255f, c.getGreen() / 255f, c.getBlue() / 255f, charge * charge);
@@ -4118,10 +4016,6 @@ public class ShaderPreview {
             }
         }
 
-        static List<String> tiles(String arg) {
-            return arg.contains(":strip:") ? STRIP.stream().map(time -> arg.replace(":strip:", ":" + time + ":")).toList() : Booms.tiles(arg);
-        }
-
         /** 60 beams of a medium weapon at once. Counts the state, the drawing and the graphics card, until the frame is finished. */
         static void measure(int light, int times) throws Exception {
             var glow = new stellarvisuals.BeamGlow(100, 1f);
@@ -4130,8 +4024,7 @@ public class ShaderPreview {
             java.util.Arrays.setAll(owners, i -> new Object());
             double sum = 0, worked = 0;
             for (int frame = -100; frame < times; frame++) {
-                GL11.glFinish();
-                long start = System.nanoTime();
+                long start = finished();
                 glow.advance(DT);
                 for (int i = 0; i < owners.length; i++) {
                     int n = glow.feed(owners[i], 0, 20f, 1f, 1, 1f, 0.3f, 0.2f);
@@ -4141,23 +4034,19 @@ public class ShaderPreview {
                 batch.drawLight(glow.paint(), light);
                 batch.end();
                 worked += frame < 0 ? 0 : System.nanoTime() - start;
-                GL11.glFinish();
-                sum += frame < 0 ? 0 : System.nanoTime() - start;
+                long end = finished();
+                sum += frame < 0 ? 0 : end - start;
             }
             System.out.printf(java.util.Locale.ROOT, "%.3f ms per frame, %.3f of them for the processor, for %d beams%n", sum / times / 1e6, worked / times / 1e6, owners.length);
         }
 
-        interface Step {
-            void draw() throws Exception;
-        }
-
         /** The ship in Weapons is hit on its right side. Here it is turned around, so that the beam from the left ends there. */
-        static void atTarget(float x, Step step) throws Exception {
+        static void atTarget(float x, Drawing drawing) throws Exception {
             GL11.glPushMatrix();
             GL11.glTranslatef(x, 0f, 0f);
             GL11.glRotatef(180f, 0f, 0f, 1f);
             GL11.glTranslatef(-Weapons.HIT_X, -Weapons.HIT_Y, 0f);
-            step.draw();
+            drawing.draw();
             GL11.glPopMatrix();
         }
 
@@ -4230,8 +4119,8 @@ public class ShaderPreview {
                 batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
                 batch.drawLight(glow.paint(), light);
                 batch.end();
-                if (Integer.getInteger("measure", 0) > 0) {
-                    measure(light, Integer.getInteger("measure"));
+                if (MEASURE > 0) {
+                    measure(light, MEASURE);
                 }
             }
         }
@@ -4246,23 +4135,8 @@ public class ShaderPreview {
      * again after that many seconds), and a number for the zoom. MEASURE=600 in front prints the time per frame.
      */
     static class Hurts {
+        static final List<String> STRIP = List.of("1", "3", "6", "9");
         static final float DT = 1 / 60f;
-
-        static List<String> tiles(String arg) {
-            String[] t = arg.split(":");
-            List<String> result = new ArrayList<>();
-            if (t[2].equals("strip")) {
-                for (String time : List.of("1", "3", "6", "9")) {
-                    result.add(arg.replace(":strip:", ":" + time + ":"));
-                }
-            } else {
-                float seconds = Float.parseFloat(t[2].substring(4));
-                for (int i = 0; i < seconds * 30; i++) {
-                    result.add(arg.replace(":" + t[2] + ":", ":" + (3f + i / 30f) + ":"));
-                }
-            }
-            return result;
-        }
 
         /** One ship with holes in its armour. */
         static class Ship {
@@ -4291,8 +4165,8 @@ public class ShaderPreview {
                 key = name + hull + "/" + seed;
                 flicker = new Random(seed * 13L + 5L);
                 body = Engines.body(name);
-                String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
-                String[] numbers = Booms.find(json, "\"bounds\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
+                String json = json("hulls/" + name + ".ship");
+                String[] numbers = find(json, "\"bounds\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
                 int corners = numbers.length / 2;
                 outline = new float[corners * 4];
                 for (int i = 0; i < corners; i++) {
@@ -4456,8 +4330,10 @@ public class ShaderPreview {
             final Ship ship;
             final stellarvisuals.HurtFx fx;
             final Random random = new Random(9);
+            /** GraphicsLib's smoke, see oldSmoke. */
             final List<float[]> puffs = new ArrayList<>();
             final stellarvisuals.GunSmoke gunSmoke = new stellarvisuals.GunSmoke(new Random(4), Booms.STRENGTH);
+            /** Guns that are knocked out. */
             final List<Mount> out = new ArrayList<>();
             final List<stellarvisuals.GunSmoke.Gun> guns = new ArrayList<>();
             float x = 0f, y = 0f, facing = 90f;
@@ -4466,6 +4342,36 @@ public class ShaderPreview {
             Course(Ship ship, stellarvisuals.HurtFx fx) {
                 this.ship = ship;
                 this.fx = fx;
+            }
+
+            /** One step, straight ahead or in a circle. @param back when the guns work again */
+            void advance(float speed, float turning, float back) throws Exception {
+                float time = ++steps * DT;
+                facing += turning * DT;
+                float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
+                x += speed * DT * cos;
+                y += speed * DT * sin;
+                boolean isOut = time < back;
+                fx.advance(DT);
+                ship.advance(fx, x, y, facing, (toX, toY) -> isOut && isAtSmokingGun(toX, toY, cos, sin));
+                gunSmoke.advance(DT);
+                for (var gun : guns) {
+                    gunSmoke.advance(gun, isOut, false, x, y, (float) Math.toRadians(facing), DT);
+                }
+                if (isOut && steps % 6 == 0) {
+                    oldSmoke(this, cos, sin, time);
+                }
+            }
+
+            /** See SmokeRenderer. */
+            private boolean isAtSmokingGun(float toX, float toY, float cos, float sin) {
+                for (Mount m : out) {
+                    float near = stellarvisuals.GunSmoke.Size.valueOf(m.size()).near;
+                    if (Math.hypot(x + m.forward() * cos - m.left() * sin - toX, y + m.forward() * sin + m.left() * cos - toY) < near) {
+                        return true;
+                    }
+                }
+                return false;
             }
         }
 
@@ -4476,22 +4382,22 @@ public class ShaderPreview {
 
         static List<Mount> mounts(String name) throws Exception {
             List<Mount> result = new ArrayList<>();
-            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
+            String json = json("hulls/" + name + ".ship");
             for (String part : json.substring(json.indexOf("\"weaponSlots\"")).split("\\{")) {
                 if (!part.contains("\"mount\"") || part.contains("HIDDEN")) continue;
-                String type = Booms.find(part, "\"type\":\\s*\"([A-Z_]+)");
+                String type = find(part, "\"type\":\\s*\"([A-Z_]+)");
                 if (List.of("SYSTEM", "DECORATIVE", "LAUNCH_BAY", "BUILT_IN", "STATION_MODULE").contains(type)) continue;
-                String[] at = Booms.find(part, "\"locations\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
-                result.add(new Mount(Float.parseFloat(at[0]), Float.parseFloat(at[1]), Float.parseFloat(Booms.find(part, "\"angle\":\\s*([-0-9.]+)")), type,
-                        Booms.find(part, "\"size\":\\s*\"([A-Z]+)")));
+                String[] at = find(part, "\"locations\":\\s*\\[([-0-9.,\\s]+)\\]").trim().split("\\s*,\\s*");
+                result.add(new Mount(Float.parseFloat(at[0]), Float.parseFloat(at[1]), Float.parseFloat(find(part, "\"angle\":\\s*([-0-9.]+)")), type,
+                        find(part, "\"size\":\\s*\"([A-Z]+)")));
             }
             return result;
         }
 
         /** LOW_TECH, MIDLINE or HIGH_TECH. */
         static String style(String name) throws Exception {
-            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
-            return Booms.find(json.substring(json.lastIndexOf("\"style\"")), "\"style\":\\s*\"([A-Z_]+)");
+            String json = json("hulls/" + name + ".ship");
+            return find(json.substring(json.lastIndexOf("\"style\"")), "\"style\":\\s*\"([A-Z_]+)");
         }
 
         static void knockOut(Course course, List<String> options) throws Exception {
@@ -4514,8 +4420,7 @@ public class ShaderPreview {
                     case "MISSILES" -> "breach_srm_rack_turret.png"; case "MISSILEM" -> "breach_srm_pod_turret.png"; case "MISSILEL" -> "cyclone_reaper_launcher_turret_base.png";
                     case "BALLISTICS" -> "flechette_turret_base.png"; case "BALLISTICM" -> "heavy_autocannon_turret_base.png"; case "BALLISTICL" -> "hellbore_cannon_turret_base.png";
                     case "ENERGYS" -> "burstpd_turret_base.png"; case "ENERGYM" -> "graviton_beam_turret_base.png"; default -> "autopulse_laser_turret_base.png"; });
-                BufferedImage img = ImageIO.read(file.toFile());
-                Rocks.picture(file, -m.left(), m.forward(), img.getWidth(), img.getHeight(), m.angle(), Color.WHITE, 1f, false);
+                Rocks.picture(file, -m.left(), m.forward(), m.angle(), Color.WHITE, 1f, false);
             }
         }
 
@@ -4549,9 +4454,9 @@ public class ShaderPreview {
             if (zoom == 0f) {
                 zoom = Math.min(2f, TILE / (ship.body.height() + 130f));
             }
-            if (Integer.getInteger("measure", 0) > 0) {
+            if (MEASURE > 0) {
                 Rocks.view(zoom);
-                measure(name, zoom, Integer.getInteger("measure"));
+                measure(name, zoom, MEASURE);
             }
             if (options.contains("black") || options.contains("white")) { // both together show how much the smoke hides
                 Rocks.view(zoom);
@@ -4561,39 +4466,11 @@ public class ShaderPreview {
             } else {
                 Booms.backdrop(zoom, options.contains("bright"));
             }
-            Random random = course.random;
-            List<float[]> puffs = course.puffs;
-            // Up, or in a circle. The view follows the ship
-            float x = course.x, y = course.y, facing = course.facing;
-            for (int i = course.steps + 1; i * DT <= time + 1e-4f; i++) {
-                facing += turning * DT;
-                x += speed * DT * (float) Math.cos(Math.toRadians(facing));
-                y += speed * DT * (float) Math.sin(Math.toRadians(facing));
-                fx.advance(DT);
-                float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing)), nowX = x, nowY = y;
-                boolean isOut = i * DT < back;
-                List<Mount> out = course.out;
-                ship.advance(fx, x, y, facing, (toX, toY) -> {
-                    for (Mount m : out) { // see SmokeRenderer
-                        float reach = switch (m.size()) { case "SMALL" -> 25f; case "MEDIUM" -> 35f; default -> 55f; };
-                        if (isOut && Math.hypot(nowX + m.forward() * cos - m.left() * sin - toX, nowY + m.forward() * sin + m.left() * cos - toY) < reach) {
-                            return true;
-                        }
-                    }
-                    return false;
-                });
-                course.gunSmoke.advance(DT);
-                for (var gun : course.guns) {
-                    course.gunSmoke.advance(gun, isOut, false, x, y, (float) Math.toRadians(facing), DT);
-                }
-                course.steps = i;
-                if (isOut && i % 6 == 0) {
-                    oldSmoke(course, x, y, facing, i * DT);
-                }
+            // The view follows the ship
+            while ((course.steps + 1) * DT <= time + 1e-4f) {
+                course.advance(speed, turning, back);
             }
-            course.x = x;
-            course.y = y;
-            course.facing = facing;
+            float x = course.x, y = course.y, facing = course.facing;
             GL11.glTranslatef(-x, -y, 0f);
             if (!options.contains("only")) {
                 GL11.glPushMatrix();
@@ -4604,10 +4481,8 @@ public class ShaderPreview {
                     guns(name);
                 }
                 GL11.glPopMatrix();
-                Engines.start = 3f;
-                Engines.alpha = 1f;
                 Engines.flames(ship.body.slots(), x, y, facing, Engines.state(speed > 0f ? "full" : "idle"), look.equals("vanilla") ? "vanilla" : "ours",
-                        ship.body.kind());
+                        ship.body.kind(), 3f, 1f);
             }
             if (!look.equals("vanilla") && !look.equals("plain")) {
                 for (int i = 0; i < fx.glow.pool.capacity; i++) {
@@ -4646,24 +4521,21 @@ public class ShaderPreview {
             int smoke = Booms.sheet("smoke"), light = Booms.sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e5f, -1e5f, 2e5f, 2e5f, 1f);
-            batch.drawSmoke(fx.soot.pool, smoke);
-            batch.drawLight(fx.glow.pool, light);
-            batch.drawSmoke(fx.smoke, smoke);
+            fx.draw(batch, smoke, light);
             batch.end();
         }
 
         /** GraphicsLib's, a dark and a lighter puff every 0.1 s: WeaponDamageSmoke, drawn by the game's DetailedSmokeParticle. Colours are those of ShipColors. */
-        static void oldSmoke(Course course, float x, float y, float facing, float time) throws Exception {
+        static void oldSmoke(Course course, float cos, float sin, float time) throws Exception {
             Random random = course.random;
             float smokeSize = 0.8f + 0.4f * random.nextFloat();
             int[] c = switch (style(course.ship.name)) { case "LOW_TECH" -> new int[]{25, 12, 2}; case "HIGH_TECH" -> new int[]{10, 16, 25}; default -> new int[]{25, 14, 7}; };
-            float cos = (float) Math.cos(Math.toRadians(facing)), sin = (float) Math.sin(Math.toRadians(facing));
             for (Mount m : course.out) {
                 float large = smokeSize * switch (m.size()) { case "SMALL" -> 1f; case "MEDIUM" -> 1.5f; default -> 2.5f; };
                 for (int kind = 0; kind < 2; kind++) {
                     double way = 2 * Math.PI * random.nextFloat();
                     float fast = 5f * (float) Math.sqrt(random.nextFloat()), jitter = kind == 0 ? 10f : 30f, lighter = kind == 0 ? 0f : 63f;
-                    float[] p = {x + m.forward() * cos - m.left() * sin, y + m.forward() * sin + m.left() * cos, fast * (float) Math.cos(way), fast * (float) Math.sin(way),
+                    float[] p = {course.x + m.forward() * cos - m.left() * sin, course.y + m.forward() * sin + m.left() * cos, fast * (float) Math.cos(way), fast * (float) Math.sin(way),
                             time, kind == 0 ? 4f : 3f, (kind == 0 ? 40f : 20f) * large, 360f * random.nextFloat(), 140f * random.nextFloat() - 70f, 0.5f * random.nextFloat(), 0f, 0f, 0f};
                     for (int i = 0; i < 3; i++) {
                         p[10 + i] = Math.max(0f, c[i] + lighter + (random.nextFloat() - 0.5f) * jitter);
@@ -4691,12 +4563,10 @@ public class ShaderPreview {
                     }
                     long middle = System.nanoTime();
                     if (n >= 0) {
-                        GL11.glFinish();
-                        long before = System.nanoTime();
+                        long before = finished();
                         effects(fx);
-                        GL11.glFinish();
                         moved += middle - start;
-                        drawn += System.nanoTime() - before;
+                        drawn += finished() - before;
                     } else if (n >= -60) {
                         effects(fx); // loads the pictures, which must not count
                     }
@@ -4727,12 +4597,10 @@ public class ShaderPreview {
                 }
                 long middle = System.nanoTime();
                 if (n >= 0) {
-                    GL11.glFinish();
-                    long before = System.nanoTime();
+                    long before = finished();
                     drawGuns(fx);
-                    GL11.glFinish();
                     moved += middle - start;
-                    drawn += System.nanoTime() - before;
+                    drawn += finished() - before;
                 } else if (n >= -60) {
                     drawGuns(fx);
                 }
@@ -4741,13 +4609,11 @@ public class ShaderPreview {
                     moved / 1e6 / times, drawn / 1e6 / times, fx);
         }
 
-        /** In the same order as SmokeRenderer. */
         static void effects(stellarvisuals.HurtFx fx) throws Exception {
             int smoke = Booms.sheet("smoke"), light = Booms.sheet("light");
             var batch = new stellarvisuals.FxBatch();
             batch.begin(-1e5f, -1e5f, 2e5f, 2e5f, 1f);
-            batch.drawLight(fx.glow.pool, light);
-            batch.drawSmoke(fx.smoke, smoke);
+            fx.draw(batch, smoke, light);
             batch.end();
         }
     }
@@ -4765,7 +4631,6 @@ public class ShaderPreview {
      */
     static class Shields {
         static final float DT = 1 / 60f;
-        static int program;
 
         /** A shot that hits the shield, in degrees to the left of the bow. */
         record Strike(float time, float left, String weapon) {}
@@ -4849,20 +4714,11 @@ public class ShaderPreview {
             }
         }
 
-        static List<String> film(String arg) {
-            String film = arg.split(":")[2];
-            List<String> result = new ArrayList<>();
-            for (int i = 0; i < 30 * Integer.parseInt(film.substring(4)); i++) {
-                result.add(arg.replace(":" + film + ":", ":" + i / 30f + ":"));
-            }
-            return result;
-        }
-
         static void draw(String name, float time, String look, List<String> options) throws Exception {
             var body = Engines.body(name);
-            String json = Files.readString(core.resolve("data/hulls/" + name + ".ship"));
-            float radius = Float.parseFloat(Booms.find(json, "\"shieldRadius\":\\s*([0-9.]+)"));
-            float[] middle = Booms.numbers(Booms.find(json, "\"shieldCenter\":\\s*\\[([^\\]]*)\\]"));
+            String json = json("hulls/" + name + ".ship");
+            float radius = Float.parseFloat(find(json, "\"shieldRadius\":\\s*([0-9.]+)"));
+            float[] middle = Booms.numbers(find(json, "\"shieldCenter\":\\s*\\[([^\\]]*)\\]"));
             String size = Booms.hull(name).size();
             float edge = size.equals("FIGHTER") ? 3f : size.equals("FRIGATE") ? 4f : 5f;
             float arc = arc(name), zoom = TILE / (2.25f * radius), opened = 1f, flux = 0f;
@@ -4870,8 +4726,8 @@ public class ShaderPreview {
             for (String option : options) {
                 if (option.equals("red")) inner = new Color(255, 125, 125, 75);
                 else if (option.equals("blue")) inner = new Color(125, 125, 255, 75);
-                else if (option.startsWith("rgb")) inner = Engines.rgba(option.substring(3));
-                else if (option.startsWith("ring")) ring = Engines.rgba(option.substring(4));
+                else if (option.startsWith("rgb")) inner = Giants.color(option.substring(3));
+                else if (option.startsWith("ring")) ring = Giants.color(option.substring(4));
                 else if (option.startsWith("arc")) arc = Float.parseFloat(option.substring(3));
                 else if (option.startsWith("flux")) flux = Float.parseFloat(option.substring(4));
                 else if (option.matches("open[0-9.]+")) opened = Float.parseFloat(option.substring(4));
@@ -4901,30 +4757,24 @@ public class ShaderPreview {
                     vanilla(0f, 0f, radius, edge, up, arc, skin.opened(), skin.fade(), inner, ring, time, angle -> 0.55f + 0.45f * skin.warmth((float) angle - up));
                 }
             } else if (look.equals("ours")) {
-                if (program == 0) {
-                    String own = System.getProperty("shield", "");
-                    program = program(Files.readString(mod.resolve("data/shaders/svfx_shield.vert")),
-                            Files.readString(own.isEmpty() ? mod.resolve("data/shaders/svfx_shield.frag") : Path.of(own)), "shield");
-                }
-                int noise = Booms.sheet("shield");
+                int program = shader("shield", "shield", false), noise = Booms.sheet("shield");
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
                 var batch = new stellarvisuals.ShieldBatch();
-                if (Integer.getInteger("measure", 0) > 0) {
+                if (MEASURE > 0) {
                     for (int count : new int[]{1, 30}) {
                         double sum = 0;
-                        for (int frame = -20; frame < Integer.getInteger("measure"); frame++) {
-                            GL11.glFinish();
-                            long start = System.nanoTime();
+                        for (int frame = -20; frame < MEASURE; frame++) {
+                            long start = finished();
                             batch.begin(program, noise, 1f / zoom, Booms.STRENGTH);
                             for (int i = 0; i < count; i++) { // together they cover the picture twice, in a real battle ships keep away from each other
                                 float side = TILE / zoom, wide = count == 1 ? radius : 0.12f * side;
                                 batch.draw(skin, count == 1 ? 0f : ((i % 6 + 0.5f) / 6 - 0.5f) * side, count == 1 ? 0f : ((i / 6 + 0.5f) / 5 - 0.5f) * side, wide, up, arc, inner, ring, 1f);
                             }
                             batch.end();
-                            GL11.glFinish();
-                            sum += frame < 0 ? 0 : (System.nanoTime() - start) / 1e6;
+                            long end = finished();
+                            sum += frame < 0 ? 0 : (end - start) / 1e6;
                         }
-                        System.out.printf(java.util.Locale.ROOT, "%s: %.2f ms per frame for %d shield%s%n", name, sum / Integer.getInteger("measure"), count, count == 1 ? "" : "s");
+                        System.out.printf(java.util.Locale.ROOT, "%s: %.2f ms per frame for %d shield%s%n", name, sum / MEASURE, count, count == 1 ? "" : "s");
                     }
                 }
                 batch.begin(program, noise, 1f / zoom, Booms.STRENGTH);
@@ -4942,21 +4792,11 @@ public class ShaderPreview {
         }
 
         static boolean isFront(String name) throws Exception {
-            return cell(name, "shield type").equals("FRONT");
+            return cell("hulls/ship_data.csv", name, "shield type").equals("FRONT");
         }
 
         static float arc(String name) throws Exception {
-            return Float.parseFloat(cell(name, "shield arc"));
-        }
-
-        static String cell(String name, String column) throws Exception {
-            List<String> lines = Files.readAllLines(core.resolve("data/hulls/ship_data.csv"));
-            List<String> columns = List.of(lines.get(0).split(","));
-            for (String line : lines) {
-                String[] cells = line.split(",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", -1);
-                if (cells.length > 1 && cells[columns.indexOf("id")].equals(name)) return cells[columns.indexOf(column)];
-            }
-            throw new IllegalArgumentException("No ship " + name);
+            return Float.parseFloat(cell("hulls/ship_data.csv", name, "shield arc"));
         }
 
         /** The shortest way from one angle to another. */
@@ -5027,6 +4867,7 @@ public class ShaderPreview {
      */
     static class Jumps {
         static final float DT = 1 / 60f, WIND_UP = 4f, POINT = 75f;
+        /** Keeps its copies of the screen. */
         static stellarvisuals.JumpBatch batch;
 
         record Member(String hull, float x, float y, Color colour) {}
@@ -5035,26 +4876,18 @@ public class ShaderPreview {
 
         static List<String> tiles(String arg) {
             String[] part = arg.split(":");
-            List<String> result = new ArrayList<>();
-            if (part[2].equals("strip")) {
-                List<String> times = switch (part[1]) {
-                    case "transverse" -> List.of("1", "2.5", "4", "4.7", "5", "5.3", "5.6", "6");
-                    case "gate" -> List.of("0.5", "2", "2.7", "3", "3.3", "3.6", "4", "4.4");
-                    case "screen" -> List.of("1.3", "1.5", "1.6", "1.7", "1.8", "1.9", "2.1", "2.4");
-                    default -> List.of("0.2", "0.5", "0.7", "0.9", "1.1", "1.3", "1.6", "2");
-                };
-                times.forEach(time -> result.add(arg.replace(":strip:", ":" + time + ":")));
-            } else {
-                float from = 0f, fast = 1f;
-                for (String option : part) {
-                    from = option.matches("from[0-9.]+") ? Float.parseFloat(option.substring(4)) : from;
-                    fast = option.matches("x[0-9.]+") ? Float.parseFloat(option.substring(1)) : fast;
-                }
-                for (int i = 0; i < 30 * Integer.parseInt(part[2].substring(4)); i++) {
-                    result.add(arg.replace(":" + part[2] + ":", ":" + (from / fast + i / 30f) + ":"));
-                }
+            float from = 0f, fast = 1f;
+            for (String option : part) {
+                if (option.matches("from[0-9.]+")) from = Float.parseFloat(option.substring(4));
+                if (option.matches("x[0-9.]+")) fast = Float.parseFloat(option.substring(1));
             }
-            return result;
+            float first = from / fast;
+            return moments(arg, switch (part[1]) {
+                case "transverse" -> List.of("1", "2.5", "4", "4.7", "5", "5.3", "5.6", "6");
+                case "gate" -> List.of("0.5", "2", "2.7", "3", "3.3", "3.6", "4", "4.4");
+                case "screen" -> List.of("1.3", "1.5", "1.6", "1.7", "1.8", "1.9", "2.1", "2.4");
+                default -> List.of("0.2", "0.5", "0.7", "0.9", "1.1", "1.3", "1.6", "2");
+            }, i -> first + i / 30f);
         }
 
         static List<Member> fleet(List<String> options) {
@@ -5136,7 +4969,7 @@ public class ShaderPreview {
             boolean ours = !look.equals("vanilla");
             var place = scene.equals("gate") ? stellarvisuals.JumpFx.Place.GATE : scene.endsWith("point") ? stellarvisuals.JumpFx.Place.POINT : stellarvisuals.JumpFx.Place.SPACE;
             if (place == stellarvisuals.JumpFx.Place.POINT) {
-                point(time, arrives);
+                point(time);
             } else if (place == stellarvisuals.JumpFx.Place.GATE) {
                 gate(time);
             }
@@ -5149,7 +4982,7 @@ public class ShaderPreview {
             // What our plugin sees, step by step
             var fx = new stellarvisuals.JumpFx();
             float heading = 60f, circle = circle(fleet);
-            float radius = place == stellarvisuals.JumpFx.Place.POINT ? 0.93f * POINT : place == stellarvisuals.JumpFx.Place.GATE ? 72f : Math.min(150f, (reach(fleet) + 25f) / 0.8f);
+            float radius = stellarvisuals.JumpFx.radius(place, switch (place) { case SPACE -> reach(fleet); case POINT -> POINT; case GATE -> 120f; });
             for (float t = whole && time >= turn ? turn : 0f; t <= time + 1e-4f; t += DT) {
                 fx.begin(DT);
                 float want = scene.equals("transverse") && t < begins ? stellarvisuals.JumpFx.WOUND_UP * t / WIND_UP : 1f;
@@ -5171,10 +5004,12 @@ public class ShaderPreview {
                 }
                 fx.finish();
             }
-            Path beyond = core.resolve("graphics/backgrounds/" + (hyper ? "background4" : arrives ? "hyperspace_bg_cool" : "hyperspace_bg_cool") + ".jpg");
+            Path beyond = core.resolve("graphics/backgrounds/" + (hyper ? "background4" : "hyperspace_bg_cool") + ".jpg");
             float half = TILE / 2f / zoom;
+            if (batch == null) {
+                batch = new stellarvisuals.JumpBatch(shader("jump", "jump", false));
+            }
             if (ours) {
-                load();
                 batch.begin(Math.min(1f, bright) * (1f - dark), Math.max(1f, bright));
                 batch.drawOpenings(fx, sky(beyond));
                 batch.copyBelowShips(fx);
@@ -5196,18 +5031,15 @@ public class ShaderPreview {
                     GL11.glLoadIdentity();
                 }
             }
-            int times = Integer.getInteger("measure", 0);
-            if (ours && times > 0) {
+            if (ours && MEASURE > 0) {
                 var other = sky(beyond);
-                var transition = scene.equals("screen");
                 long start = 0;
-                for (int i = -20; i < times; i++) {
+                for (int i = -20; i < MEASURE; i++) {
                     if (i == 0) {
-                        GL11.glFinish();
-                        start = System.nanoTime();
+                        start = finished();
                     }
                     batch.begin(1f, 1f);
-                    if (transition) {
+                    if (whole) {
                         batch.drawScreen(0.5f, 0.5f, 0.1f, 0.4f, 0f, other, false);
                     } else {
                         batch.drawOpenings(fx, other);
@@ -5216,8 +5048,7 @@ public class ShaderPreview {
                     }
                     batch.end();
                 }
-                GL11.glFinish();
-                System.out.printf("%s: %.2f ms per frame, %d openings, %d ships%n", scene, (System.nanoTime() - start) / 1e6 / times, fx.openings.size(), fx.ships.size());
+                System.out.printf("%s: %.2f ms per frame, %d openings, %d ships%n", scene, (finished() - start) / 1e6 / MEASURE, fx.openings.size(), fx.ships.size());
             }
             if (ours) {
                 batch.begin(Math.min(1f, bright) * (1f - dark), Math.max(1f, bright));
@@ -5272,15 +5103,7 @@ public class ShaderPreview {
         }
 
         static stellarvisuals.JumpBatch.Sky sky(Path picture) throws Exception {
-            Rocks.bind(picture);
-            return new stellarvisuals.JumpBatch.Sky(GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D), 1f, 1f);
-        }
-
-        static void load() throws Exception {
-            if (batch == null) {
-                Path frag = System.getProperty("jump", "").isEmpty() ? mod.resolve("data/shaders/svfx_jump.frag") : Path.of(System.getProperty("jump"));
-                batch = new stellarvisuals.JumpBatch(program(Files.readString(mod.resolve("data/shaders/svfx_jump.vert")), Files.readString(frag), "jump"));
-            }
+            return new stellarvisuals.JumpBatch.Sky(Rocks.bind(picture), 1f, 1f);
         }
 
         /** Its picture gives way to seven shaking copies in the colour of its jump. */
@@ -5334,10 +5157,10 @@ public class ShaderPreview {
         }
 
         /** An open jump point. */
-        static void point(float time, boolean inside) throws Exception {
+        static void point(float time) throws Exception {
             Random random = new Random(5);
             float days = time / 10f, size = POINT * 2f * 1.55f;
-            Rocks.bind(core.resolve("graphics/backgrounds/wormhole_dest_" + (inside ? "hyper" : "hyper") + ".jpg"));
+            Rocks.bind(core.resolve("graphics/backgrounds/wormhole_dest_hyper.jpg"));
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glColor4f(1f, 1f, 1f, 1f);
             GL11.glBegin(GL11.GL_TRIANGLE_FAN);

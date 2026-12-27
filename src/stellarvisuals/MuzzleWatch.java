@@ -76,11 +76,10 @@ final class MuzzleWatch {
         lastWeapon = weapon;
         lastMuzzle.set(muzzle);
         count++;
-        float pause = spec.getBurstSize() > 2 && spec.getBurstDelay() > 0f ? spec.getBurstDelay()
-                : spec.getRefireDelay() + spec.getChargeTime();
+        float pause = WeaponFx.pause(spec.getBurstSize(), spec.getBurstDelay(), spec.getRefireDelay() + spec.getChargeTime());
         Color colour = flash.getParticleColor();
         fx.muzzle(Hull.spot(ship, muzzle, (float) Math.toRadians(projectile.getFacing())),
-                Math.abs(flash.getLength()) + flash.getParticleSizeMin() + 0.5f * flash.getParticleSizeRange(), // plasma cannons: -34
+                WeaponFx.flash(flash.getLength(), flash.getParticleSizeMin(), flash.getParticleSizeRange()),
                 projectile.getDamage().getBaseDamage(), pause, weapon.getType() == WeaponAPI.WeaponType.BALLISTIC,
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }

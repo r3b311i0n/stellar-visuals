@@ -74,17 +74,8 @@ final class HitGlow {
         }
     }
 
-    /** What the game uses for shots without a size of their own. */
     private static float usual(ProjectileSpecAPI shot) {
-        if (shot.getSpawnType() == null) {
-            return 0f;
-        }
-        return switch (shot.getSpawnType()) {
-            case BALLISTIC -> 2f * shot.getLength();
-            case BALLISTIC_AS_BEAM -> 0.5f * shot.getLength();
-            case PLASMA -> 2f * shot.getWidth();
-            default -> 0f;
-        };
+        return shot.getSpawnType() == null ? 0f : WeaponFx.usualGlow(shot.getSpawnType().name(), shot.getLength(), shot.getWidth());
     }
 
     /** We draw nothing for shots, beams and flashes like that, a script does. */

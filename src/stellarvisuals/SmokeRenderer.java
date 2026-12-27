@@ -116,11 +116,8 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
 
     private static boolean isAtSmokingWeapon(ShipAPI ship, float x, float y) {
         for (WeaponAPI weapon : ship.getAllWeapons()) {
-            if (Hull.isOut(weapon)) {
-                float reach = switch (weapon.getSize()) { case SMALL -> 25f; case MEDIUM -> 35f; case LARGE -> 55f; };
-                if (Math.hypot(weapon.getLocation().x - x, weapon.getLocation().y - y) < reach) {
-                    return true;
-                }
+            if (Hull.isOut(weapon) && Math.hypot(weapon.getLocation().x - x, weapon.getLocation().y - y) < GunSmokeRenderer.size(weapon).near) {
+                return true;
             }
         }
         return false;
@@ -140,8 +137,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         }
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(), viewport.getAlphaMult());
         try {
-            batch.drawLight(fx.glow.pool, lightTexture);
-            batch.drawSmoke(fx.smoke, smokeTexture);
+            fx.draw(batch, smokeTexture, lightTexture);
         } finally {
             batch.end();
         }

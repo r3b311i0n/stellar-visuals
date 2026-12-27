@@ -19,16 +19,18 @@ public final class GunSmoke {
     private static final float COMES = 2f, GOES = 1f;
 
     public enum Size {
-        SMALL(1.7f, 6f, 28f, 26f, 0.95f, 0.8f, 0.23f),
-        MEDIUM(2.1f, 8f, 39f, 30f, 1f, 1f, 0.195f),
-        LARGE(2.6f, 12f, 55f, 36f, 1.35f, 1.35f, 0.195f);
+        SMALL(1.7f, 6f, 28f, 26f, 0.95f, 0.8f, 0.23f, 25f),
+        MEDIUM(2.1f, 8f, 39f, 30f, 1f, 1f, 0.195f, 35f),
+        LARGE(2.6f, 12f, 55f, 36f, 1.35f, 1.35f, 0.195f, 55f);
 
         /** How long a puff lasts, how wide it is at the start and at the end, and how fast it leaves the ship. */
         final float seconds, from, to, speed;
         /** How large the soot and the cracks are, compared to those on a medium gun, and how dense the soot is. */
         final float soot, cracks, dark;
+        /** Smoke from the hull keeps this far away from the gun. */
+        public final float near;
 
-        Size(float seconds, float from, float to, float speed, float soot, float cracks, float dark) {
+        Size(float seconds, float from, float to, float speed, float soot, float cracks, float dark, float near) {
             this.seconds = seconds;
             this.from = from;
             this.to = to;
@@ -36,6 +38,7 @@ public final class GunSmoke {
             this.soot = soot;
             this.cracks = cracks;
             this.dark = dark;
+            this.near = near;
         }
     }
 
@@ -94,6 +97,13 @@ public final class GunSmoke {
         smoke.advance(seconds);
         soot.pool.advance(seconds);
         glow.pool.advance(seconds);
+    }
+
+    /** The cracks lie on the soot, and the smoke covers both. */
+    public void draw(FxBatch batch, int smokePicture, int lightPicture) {
+        batch.drawSmoke(soot.pool, smokePicture);
+        batch.drawLight(glow.pool, lightPicture);
+        batch.drawSmoke(smoke, smokePicture);
     }
 
     /**

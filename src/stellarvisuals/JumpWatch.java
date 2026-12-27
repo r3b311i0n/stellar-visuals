@@ -32,10 +32,6 @@ final class JumpWatch {
 
     /** Units outside the view. */
     private static final float NEAR = 500f;
-    /** Radius of an opening in open space. The largest is as large as a jump point. */
-    private static final float SMALLEST = 45f, LARGEST = 150f;
-    /** Radius of our part of a jump point and of a gate, in theirs. */
-    private static final float POINT = 0.93f, GATE = 0.6f;
     /** Ships are drawn in from no farther than this. Jump points at stars are huge. */
     private static final float PULL = 120f;
     /** No fleet flies as far as this between two frames. */
@@ -122,7 +118,7 @@ final class JumpWatch {
 
         Vector2f middle = jump.entity == null ? fleet.getLocation() : jump.entity.getLocation();
         if (jump.entity == null) {
-            float wanted = MathUtils.clamp((reach + 25f) / 0.8f, SMALLEST, LARGEST);
+            float wanted = JumpFx.radius(JumpFx.Place.SPACE, reach);
             jump.radius = jump.radius == 0f ? wanted : jump.radius + (wanted - jump.radius) * Math.min(1f, 3f * seconds);
         }
         fx.opening(jump, jump.place, middle.x, middle.y, jump.radius, jumping ? 1f : JumpFx.WOUND_UP * level, light);
@@ -162,15 +158,14 @@ final class JumpWatch {
     private static void choose(Jump jump, SectorEntityToken at) {
         if (at instanceof JumpPointAPI) {
             jump.place = JumpFx.Place.POINT;
-            jump.radius = POINT * at.getRadius();
         } else if (at != null && at.hasTag(Tags.GATE)) {
             jump.place = JumpFx.Place.GATE;
-            jump.radius = GATE * at.getRadius();
         } else {
             jump.place = JumpFx.Place.SPACE;
             return;
         }
         jump.entity = at;
+        jump.radius = JumpFx.radius(jump.place, at.getRadius());
     }
 
     /** The jump point or gate the fleet is at. The game lets ships leave from half of its radius plus that of the fleet on. */

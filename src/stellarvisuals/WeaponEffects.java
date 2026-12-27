@@ -65,13 +65,9 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
                 viewport.getAlphaMult());
         try {
             if (layer == SMOKE) {
-                batch.drawSmoke(fx.soot.pool, smokeTexture);
-                batch.drawSmoke(fx.smoke, smokeTexture);
+                fx.drawSmoke(batch, smokeTexture);
             } else {
-                batch.drawArcs(fx.shields, lightTexture);
-                batch.drawLight(fx.flashes, lightTexture);
-                batch.drawLight(fx.glow.pool, lightTexture);
-                batch.drawLight(fx.sparks, lightTexture);
+                fx.drawLight(batch, lightTexture);
                 if (beams != null) {
                     batch.drawLight(beams.look(), lightTexture);
                 }

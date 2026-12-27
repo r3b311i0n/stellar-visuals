@@ -37,7 +37,7 @@ public final class ShieldSkin {
     private static final float STRONG = 500f, STRONGEST = 1.5f;
 
     /** How bright the glow of WeaponFx at hits on such a shield is. The shield itself lights up there too. */
-    public static final float OTHER_GLOW = 0.4f;
+    public static final float OTHER_GLOW = 0.7f;
 
     /** Width of the edge in units, as in the game: 3 for fighters, 4 for frigates, 5 for all others. */
     final float edge;

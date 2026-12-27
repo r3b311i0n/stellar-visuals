@@ -242,7 +242,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
         Vector2f centre = shield.getLocation();
         Color colour = shield.getInnerColor();
-        fx.shield(shield, beam, shield.getRadius(), (float) Math.atan2(y - centre.y, x - centre.x), damage, brightness,
+        fx.shield(shield, beam, shield.getRadius(), (float) Math.atan2(y - centre.y, x - centre.x), damage, brightness * ShieldRenderer.otherGlow(ship),
                 colour.getRed() / 255f, colour.getGreen() / 255f, colour.getBlue() / 255f);
     }
 

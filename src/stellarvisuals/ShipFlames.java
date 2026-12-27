@@ -1,10 +1,8 @@
 package stellarvisuals;
 
 import java.awt.Color;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -13,7 +11,6 @@ import java.util.Random;
 import java.util.Set;
 
 import com.fs.starfarer.api.Global;
-import com.fs.starfarer.api.ModSpecAPI;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
@@ -31,7 +28,6 @@ import com.fs.starfarer.api.impl.campaign.ids.HullMods;
 import com.fs.starfarer.api.util.ColorShifterAPI;
 import com.fs.starfarer.loading.specs.EngineSlot;
 import org.apache.log4j.Logger;
-import org.json.JSONException;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -73,8 +69,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
     private final Random random = new Random();
     private final Map<ShipAPI, Engines> ships = new IdentityHashMap<>();
     private final List<ShipAPI> hidden = new ArrayList<>();
-    /** By hull ID: whether a mod made it out of a ship of the game. */
-    private final Map<String, Boolean> moddedSkins = new HashMap<>();
+    private final ModHulls hulls = new ModHulls();
     private final FlameBatch batch = new FlameBatch();
     private final FlameShape shape = new FlameShape();
     private final int noise = FlameShader.noise();
@@ -171,7 +166,7 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         boolean wantedOwn = ship.isFighter() ? fighters : largeShips;
         boolean steers = hasEngineToSteer(all.slots);
         // Finding out who made a ship can take a while, so only ask if it matters
-        if (ownStyles || (steers || modded != wantedOwn) && isFromMod(hull)) {
+        if (ownStyles || (steers || modded != wantedOwn) && hulls.isFromMod(hull)) {
             if (!modded || steers) {
                 return false;
             }
@@ -193,29 +188,6 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         for (EngineSlotAPI slot : slots) {
             if (Math.cos(Math.toRadians(slot.getAngle())) > -0.01) {
                 return true;
-            }
-        }
-        return false;
-    }
-
-    /** Skins have the source of the ship they were made from. So for a mod's skin of a ship of the game, look who has its file. */
-    private boolean isFromMod(ShipHullSpecAPI hull) {
-        if (hull.getSourceMod() != null) {
-            return true;
-        }
-        String file = hull.getShipFilePath();
-        return file != null && file.endsWith(".skin")
-                && moddedSkins.computeIfAbsent(hull.getHullId(), id -> isInMod(file.replace('\\', '/')));
-    }
-
-    /** @param file with slashes. On Windows the game's own paths have backslashes, but it refuses to load those */
-    private static boolean isInMod(String file) {
-        for (ModSpecAPI mod : Global.getSettings().getModManager().getEnabledModsCopy()) {
-            try {
-                Global.getSettings().loadText(file, mod.getId());
-                return true;
-            } catch (IOException | JSONException | RuntimeException e) {
-                // not in this one
             }
         }
         return false;

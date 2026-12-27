@@ -3,9 +3,9 @@ package stellarvisuals;
 import com.fs.starfarer.api.Global;
 import org.dark.shaders.util.ShaderLib;
 
-/** The shaders for FlameBatch and TrailBatch, and the picture both need. */
+/** The shaders for FlameBatch, TrailBatch and ShieldBatch, and the picture the first two need. */
 enum FlameShader {
-    ENGINE("svfx_engine"), TRAIL("svfx_trail");
+    ENGINE("svfx_engine"), TRAIL("svfx_trail"), SHIELD("svfx_shield");
 
     private final String file;
     private boolean loadAttempted = false;

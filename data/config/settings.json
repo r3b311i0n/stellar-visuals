@@ -114,6 +114,7 @@
 			"pieces":"graphics/svfx/fx/svfx_fx_pieces.png",
 			"boil":"graphics/svfx/fx/svfx_fx_boil.png",
 			"noise":"graphics/svfx/fx/svfx_fx_noise.png",
+			"shield":"graphics/svfx/fx/svfx_fx_shield.png",
 		},
 	},
 	"plugins":{
@@ -121,6 +122,7 @@
 		"svfx_explosions":"stellarvisuals.ShipExplosions",
 		"svfx_engines":"stellarvisuals.EngineFlames",
 		"svfx_weapons":"stellarvisuals.CombatWeapons",
+		"svfx_shields":"stellarvisuals.CombatShields",
 		"svfx_damage":"stellarvisuals.ShipSmoke",
 		"svfx_log":"stellarvisuals.BattleLog",
 	},

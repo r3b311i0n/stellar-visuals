@@ -15,7 +15,7 @@ import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * Which ship of a fleet lightning strikes, and where it is on the map. The API only knows the place of the whole fleet, so this uses the
+ * How much of a fleet the player sees, which of its ships lightning strikes, and where that is on the map. The API only knows the place of the whole fleet, so this uses the
  * game's own class for a ship on the map. If that has changed, lines end near the middle of the fleet.
  */
 final class FleetShips {
@@ -26,6 +26,16 @@ final class FleetShips {
     private final Vector2f place = new Vector2f();
     private float radius;
     private boolean unknown = false;
+
+    /**
+     * How much of a fleet the player sees, by the same rule as CampaignFleet.render: nothing if it is hidden or not detected. Whatever we draw
+     * at a fleet has to ask in every frame and multiply its light by this, or it shows where an unseen fleet is.
+     *
+     * @param shown how much of the map shows, or 1 if that is added later
+     */
+    static float seen(CampaignFleetAPI fleet, float shown) {
+        return fleet.isHidden() ? 0f : shown * fleet.getSensorFaderBrightness() * fleet.getSensorContactFaderBrightness();
+    }
 
     /** Chooses one of the ships on the side of the storm. The game doesn't tell which one was damaged. */
     void choose(CampaignFleetAPI fleet, float stormX, float stormY, long seed) {

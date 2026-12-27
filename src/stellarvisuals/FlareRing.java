@@ -6,8 +6,8 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 
 /**
- * Draws the corona of a star and the flare in it, with svfx_flare.frag. Both damage fleets, so their light has to fill the place that the game's
- * light fills. The preview uses this class too, so it must not know the game.
+ * Draws the corona of a star and the flare in it, with svfx_flare.frag. Both damage fleets, but the gas of a flare must not follow the zone in
+ * which it does, every strand has a length of its own. The preview uses this class too, so it must not know the game.
  */
 public final class FlareRing {
 
@@ -110,7 +110,7 @@ public final class FlareRing {
             float strength = flare == null ? 0f : Math.max(0f, Math.min(1f, flare.strength));
             GL20.glUniform1f(uAge, flare != null && flare.falling ? 2f - strength : strength);
 
-            float calm = radius + FADE * (end - radius), widest = Math.max(calm, radius + LONGER * (reach - radius));
+            float calm = radius + FADE * (end - radius), widest = radius(radius, end, reach);
             float[] limits = new float[360];
             for (int i = 0; i < 360; i++) {
                 limits[i] = shadows == null ? NO_LIMIT : Math.max(radius, Math.min(shadows.limit(i), widest + 70f));

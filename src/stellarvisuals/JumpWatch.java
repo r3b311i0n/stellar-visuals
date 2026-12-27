@@ -1,7 +1,9 @@
 package stellarvisuals;
 
 import java.awt.Color;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.fs.starfarer.api.Global;
@@ -19,6 +21,7 @@ import com.fs.starfarer.api.impl.campaign.ids.Abilities;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
 import com.fs.starfarer.campaign.fleet.CampaignFleetMemberView;
+import org.lazywizard.lazylib.MathUtils;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -51,7 +54,7 @@ final class JumpWatch {
         SectorEntityToken entity;
         float radius;
         /** Where the fleet was in the last frame. */
-        float x, y;
+        final Vector2f last = new Vector2f();
         boolean seen;
 
         Jump(boolean arrives) {
@@ -71,7 +74,7 @@ final class JumpWatch {
             boolean jumping = fleet.isInHyperspaceTransition();
             float level = jumping ? 0f : windUp(fleet);
             if (jumping || level > 0f) {
-                float light = fleet.isHidden() ? 0f : fleet.getSensorFaderBrightness() * fleet.getSensorContactFaderBrightness();
+                float light = FleetShips.seen(fleet, 1f);
                 if (light > 0f && view.isNearViewport(fleet.getLocation(), NEAR)) { // never show where an unseen fleet is
                     follow(fleet, jumping, level, light, seconds);
                 }
@@ -91,29 +94,25 @@ final class JumpWatch {
         JumpDestination aim = jumping ? ((CampaignFleet) fleet).getJumpDestination() : null;
         SectorEntityToken to = aim == null ? null : aim.getDestination();
         boolean here = to != null && to.getContainingLocation() == location;
-        int present = 0, all = 0;
-        boolean shaking = false;
+        boolean shaking = false, missing = false;
         float reach = 0f;
         for (FleetMemberViewAPI view : fleet.getViews()) {
             if (view instanceof CampaignFleetMemberView ship && !view.getMember().isFighterWing()) {
-                all++;
-                present += ship.getExtraAlphaMult() > 0f ? 1 : 0;
+                missing |= !(ship.getExtraAlphaMult() > 0f);
                 shaking |= view.isJittering();
-                Vector2f at = ship.getAbsoluteLocation();
-                reach = Math.max(reach, (float) Math.hypot(at.x - fleet.getLocation().x, at.y - fleet.getLocation().y));
+                reach = Math.max(reach, MathUtils.getDistance(ship.getAbsoluteLocation(), fleet.getLocation()));
             }
         }
         Jump jump = jumps.get(fleet);
         if (jump == null) {
-            jump = new Jump(here && (shaking || present < all));
+            jump = new Jump(here && (shaking || missing));
             jumps.put(fleet, jump);
-        } else if (here && !jump.arrives && Math.hypot(fleet.getLocation().x - jump.x, fleet.getLocation().y - jump.y) > LEAP) {
+        } else if (here && !jump.arrives && MathUtils.getDistance(fleet.getLocation(), jump.last) > LEAP) {
             jump = new Jump(true); // it jumps within one system, and there may be no frame without ships in between
             jumps.put(fleet, jump);
         }
         jump.seen = true;
-        jump.x = fleet.getLocation().x;
-        jump.y = fleet.getLocation().y;
+        jump.last.set(fleet.getLocation());
         if (jump.place == null) {
             if (jumping && !jump.arrives && !shaking) {
                 return; // it still flies to the jump point
@@ -123,7 +122,7 @@ final class JumpWatch {
 
         Vector2f middle = jump.entity == null ? fleet.getLocation() : jump.entity.getLocation();
         if (jump.entity == null) {
-            float wanted = Math.max(SMALLEST, Math.min(LARGEST, (reach + 25f) / 0.8f));
+            float wanted = MathUtils.clamp((reach + 25f) / 0.8f, SMALLEST, LARGEST);
             jump.radius = jump.radius == 0f ? wanted : jump.radius + (wanted - jump.radius) * Math.min(1f, 3f * seconds);
         }
         fx.opening(jump, jump.place, middle.x, middle.y, jump.radius, jumping ? 1f : JumpFx.WOUND_UP * level, light);
@@ -155,7 +154,7 @@ final class JumpWatch {
         s.y = at.y;
         s.heading = fleet.getFacing();
         s.light = light;
-        float far = (float) Math.hypot(middle.x - at.x, middle.y - at.y), part = far > PULL ? PULL / far : 1f;
+        float far = MathUtils.getDistance(at, middle), part = far > PULL ? PULL / far : 1f;
         s.toX = at.x + part * (middle.x - at.x);
         s.toY = at.y + part * (middle.y - at.y);
     }
@@ -178,25 +177,16 @@ final class JumpWatch {
     private SectorEntityToken nearest(CampaignFleetAPI fleet) {
         SectorEntityToken best = null;
         float room = 50f;
-        for (SectorEntityToken point : location.getJumpPoints()) {
-            float off = off(fleet, point);
+        List<SectorEntityToken> ways = new ArrayList<>(location.getJumpPoints());
+        ways.addAll(location.getEntitiesWithTag(Tags.GATE));
+        for (SectorEntityToken way : ways) {
+            float off = MathUtils.getDistance(fleet.getLocation(), way.getLocation()) - 0.5f * way.getRadius() - fleet.getRadius();
             if (off < room) {
                 room = off;
-                best = point;
-            }
-        }
-        for (SectorEntityToken gate : location.getEntitiesWithTag(Tags.GATE)) {
-            float off = off(fleet, gate);
-            if (off < room) {
-                room = off;
-                best = gate;
+                best = way;
             }
         }
         return best;
-    }
-
-    private static float off(CampaignFleetAPI fleet, SectorEntityToken at) {
-        return (float) Math.hypot(fleet.getLocation().x - at.getLocation().x, fleet.getLocation().y - at.getLocation().y) - 0.5f * at.getRadius() - fleet.getRadius();
     }
 
     void clear() {

@@ -75,11 +75,10 @@ public final class FleetTrails {
     /** Hides all trails we can draw. Always follow with {@link #restore()}. */
     void hide(LocationAPI location, ViewportAPI viewport) {
         for (CampaignFleetAPI each : location.getFleets()) {
-            // The game draws nothing in these cases, so neither may we: that would show fleets the player hasn't identified
-            if (!(each instanceof CampaignFleet fleet) || fleet.isHidden() || !viewport.isNearViewport(fleet.getLocation(), MARGIN)) {
+            if (!(each instanceof CampaignFleet fleet) || !viewport.isNearViewport(fleet.getLocation(), MARGIN)) {
                 continue;
             }
-            float alpha = viewport.getAlphaMult() * fleet.getSensorFaderBrightness() * fleet.getSensorContactFaderBrightness();
+            float alpha = FleetShips.seen(fleet, viewport.getAlphaMult()); // at 0 the game draws nothing, so neither may we
             CampaignFleetView view = fleet.getFleetView();
             if (alpha <= 0f || view == null) {
                 continue;

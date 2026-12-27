@@ -49,7 +49,6 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
         try {
             if (layer == BELOW) {
-                strength = 0f;
                 strength = read(viewport);
                 seconds = 0f;
             }

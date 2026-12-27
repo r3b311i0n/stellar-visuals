@@ -16,35 +16,24 @@ import com.fs.starfarer.api.impl.campaign.terrain.MagneticFieldTerrainPlugin.Mag
 import org.lwjgl.util.vector.Vector2f;
 
 /** Draws the magnetic fields of planets and stars. Where they are, their colours and their storms stay the game's and are only read. */
-public class FieldRenderer extends StripRenderer {
+public class FieldRenderer extends StripRenderer<MagneticFieldTerrainPlugin> {
 
     private static final String NAME = "Magnetic fields";
 
     private static final LazyShader<FieldRing> RING = new LazyShader<>(() -> load(NAME, "svfx_field.vert", "svfx_field.frag"), FieldRing::new);
-
-    /** The fields that are ours in this frame. */
-    private final List<MagneticFieldTerrainPlugin> fields = new ArrayList<>();
 
     FieldRenderer() {
         super(NAME, "svfx_fieldStrength");
     }
 
     @Override
-    void clear() {
-        fields.clear();
-    }
-
-    @Override
     void choose(LocationAPI location, ViewportAPI viewport) {
         for (MagneticFieldTerrainPlugin field : fields(location)) {
             SpriteAPI strip = field.getAuroraTexture();
-            if (strip == null || RING.get() == null) {
-                continue;
+            if (strip != null && RING.get() != null) {
+                float end = Math.max(field.getAuroraOuterRadius(), field.getAuroraInnerRadius() + 10f);
+                replace(field, strip, viewport.isNearViewport(field.getAuroraCenterLoc(), end));
             }
-            if (viewport.isNearViewport(field.getAuroraCenterLoc(), Math.max(field.getAuroraOuterRadius(), field.getAuroraInnerRadius() + 10f))) {
-                fields.add(field);
-            }
-            hide(strip);
         }
     }
 
@@ -65,24 +54,18 @@ public class FieldRenderer extends StripRenderer {
     }
 
     @Override
-    void draw(ViewportAPI viewport) {
-        for (MagneticFieldTerrainPlugin field : fields) {
-            SectorEntityToken body = field.getParams().relatedEntity;
-            boolean poles = body instanceof PlanetAPI planet && !planet.isStar();
-            Vector2f center = field.getAuroraCenterLoc();
-            RING.get().draw(center.x, center.y, field.getAuroraInnerRadius(), field.getAuroraOuterRadius(), field.getParams().baseColor, storm(field),
-                    poles ? PlanetAxis.of((PlanetAPI) body) : null, StarLooks.seed(body.getId()), time, viewport.getViewMult(),
-                    viewport.getAlphaMult() * strength);
-        }
+    void draw(MagneticFieldTerrainPlugin field, ViewportAPI viewport) {
+        SectorEntityToken body = field.getParams().relatedEntity;
+        Vector2f center = field.getAuroraCenterLoc();
+        RING.get().draw(center.x, center.y, field.getAuroraInnerRadius(), field.getAuroraOuterRadius(), field.getParams().baseColor, storm(field),
+                body instanceof PlanetAPI planet && !planet.isStar() ? PlanetAxis.of(planet) : null, StarLooks.seed(body.getId()), time,
+                viewport.getViewMult(), viewport.getAlphaMult() * strength);
     }
 
     /** @return null if there is none at the moment */
     private static FieldRing.Storm storm(MagneticFieldTerrainPlugin field) {
-        Flare flare = field.getFlareManager() == null ? null : field.getFlareManager().getActiveFlare();
-        if (flare == null || flare.fader == null || flare.arc <= 0f) {
-            return null;
-        }
-        List<Color> colors = flare.colors;
+        Flare flare = active(field.getFlareManager());
+        List<Color> colors = flare == null ? null : flare.colors;
         return colors == null || colors.isEmpty() ? null : new FieldRing.Storm(flare.direction, flare.arc, flare.fader.getBrightness(), colors);
     }
 }

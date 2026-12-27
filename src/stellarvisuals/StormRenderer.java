@@ -49,7 +49,6 @@ public class StormRenderer implements LunaCampaignRenderingPlugin {
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
         try {
             if (layer == BELOW) {
-                light = 0f;
                 light = read(viewport);
                 seconds = 0f;
             }

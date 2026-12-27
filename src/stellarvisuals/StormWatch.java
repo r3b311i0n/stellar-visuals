@@ -60,7 +60,7 @@ final class StormWatch implements StormBolts.Ground {
             }
         }
         for (CampaignFleetAPI fleet : hyperspace.getFleets()) {
-            float alpha = fleet.isHidden() ? 0f : fleet.getSensorFaderBrightness() * fleet.getSensorContactFaderBrightness();
+            float alpha = FleetShips.seen(fleet, 1f);
             if (alpha > 0f && view.isNearViewport(fleet.getLocation(), FLEETS)) { // never show where an unseen fleet is
                 fleet(fleet, alpha);
             }

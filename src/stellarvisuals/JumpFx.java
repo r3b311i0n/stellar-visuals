@@ -63,11 +63,6 @@ public final class JumpFx {
             this.leaves = leaves;
             this.seed = seed;
         }
-
-        /** Whether the game draws the ship at this moment, but not where or how it should look. */
-        public boolean moves() {
-            return drawn && (shake > 0f || came >= 0f && came < ARRIVE);
-        }
     }
 
     public final List<Opening> openings = new ArrayList<>();

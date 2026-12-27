@@ -25,15 +25,39 @@ public final class JumpBatch {
     }
 
     private final int program;
+    private final int uScreen, uOther, uBelow, uWindow, uFill, uPart, uSize, uTime, uAge, uCame, uSeed, uLight, uBright;
+    private final int uAround, uSwaps, uOpen, uClosing, uPlace, uExtent, uTint;
     /** Copies of the screen without and with the fleets. */
     private int clean = 0, full = 0;
     private int copyWide = 0, copyHigh = 0;
-    private int[] view = new int[4];
+    /** The part of the window that the game draws in. LWJGL wants room for 16 numbers. */
+    private final int[] view = new int[4];
+    private final IntBuffer values = BufferUtils.createIntBuffer(16);
     private float light, bright;
     private boolean checked = false;
 
     public JumpBatch(int program) {
         this.program = program;
+        uScreen = at("screen");
+        uOther = at("other");
+        uBelow = at("below");
+        uWindow = at("window");
+        uFill = at("fill");
+        uPart = at("part");
+        uSize = at("size");
+        uTime = at("time");
+        uAge = at("age");
+        uCame = at("came");
+        uSeed = at("seed");
+        uLight = at("light");
+        uBright = at("bright");
+        uAround = at("around_");
+        uSwaps = at("swaps");
+        uOpen = at("open");
+        uClosing = at("closing");
+        uPlace = at("place");
+        uExtent = at("extent");
+        uTint = at("tint");
     }
 
     /**
@@ -46,7 +70,7 @@ public final class JumpBatch {
         this.light = light;
         this.bright = bright;
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
-        IntBuffer values = BufferUtils.createIntBuffer(16);
+        values.clear();
         GL11.glGetInteger(GL11.GL_VIEWPORT, values);
         values.get(view);
         GL11.glEnable(GL11.GL_BLEND);
@@ -74,11 +98,11 @@ public final class JumpBatch {
             }
             use(0, clean, o.radius, o.age, o.seed, o.light * light);
             sky(sky);
-            set("around_", around ? 1f : 0f);
-            set("open", o.open);
-            set("closing", 1f - JumpFx.left(o));
-            set("place", o.place.ordinal());
-            set("extent", OPENING);
+            set(uAround, around ? 1f : 0f);
+            set(uOpen, o.open);
+            set(uClosing, 1f - JumpFx.left(o));
+            set(uPlace, o.place.ordinal());
+            set(uExtent, OPENING);
             square(o.x, o.y, o.radius, OPENING);
         }
     }
@@ -111,8 +135,8 @@ public final class JumpBatch {
             float since = s.came >= 0f ? s.came : s.gone;
             if (since >= 0f && since < JumpFx.AFTER) {
                 use(2, full, s.half, since, s.seed, s.light * light);
-                set("came", s.came);
-                GL20.glUniform3f(at("tint"), s.red, s.green, s.blue);
+                set(uCame, s.came);
+                GL20.glUniform3f(uTint, s.red, s.green, s.blue);
                 square(s.toX, s.toY, s.half, RIPPLE);
             }
         }
@@ -130,9 +154,9 @@ public final class JumpBatch {
     public void drawScreen(float x, float y, float radius, float progress, float seed, Sky sky, boolean swaps) {
         use(3, 0, 1f, 0.75f * progress, seed, 1f);
         sky(sky);
-        set("swaps", swaps ? 1f : 0f);
-        set("open", progress);
-        set("extent", radius);
+        set(uSwaps, swaps ? 1f : 0f);
+        set(uOpen, progress);
+        set(uExtent, radius);
         float shape = (float) view[2] / view[3];
         GL11.glBegin(GL11.GL_QUADS);
         for (int i = 0; i < 4; i++) {
@@ -143,12 +167,12 @@ public final class JumpBatch {
         GL11.glEnd();
     }
 
-    /** How far a ship has gone, from 0 (its normal shape) to 1. */
+    /** How far a ship has gone, from 0 (its normal shape, or the game doesn't draw it at the moment) to 1. */
     static float progress(JumpFx.Ship s) {
-        if (!s.moves()) {
+        if (!s.drawn) {
             return 0f;
         }
-        float t = s.came >= 0f ? 1f - s.came / JumpFx.ARRIVE : Math.max(0f, (s.shake - 0.35f) / 0.65f);
+        float t = Math.max(0f, s.came >= 0f ? 1f - s.came / JumpFx.ARRIVE : (s.shake - 0.35f) / 0.65f);
         return t * t * t;
     }
 
@@ -162,9 +186,9 @@ public final class JumpBatch {
         GL13.glActiveTexture(GL13.GL_TEXTURE2);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, clean);
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        set("place", away ? 0f : 1f);
-        set("open", go);
-        GL20.glUniform3f(at("tint"), s.red, s.green, s.blue);
+        set(uPlace, away ? 0f : 1f);
+        set(uOpen, go);
+        GL20.glUniform3f(uTint, s.red, s.green, s.blue);
         float x = s.x, y = s.y, size = 1f;
         if (!away) {
             x += go * (s.toX - s.x);
@@ -191,33 +215,33 @@ public final class JumpBatch {
         GL20.glUseProgram(program);
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, screen);
-        GL20.glUniform1i(at("screen"), 0);
-        GL20.glUniform1i(at("other"), 1);
-        GL20.glUniform1i(at("below"), 2);
-        GL20.glUniform4f(at("window"), view[0], view[1], 1f / view[2], 1f / view[3]);
-        set("part", part);
-        set("size", size);
-        set("time", time);
-        set("age", time);
-        set("came", -1f);
-        set("seed", seed);
-        set("light", light);
-        set("bright", bright);
+        GL20.glUniform1i(uScreen, 0);
+        GL20.glUniform1i(uOther, 1);
+        GL20.glUniform1i(uBelow, 2);
+        GL20.glUniform4f(uWindow, view[0], view[1], 1f / view[2], 1f / view[3]);
+        set(uPart, part);
+        set(uSize, size);
+        set(uTime, time);
+        set(uAge, time);
+        set(uCame, -1f);
+        set(uSeed, seed);
+        set(uLight, light);
+        set(uBright, bright);
     }
 
     private void sky(Sky sky) {
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, sky.texture);
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL20.glUniform2f(at("fill"), sky.wide, sky.high);
+        GL20.glUniform2f(uFill, sky.wide, sky.high);
     }
 
     private int at(String name) {
         return GL20.glGetUniformLocation(program, name);
     }
 
-    private void set(String name, float value) {
-        GL20.glUniform1f(at(name), value);
+    private static void set(int uniform, float value) {
+        GL20.glUniform1f(uniform, value);
     }
 
     private static void square(float x, float y, float size, float extent) {

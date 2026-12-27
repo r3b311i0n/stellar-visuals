@@ -2,6 +2,7 @@ package stellarvisuals;
 
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.campaign.BaseLocation;
 import com.fs.starfarer.campaign.CampaignPlanet;
 import com.fs.starfarer.combat.entities.terrain.Planet;
@@ -53,7 +54,7 @@ final class PlanetAxis {
     /** @return direction to its star as CampaignPlanet.render places the light, length 1, or null if light comes from everywhere */
     static float[] sun(PlanetAPI planet) {
         SectorEntityToken source = planet.getLightSource();
-        if (source == null || source.hasTag("ambient_ls")) {
+        if (source == null || source.hasTag(Tags.AMBIENT_LS)) {
             return null;
         }
         Vector2f from = planet.getLocation(), to = source.getLocation();

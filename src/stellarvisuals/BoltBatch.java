@@ -17,6 +17,17 @@ public final class BoltBatch {
     /** Radius of the light on a struck ship. On the map ships are 15 to 30 units long. */
     private static final float SHIP = 32f;
     private static final int CORNERS = 14;
+    /** Directions to the corners of a spot, the first one twice. */
+    private static final float[] COS = new float[CORNERS + 1], SIN = new float[CORNERS + 1];
+
+    static {
+        for (int k = 0; k <= CORNERS; k++) {
+            double angle = 2 * Math.PI * k / CORNERS;
+            COS[k] = (float) Math.cos(angle);
+            SIN[k] = (float) Math.sin(angle);
+        }
+    }
+
     private static final float[] SPOT_AT = {0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f}, SPOT_LIGHT = {1f, 0.86f, 0.53f, 0.22f, 0.05f, 0f};
 
     /** How much of a line sinks into the upper clouds, from 0 to 1. */
@@ -186,8 +197,7 @@ public final class BoltBatch {
         for (int ring = 0; ring < SPOT_AT.length - 1; ring++) {
             GL11.glBegin(GL11.GL_QUAD_STRIP);
             for (int k = 0; k <= CORNERS; k++) {
-                double angle = 2 * Math.PI * k / CORNERS;
-                float cos = radius * (float) Math.cos(angle), sin = radius * (float) Math.sin(angle);
+                float cos = radius * COS[k], sin = radius * SIN[k];
                 for (int edge = ring; edge <= ring + 1; edge++) {
                     float light = SPOT_LIGHT[edge];
                     GL11.glColor4f(Math.min(1f, red * light), Math.min(1f, green * light), Math.min(1f, blue * light), 1f);

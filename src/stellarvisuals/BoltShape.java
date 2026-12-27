@@ -29,7 +29,6 @@ public final class BoltShape {
 
     private final float[] wobble = new float[SWING.length];
     private Random random = new Random();
-    private double heading;
 
     /**
      * @param length in units from end to end
@@ -55,7 +54,6 @@ public final class BoltShape {
         for (int k = 0; k < wobble.length; k++) {
             wobble[k] = SWING[k] * (float) random.nextGaussian();
         }
-        heading = 0;
         x[0] = y[0] = 0f;
         float path = walk(0, steps, 1f, 0);
         float endX = x[steps], endY = y[steps], square = endX * endX + endY * endY, straight = (float) Math.sqrt(square) / path;
@@ -70,13 +68,13 @@ public final class BoltShape {
                 return false;
             }
         }
-        return !crosses(0, steps, 0);
+        return !crosses(0, steps);
     }
 
     /** Continues from point {@code from} by the given number of steps. @return the length of the way */
     private float walk(int from, int steps, float step, double direction) {
         float path = 0f;
-        double last = heading;
+        double heading = 0;
         for (int i = from + 1; i <= from + steps; i++) {
             double sum = 0;
             for (int k = 0; k < wobble.length; k++) {
@@ -85,8 +83,7 @@ public final class BoltShape {
                 wobble[k] = wobble[k] * keep + SWING[k] * kick * (float) (Math.sqrt(1 - keep * keep) * random.nextGaussian());
                 sum += Math.toRadians(wobble[k]);
             }
-            heading = i == from + 1 ? sum : last + Math.max(-SHARPEST, Math.min(SHARPEST, sum - last));
-            last = heading;
+            heading = i == from + 1 ? sum : heading + Math.max(-SHARPEST, Math.min(SHARPEST, sum - heading));
             float far = step * (float) Math.exp(0.45 * random.nextGaussian() - 0.1);
             path += far;
             x[i] = x[i - 1] + far * (float) Math.cos(direction + heading);
@@ -132,11 +129,10 @@ public final class BoltShape {
         for (int attempt = 0; attempt < 4; attempt++) {
             double angle = Math.toRadians(Math.max(18, Math.min(75, 38 + 13 * random.nextGaussian())));
             java.util.Arrays.fill(wobble, 0f);
-            heading = 0;
             x[start] = x[at];
             y[start] = y[at];
             walk(start, steps, step, along + side * angle);
-            if (!crosses(start, start + steps, start)) {
+            if (!crosses(start, start + steps)) {
                 for (int i = 0; i <= steps; i++) {
                     fade[start + i] = fade[at] * (1f - (float) Math.pow(i / (float) steps, 1.5)); // never brighter than where it begins
                 }
@@ -150,15 +146,15 @@ public final class BoltShape {
         return 0;
     }
 
-    /** Whether the way between two points crosses itself or, for a branch, any line before it. */
-    private boolean crosses(int from, int to, int before) {
+    /** Whether the line between two points crosses itself or, for a branch, any line before it. */
+    private boolean crosses(int from, int to) {
         for (int i = from; i < to; i++) {
             for (int j = from; j < i - 1; j++) {
                 if (meet(i, j)) {
                     return true;
                 }
             }
-            for (int line = 0; before > 0 && line < lines; line++) {
+            for (int line = 0; from > 0 && line < lines; line++) {
                 for (int j = first[line]; j < first[line + 1] - 1; j++) {
                     // the first segment touches the line it grows from
                     if ((i > from || x[j] != x[from] && x[j + 1] != x[from]) && meet(i, j)) {

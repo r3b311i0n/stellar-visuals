@@ -30,7 +30,7 @@ public final class StormBolts {
     private static final float RIM = 40f;
 
     /** Strength of a strike that only pushes the fleet. One that does damage has 1. */
-    public float push = 0.6f;
+    private static final float PUSH = 0.6f;
 
     /** The last look at a cell. */
     private static final class Cell {
@@ -70,7 +70,6 @@ public final class StormBolts {
     private final Map<Object, Fleet> fleets = new HashMap<>();
     private int now;
     private float seconds;
-    private int started;
 
     public StormBolts() {
         for (int i = 0; i < CAPACITY; i++) {
@@ -201,10 +200,10 @@ public final class StormBolts {
             slot = take(known, flash, true, fromX, fromY, toX, toY);
             light[slot] = 0f;
             stroke[slot] = 0;
-            strength[slot] = push;
+            strength[slot] = PUSH;
             visible[slot] = 0f; // until follow is called
             known.since = 0f;
-        } else if (slot < 0 || !known.hurt && (push <= 0f || this.flash[slot] != flash)) {
+        } else if (slot < 0 || !known.hurt && this.flash[slot] != flash) {
             return;
         }
         if (known.hurt) {
@@ -219,7 +218,7 @@ public final class StormBolts {
     public boolean takesNew(Object fleet, long flash) {
         Fleet known = fleets.get(fleet);
         int slot = find(known);
-        return (known.hurt || push > 0f) && known.since >= PAUSE && (slot < 0 || this.flash[slot] != flash);
+        return known.since >= PAUSE && (slot < 0 || this.flash[slot] != flash);
     }
 
     /**
@@ -300,11 +299,6 @@ public final class StormBolts {
         return true;
     }
 
-    /** Bolts since the beginning, for the log. */
-    public int started() {
-        return started;
-    }
-
     private int find(Object whose) {
         for (int i = 0; whose != null && i < CAPACITY; i++) {
             if (owner[i] == whose) {
@@ -333,7 +327,6 @@ public final class StormBolts {
         branches[slot] = 0f;
         frame[slot] = now;
         rising[slot] = false;
-        started++;
         return slot;
     }
 }

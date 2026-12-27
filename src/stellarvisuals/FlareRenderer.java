@@ -1,8 +1,5 @@
 package stellarvisuals;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
@@ -18,14 +15,12 @@ import org.lwjgl.util.vector.Vector2f;
  * Draws solar flares and the wide, faint coronas of normal stars. Where they are, when flares come and what they do to fleets stays the game's and
  * is only read. The bright corona close to the star is drawn by StarRenderer.
  */
-public class FlareRenderer extends StripRenderer {
+public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
 
     private static final String NAME = "Coronas and solar flares";
 
     private static final LazyShader<FlareRing> RING = new LazyShader<>(() -> load(NAME, "svfx_flare.vert", "svfx_flare.frag"), FlareRing::new);
 
-    /** The coronas that are ours in this frame. */
-    private final List<StarCoronaTerrainPlugin> coronas = new ArrayList<>();
     private boolean drawn = true;
 
     FlareRenderer() {
@@ -51,11 +46,6 @@ public class FlareRenderer extends StripRenderer {
     }
 
     @Override
-    void clear() {
-        coronas.clear();
-    }
-
-    @Override
     void choose(LocationAPI location, ViewportAPI viewport) {
         for (CampaignTerrainAPI terrain : location.getTerrainCopy()) {
             // Only exactly this class: black holes, pulsars and other mods build on it and look different on purpose
@@ -69,19 +59,11 @@ public class FlareRenderer extends StripRenderer {
                     || RING.get() == null) {
                 continue;
             }
-            Flare flare = flare(corona);
+            Flare flare = active(corona.getFlareManager());
             float reach = flare == null ? corona.getAuroraOuterRadius() : reach(corona, flare);
-            if (viewport.isNearViewport(corona.getAuroraCenterLoc(), FlareRing.radius(star.getRadius(), corona.getAuroraOuterRadius(), reach))) {
-                coronas.add(corona);
-            }
-            hide(strip);
+            replace(corona, strip, viewport.isNearViewport(corona.getAuroraCenterLoc(),
+                    FlareRing.radius(star.getRadius(), corona.getAuroraOuterRadius(), reach)));
         }
-    }
-
-    /** @return null if there is none at the moment */
-    private static Flare flare(StarCoronaTerrainPlugin corona) {
-        Flare flare = corona.getFlareManager() == null ? null : corona.getFlareManager().getActiveFlare();
-        return flare == null || flare.fader == null || flare.arc <= 0f ? null : flare;
     }
 
     /** How far from the star a flare shows. It damages as far as computeRadiusWithFlare of the game says, from its first moment on. */
@@ -97,17 +79,15 @@ public class FlareRenderer extends StripRenderer {
     }
 
     @Override
-    void draw(ViewportAPI viewport) {
-        for (StarCoronaTerrainPlugin corona : coronas) {
-            PlanetAPI star = (PlanetAPI) corona.getParams().relatedEntity;
-            Flare flare = flare(corona);
-            FlareRing.Flare drawn = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(),
-                    flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
-            RangeBlockerUtil planets = planets(corona);
-            Vector2f center = corona.getAuroraCenterLoc();
-            RING.get().draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), drawn,
-                    planets == null ? null : planets::getCurrMaxAt, StarLooks.seed(star.getId()), time, viewport.getViewMult(),
-                    viewport.getAlphaMult() * strength);
-        }
+    void draw(StarCoronaTerrainPlugin corona, ViewportAPI viewport) {
+        PlanetAPI star = (PlanetAPI) corona.getParams().relatedEntity;
+        Flare flare = active(corona.getFlareManager());
+        FlareRing.Flare gas = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(),
+                flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
+        RangeBlockerUtil planets = planets(corona);
+        Vector2f center = corona.getAuroraCenterLoc();
+        RING.get().draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), gas,
+                planets == null ? null : planets::getCurrMaxAt, StarLooks.seed(star.getId()), time, viewport.getViewMult(),
+                viewport.getAlphaMult() * strength);
     }
 }

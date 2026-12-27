@@ -8,6 +8,7 @@ import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.CampaignState;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
 import org.apache.log4j.Logger;
+import org.lazywizard.lazylib.MathUtils;
 
 /**
  * The player's own way through a jump, instead of the game's static. LunaLib's layers aren't drawn while the map is black, so this is a
@@ -57,8 +58,8 @@ public class JumpScreen implements CampaignUIRenderingListener {
             if (aim != null && aim.getDestination() != null && aim.getDestination().getContainingLocation() != null) {
                 hyperspace = aim.getDestination().getContainingLocation().isHyperspace();
             }
-            x = clamp((fleet.getLocation().x - viewport.getLLX()) / viewport.getVisibleWidth());
-            y = clamp((fleet.getLocation().y - viewport.getLLY()) / viewport.getVisibleHeight());
+            x = MathUtils.clamp((fleet.getLocation().x - viewport.getLLX()) / viewport.getVisibleWidth(), 0f, 1f);
+            y = MathUtils.clamp((fleet.getLocation().y - viewport.getLLY()) / viewport.getVisibleHeight(), 0f, 1f);
             radius = (fleet.getRadius() + 30f) / viewport.getVisibleHeight();
         }
         JumpBatch batch = JumpRenderer.batch();
@@ -68,10 +69,6 @@ public class JumpScreen implements CampaignUIRenderingListener {
         } finally {
             batch.end();
         }
-    }
-
-    private static float clamp(float share) {
-        return Math.max(0f, Math.min(1f, share));
     }
 
     @Override

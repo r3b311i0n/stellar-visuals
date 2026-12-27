@@ -110,7 +110,7 @@ public final class FieldRing {
             GL11.glBegin(GL11.GL_QUAD_STRIP);
             if (storm == null) {
                 GL11.glColor4f(calm[0], calm[1], calm[2], calm[3]);
-                strip(x, y, inner, outer, 0f, 360f, STEP);
+                strip(x, y, inner, outer, 0f, 360f);
             } else {
                 storm(x, y, inner, outer, calm, storm);
             }
@@ -128,8 +128,8 @@ public final class FieldRing {
     }
 
     /** Spokes that all have the same colour. */
-    private static void strip(float x, float y, float inner, float outer, float from, float to, float step) {
-        int parts = Math.max(1, (int) Math.ceil((to - from) / step));
+    private static void strip(float x, float y, float inner, float outer, float from, float to) {
+        int parts = Math.max(1, (int) Math.ceil((to - from) / STEP));
         for (int i = 0; i <= parts; i++) {
             spoke(x, y, inner, outer, from + (to - from) * i / parts, 0f, 0f);
         }
@@ -165,7 +165,7 @@ public final class FieldRing {
             spoke(x, y, inner, outer, from + place, (float) Math.sqrt(strength), Math.min(place, arc - place)); // the root is the game's, too
         }
         if (arc < 360f) {
-            strip(x, y, inner, outer, from + arc, from + 360f, STEP);
+            strip(x, y, inner, outer, from + arc, from + 360f);
         }
     }
 }

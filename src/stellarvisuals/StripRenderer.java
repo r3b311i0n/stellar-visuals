@@ -9,6 +9,8 @@ import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import com.fs.starfarer.api.impl.campaign.terrain.FlareManager;
+import com.fs.starfarer.api.impl.campaign.terrain.FlareManager.Flare;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
@@ -18,8 +20,10 @@ import org.dark.shaders.util.ShaderLib;
  * <p>
  * The game's own strip has to go meanwhile. Each has a sprite object of its own, which is never saved. A huge width makes the strip show
  * only the edge of its picture, where that is transparent. The width is only changed while the game draws the terrain.
+ *
+ * @param <T> the game's class for this kind of terrain
  */
-abstract class StripRenderer implements LunaCampaignRenderingPlugin {
+abstract class StripRenderer<T> implements LunaCampaignRenderingPlugin {
 
     private static final Logger LOG = Global.getLogger(StripRenderer.class);
 
@@ -38,6 +42,8 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(FIRST, DRAW, AFTER);
     private final List<Hidden> hidden = new ArrayList<>();
+    /** Those of which we draw something in this frame. */
+    private final List<T> shown = new ArrayList<>();
     private final String name, setting;
     private boolean broken = false;
     private LocationAPI logged;
@@ -51,13 +57,10 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
         this.setting = setting;
     }
 
-    /** Decides once per frame what to draw, and calls hide for the game's strip of each. Also for those out of view, whose strip may reach farther. */
+    /** Decides once per frame which ones are ours, and calls replace for each. */
     abstract void choose(LocationAPI location, ViewportAPI viewport);
 
-    abstract void draw(ViewportAPI viewport);
-
-    /** Forget what was chosen. */
-    abstract void clear();
+    abstract void draw(T terrain, ViewportAPI viewport);
 
     @Override
     public boolean isExpired() {
@@ -78,7 +81,9 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
         try {
             if (layer == DRAW) {
-                draw(viewport);
+                for (T terrain : shown) {
+                    draw(terrain, viewport);
+                }
                 return;
             }
             // Always comes first, so that the game's strips are back whatever went wrong before
@@ -98,7 +103,7 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
             strip.strip.setWidth(strip.width);
         }
         hidden.clear();
-        clear();
+        shown.clear();
     }
 
     private void begin(ViewportAPI viewport) {
@@ -118,9 +123,19 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
-    void hide(SpriteAPI strip) {
+    /** Hides the game's strip. @param inView whether to draw ours. The game's strip may reach farther, so it goes in any case */
+    void replace(T terrain, SpriteAPI strip, boolean inView) {
+        if (inView) {
+            shown.add(terrain);
+        }
         hidden.add(new Hidden(strip, strip.getWidth()));
         strip.setWidth(HIDDEN);
+    }
+
+    /** @return the flare or storm that is there at the moment, or null */
+    static Flare active(FlareManager flares) {
+        Flare flare = flares == null ? null : flares.getActiveFlare();
+        return flare == null || flare.fader == null || flare.arc <= 0f ? null : flare;
     }
 
     /** Must run while the game is drawing. @return 0 if the game has to draw its strips itself */

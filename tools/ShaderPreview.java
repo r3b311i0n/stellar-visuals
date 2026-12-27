@@ -3355,7 +3355,7 @@ public class ShaderPreview {
     /**
      * Shots that hit the flank of an eagle: hit:surface:weapon:seconds:look[:option...]
      *   surface = shield, armour, hull     weapon = file name in data/weapons, or "types" for one weapon of each damage type
-     *   seconds = since the hit, or "strip" for one tile per moment in STRIP     look = vanilla, ours (on top of vanilla), only (ours alone)
+     *   seconds = since the hit, or "strip" for one tile per moment in STRIP     look = vanilla, ours (on top of vanilla), only (ours alone), none (no hit)
      *   options = bright (in front of a nebula), a number (pixels per unit), front (a shield that ends just above the hit),
      *             red (the shield of a low tech ship)
      * beamhit:surface:weapon:seconds:look[:option...] is the same for beams, which burn since that many seconds. Another option for
@@ -3413,6 +3413,10 @@ public class ShaderPreview {
             boolean moves = options.contains("moves");
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-HIT_X - 20f, -HIT_Y, 0f);
+            if (look.equals("none")) {
+                ship();
+                return;
+            }
             Random random = new Random(weapon.hashCode());
             var fx = new stellarvisuals.WeaponFx(random, Booms.STRENGTH);
             fx.zoom(1f / zoom);
@@ -3812,6 +3816,10 @@ public class ShaderPreview {
             Booms.backdrop(zoom, options.contains("bright"));
             GL11.glTranslatef(-x + 30f, -y, 0f);
             ship();
+            if (look.equals("none")) {
+                shieldBubble(colour, middle, arc, direction, 0f, time);
+                return;
+            }
             boolean kinetic = gun.type.equals("KINETIC");
             float flux = gun.damage * switch (gun.type) { case "KINETIC" -> 2f; case "HIGH_EXPLOSIVE" -> 0.5f; case "FRAGMENTATION" -> 0.25f; default -> 1f; };
             if (!look.equals("only")) {

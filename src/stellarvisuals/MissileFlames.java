@@ -105,14 +105,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
                 && "CUSTOM".equals(missile.getSpec().getBehaviorSpec().getBehavorString())) {
             return false;
         }
-        if (missile.getWeaponSpec() != null) {
-            for (String tag : BlastWatch.ALIEN) {
-                if (missile.getWeaponSpec().hasTag(tag)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return missile.getWeaponSpec() == null || !BlastWatch.isAlien(missile.getWeaponSpec()::hasTag);
     }
 
     /** Such flames look different on purpose. The API doesn't show the style of a missile's engines. */

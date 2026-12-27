@@ -30,9 +30,9 @@ public class BattleLog extends BaseEveryFrameCombatPlugin {
     /** Of a fight that is running, or ended without telling us. */
     private static List<String> unwritten = List.of();
 
+    /** Null once the fight is over and written down. */
     private CombatEngineAPI engine;
     private int frames = 0;
-    private boolean written = false;
 
     /** @param line describes what an effect has done so far in this battle */
     static void add(CombatEngineAPI engine, Supplier<String> line) {
@@ -61,7 +61,7 @@ public class BattleLog extends BaseEveryFrameCombatPlugin {
     // Also called while the game is paused. The last seconds of a battle can pass that way.
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
-        if (engine == null || written || Global.getCurrentState() == GameState.TITLE) { // ships also fight behind the title screen
+        if (engine == null || Global.getCurrentState() == GameState.TITLE) { // ships also fight behind the title screen
             return;
         }
         boolean over = engine.isCombatOver();
@@ -76,7 +76,7 @@ public class BattleLog extends BaseEveryFrameCombatPlugin {
         }
         unwritten = text;
         if (over) {
-            written = true;
+            engine = null;
             writeRest();
         }
     }

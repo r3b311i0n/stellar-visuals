@@ -17,8 +17,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Loads our large pictures with mipmaps: nebulas and giants. The game only makes those for pictures up to 1024 px, and without
- * them the clouds would shimmer in a battle seen from far away, and giants when they turn.
+ * Loads pictures that have to be ready while the game starts: nebulas, giants and stars, and fills our copy of the game's aurora. The large
+ * ones get mipmaps, which the game only makes for pictures up to 1024 px. Without them the clouds would shimmer in a battle seen from far
+ * away, and giants when they turn.
  */
 public class CloudSheets {
 

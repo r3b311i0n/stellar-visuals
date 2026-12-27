@@ -165,12 +165,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /** @param source counts if there is no weapon. Scripts can create shots without either */
     static boolean isAlien(WeaponSpecAPI spec, ShipAPI source) {
-        for (String tag : BlastWatch.ALIEN) {
-            if (spec != null ? spec.hasTag(tag) : source != null && source.getHullSpec().hasTag(tag)) {
-                return true;
-            }
-        }
-        return false;
+        return spec != null ? BlastWatch.isAlien(spec::hasTag) : source != null && BlastWatch.isAlien(source.getHullSpec()::hasTag);
     }
 
     @Override

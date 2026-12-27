@@ -7,7 +7,6 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.input.InputEventAPI;
-import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
 /**
@@ -23,7 +22,7 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        boolean impacts = isOn("svfx_weaponImpacts"), flashes = isOn("svfx_weaponMuzzle");
+        boolean impacts = ModSettings.isOn("svfx_weaponImpacts"), flashes = ModSettings.isOn("svfx_weaponMuzzle");
         if (engine == null) {
             return;
         }
@@ -31,8 +30,7 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
             HitGlow.resize(1f);
             return;
         }
-        Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_weaponStrength");
-        float strength = setting == null ? 1f : setting.floatValue();
+        float strength = ModSettings.strength("svfx_weaponStrength");
         WeaponFx fx = new WeaponFx(new Random(), strength);
         try {
             HitListener hits = new HitListener(engine, fx);
@@ -45,16 +43,11 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
             if (flashes) {
                 muzzles = watch;
             }
-            Double size = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_hitGlowSize");
-            HitGlow.resize(impacts && size != null ? size.floatValue() : 1f);
+            HitGlow.resize(impacts ? ModSettings.strength("svfx_hitGlowSize") : 1f);
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Weapons have only the game's own effects in this battle", e);
             HitGlow.resize(1f);
         }
-    }
-
-    private static boolean isOn(String setting) {
-        return !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, setting));
     }
 
     @Override

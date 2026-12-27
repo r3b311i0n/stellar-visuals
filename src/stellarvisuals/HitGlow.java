@@ -39,10 +39,10 @@ final class HitGlow {
             // Each gun fires a copy of its own, made when the game started
             for (WeaponSpecAPI weapon : Global.getSettings().getActuallyAllWeaponSpecs()) {
                 if (weapon instanceof ProjectileWeaponSpecAPI gun && gun.getProjectileSpec() instanceof ProjectileSpecAPI shot) {
-                    if (isAlien(weapon)) {
+                    if (BlastWatch.isAlien(weapon::hasTag)) {
                         alien.add(shot.getId());
                     }
-                    resize(shot, isAlien(weapon) ? 1f : share);
+                    resize(shot, BlastWatch.isAlien(weapon::hasTag) ? 1f : share);
                 }
             }
             // The originals are for shots that scripts create
@@ -97,11 +97,6 @@ final class HitGlow {
             case PLASMA -> 2f * shot.getWidth();
             default -> 0f;
         };
-    }
-
-    /** Omega, Threat and Dweller weapons keep their own look. */
-    private static boolean isAlien(WeaponSpecAPI weapon) {
-        return BlastWatch.ALIEN.stream().anyMatch(weapon::hasTag);
     }
 
     /** We draw nothing for these, a script does. */

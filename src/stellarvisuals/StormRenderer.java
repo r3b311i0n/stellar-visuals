@@ -8,7 +8,6 @@ import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.impl.campaign.terrain.HyperspaceTerrainPlugin;
 import com.fs.starfarer.api.util.Misc;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 
@@ -72,8 +71,7 @@ public class StormRenderer implements LunaCampaignRenderingPlugin {
         }
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
-        Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_stormBolts");
-        float strength = setting == null ? 1f : setting.floatValue();
+        float strength = ModSettings.strength("svfx_stormBolts");
         HyperspaceTerrainPlugin storms = strength > 0f && location != null && location.isHyperspace() ? Misc.getHyperspaceTerrainPlugin() : null;
         if (storms == null) {
             watch.clear();

@@ -27,7 +27,6 @@ import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.util.Misc;
 import com.fs.starfarer.campaign.CampaignPlanet;
 import com.fs.starfarer.loading.specs.PlanetSpec;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
@@ -171,7 +170,7 @@ public class CityPainter implements LunaCampaignRenderingPlugin {
         }
         try {
             // The setting is read every frame so changes in the settings menu show immediately
-            if (Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_cityLights"))) {
+            if (!ModSettings.isOn("svfx_cityLights")) {
                 leave();
                 left.clear();
                 here = null;

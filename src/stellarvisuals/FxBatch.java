@@ -80,7 +80,7 @@ public final class FxBatch {
 
     /**
      * @param covers  whether the fire hides what is behind it. Not if there is already a glow, which it would darken
-     * @param program from FireShader, or 0 to do without: then every puff has one colour and fades evenly
+     * @param program from FlameShader, or 0 to do without: then every puff has one colour and fades evenly
      */
     public void drawFire(FxPool pool, int texture, boolean covers, int program) {
         if (pool.isEmpty()) {
@@ -129,7 +129,7 @@ public final class FxBatch {
      * @param boil    svfx_fx_boil.png
      * @param light   svfx_fx_light.png
      * @param debris  svfx_fx_pieces.png
-     * @param program from FireShader, or 0 to do without
+     * @param program from FlameShader, or 0 to do without
      */
     public void drawBlaze(Blaze blaze, int sheet, int boil, int light, int debris, int program) {
         if (blaze.isEmpty()) {

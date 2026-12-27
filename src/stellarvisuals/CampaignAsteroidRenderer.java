@@ -21,7 +21,6 @@ import com.fs.starfarer.api.impl.campaign.HiddenCacheEntityPlugin;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidBeltTerrainPlugin;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidFieldTerrainPlugin;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.util.vector.Vector2f;
@@ -96,7 +95,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
         if (location == null || !ShaderLib.areShadersAllowed()
-                || Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_asteroidsCampaign"))
+                || !ModSettings.isOn("svfx_asteroidsCampaign")
                 || !RockShader.INSTANCE.isUsable()) {
             return;
         }
@@ -227,8 +226,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         float cos = (float) Math.cos(Math.toRadians(angle));
         float sin = (float) Math.sin(Math.toRadians(angle));
 
-        Double strength = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_clusterDust");
-        float dustAlpha = viewport.getAlphaMult() * ClusterLayout.DUST_ALPHA * (strength == null ? 1f : strength.floatValue());
+        float dustAlpha = viewport.getAlphaMult() * ClusterLayout.DUST_ALPHA * ModSettings.strength("svfx_clusterDust");
         if (dustAlpha > 0f) {
             SpriteAPI dust = RockArt.dust();
             dust.setNormalBlend();

@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
@@ -23,7 +24,7 @@ final class BlastWatch {
 
     private static final Logger LOG = Global.getLogger(BlastWatch.class);
 
-    /** Omega, Threat and Dweller weapons keep their own look. */
+    /** The tags of Omega, Threat and Dweller weapons and hulls. They keep their own look. */
     static final List<String> ALIEN = List.of("omega", "threat", "dweller");
 
     /** Flak and the like. The game's own flash covers all of these, and there are too many of them already. */
@@ -58,7 +59,7 @@ final class BlastWatch {
                 DamagingExplosionSpec blast = projectile.getExplosionSpecIfExplosion();
                 if (blast != null) {
                     current.add(projectile);
-                    if (!known.contains(projectile) && brightness(blast) >= FAINT && !isAlien(projectile)
+                    if (!known.contains(projectile) && brightness(blast) >= FAINT && !isFromAlien(projectile)
                             && viewport.isNearViewport(projectile.getLocation(), blast.getRadius() * 1.5f)) {
                         start(projectile, blast);
                     }
@@ -85,16 +86,20 @@ final class BlastWatch {
         return blast.isUseDetailedExplosion() ? 1f : alpha; // the game ignores it for detailed ones
     }
 
-    private static boolean isAlien(DamagingProjectileAPI projectile) {
-        WeaponAPI weapon = projectile.getWeapon();
+    /** @param hasTag of a weapon or a hull */
+    static boolean isAlien(Predicate<String> hasTag) {
         for (String tag : ALIEN) {
-            // Mines laid by a ship system have no weapon
-            if (weapon != null ? weapon.getSpec().hasTag(tag)
-                    : projectile.getSource() != null && projectile.getSource().getHullSpec().hasTag(tag)) {
+            if (hasTag.test(tag)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Mines laid by a ship system have no weapon. */
+    private static boolean isFromAlien(DamagingProjectileAPI projectile) {
+        WeaponAPI weapon = projectile.getWeapon();
+        return HitListener.isAlien(weapon == null ? null : weapon.getSpec(), projectile.getSource());
     }
 
     private void start(DamagingProjectileAPI projectile, DamagingExplosionSpec blast) {

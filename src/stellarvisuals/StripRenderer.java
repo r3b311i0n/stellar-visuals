@@ -9,7 +9,6 @@ import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
@@ -108,8 +107,7 @@ abstract class StripRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
         // The setting is read every frame so changes in the settings menu show immediately
-        Double value = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, setting);
-        strength = value == null ? 1f : value.floatValue();
+        strength = ModSettings.strength(setting);
         if (strength < WEAKEST) {
             return;
         }

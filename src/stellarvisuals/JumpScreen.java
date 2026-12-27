@@ -7,7 +7,6 @@ import com.fs.starfarer.api.campaign.listeners.CampaignUIRenderingListener;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.CampaignState;
 import com.fs.starfarer.campaign.fleet.CampaignFleet;
-import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
 /**
@@ -38,7 +37,7 @@ public class JumpScreen implements CampaignUIRenderingListener {
             if (at < 0f) {
                 seed = (now >>> 20) % 997 / 997f;
             }
-            if (at < 0f || Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_jumpScreen")) || JumpRenderer.batch() == null) {
+            if (at < 0f || !ModSettings.isOn("svfx_jumpScreen") || JumpRenderer.batch() == null) {
                 return; // the static begins in the first frame in which the map gets darker, so never before this
             }
             draw(fleet, viewport, at);

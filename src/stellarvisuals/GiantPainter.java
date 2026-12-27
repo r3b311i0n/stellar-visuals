@@ -15,9 +15,7 @@ import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.campaign.CampaignPlanet;
-import com.fs.starfarer.combat.entities.terrain.Planet;
 import com.fs.starfarer.loading.specs.PlanetSpec;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
@@ -61,7 +59,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         try {
             endFlows();
             storms = GiantLooks.findStorms();
-            varied = isOn("svfx_giantsVaried");
+            varied = ModSettings.isOn("svfx_giantsVaried");
             paintAll();
             Map<GiantLooks.Look, Integer> counts = new EnumMap<>(GiantLooks.Look.class);
             painted.values().forEach(copy -> counts.merge(GiantLooks.Look.of(copy.getTexture()), 1, Integer::sum));
@@ -94,7 +92,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         }
         try {
             // The settings are read every frame so changes in the settings menu show immediately
-            if (varied != isOn("svfx_giantsVaried")) {
+            if (varied != ModSettings.isOn("svfx_giantsVaried")) {
                 varied = !varied;
                 painted.clear(); // so that every giant gets a new copy
                 frames = 0;
@@ -112,10 +110,6 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         }
-    }
-
-    private static boolean isOn(String setting) {
-        return !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, setting));
     }
 
     private void fail(Throwable e) {
@@ -202,7 +196,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     /** @param seconds how far the clouds move on. Also called with 0, so that a picture already is the moving one when it is first seen */
     private void flow(LocationAPI location, ViewportAPI viewport, float seconds) {
         Set<String> here = new HashSet<>(), seen = new HashSet<>(); // pictures
-        if (!cantFlow && !location.isHyperspace() && ShaderLib.areShadersAllowed() && isOn("svfx_giantsMoving")) {
+        if (!cantFlow && !location.isHyperspace() && ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_giantsMoving")) {
             for (PlanetAPI planet : location.getPlanets()) {
                 if (!planet.isGasGiant() || !(planet instanceof CampaignPlanet giant)) {
                     continue;

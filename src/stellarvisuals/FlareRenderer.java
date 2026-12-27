@@ -22,9 +22,7 @@ public class FlareRenderer extends StripRenderer {
 
     private static final String NAME = "Coronas and solar flares";
 
-    // Static: the plugin makes a new renderer on every game load, but shaders only need compiling once
-    private static FlareRing ring;
-    private static boolean loadAttempted = false;
+    private static final LazyShader<FlareRing> RING = new LazyShader<>(() -> load(NAME, "svfx_flare.vert", "svfx_flare.frag"), FlareRing::new);
 
     /** The coronas that are ours in this frame. */
     private final List<StarCoronaTerrainPlugin> coronas = new ArrayList<>();
@@ -68,7 +66,7 @@ public class FlareRenderer extends StripRenderer {
             SpriteAPI strip = corona.getAuroraTexture();
             // Stars of other mods have the same class
             if (strip == null || corona.getParams() == null || !(corona.getParams().relatedEntity instanceof PlanetAPI star) || !StarLooks.isNormal(star)
-                    || !load()) {
+                    || RING.get() == null) {
                 continue;
             }
             Flare flare = flare(corona);
@@ -107,19 +105,9 @@ public class FlareRenderer extends StripRenderer {
                     flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
             RangeBlockerUtil planets = planets(corona);
             Vector2f center = corona.getAuroraCenterLoc();
-            ring.draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), drawn,
+            RING.get().draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), drawn,
                     planets == null ? null : planets::getCurrMaxAt, StarLooks.seed(star.getId()), time, viewport.getViewMult(),
                     viewport.getAlphaMult() * strength);
         }
-    }
-
-    /** Loads the shader on first use. */
-    private static boolean load() {
-        if (!loadAttempted) {
-            loadAttempted = true;
-            int program = load(NAME, "svfx_flare.vert", "svfx_flare.frag");
-            ring = program == 0 ? null : new FlareRing(program);
-        }
-        return ring != null;
     }
 }

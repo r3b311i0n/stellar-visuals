@@ -2,7 +2,6 @@ package stellarvisuals;
 
 import java.util.EnumSet;
 
-import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
@@ -21,12 +20,12 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
     private final MissileWatch missileWatch;
     private final BlastWatch blastWatch;
     private final FxBatch batch = new FxBatch();
-    private final int smokeTexture = texture("smoke");
-    private final int fireTexture = texture("fire");
-    private final int lightTexture = texture("light");
-    private final int blazeTexture = texture("blaze");
-    private final int piecesTexture = texture("pieces");
-    private final int boilTexture = texture("boil");
+    private final int smokeTexture = FlameShader.texture("smoke");
+    private final int fireTexture = FlameShader.texture("fire");
+    private final int lightTexture = FlameShader.texture("light");
+    private final int blazeTexture = FlameShader.texture("blaze");
+    private final int piecesTexture = FlameShader.texture("pieces");
+    private final int boilTexture = FlameShader.texture("boil");
 
     ExplosionRenderer(CombatEngineAPI engine, ExplosionFx ships, DeathWatch deathWatch, ExplosionFx blasts, ExplosionFx missiles,
                       MissileWatch missileWatch) {
@@ -39,10 +38,6 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         BattleLog.add(engine, () -> deathWatch + ", most particles at once: " + ships);
         BattleLog.add(engine, () -> blastWatch + ", most particles at once: " + blasts);
         BattleLog.add(engine, () -> missileWatch + ", most particles at once: " + missiles);
-    }
-
-    private static int texture(String name) {
-        return Global.getSettings().getSprite("svfx_fx", name).getTextureId();
     }
 
     @Override
@@ -70,8 +65,8 @@ final class ExplosionRenderer extends BaseCombatLayeredRenderingPlugin {
         if (layer == DENSE) {
             blastWatch.lookForNew(viewport);
         }
-        int program = FireShader.FIRE.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
-        int blaze = FireShader.BLAZE.program();
+        int program = FlameShader.FIRE.program(); // also while nothing burns: loading takes a moment, better now than at the first hit
+        int blaze = FlameShader.BLAZE.program();
         batch.begin(viewport.getLLX(), viewport.getLLY(), viewport.getVisibleWidth(), viewport.getVisibleHeight(),
                 viewport.getAlphaMult());
         try {

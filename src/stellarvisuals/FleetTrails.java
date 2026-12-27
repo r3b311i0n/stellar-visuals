@@ -58,7 +58,7 @@ public final class FleetTrails {
 
         Known(FleetMemberViewAPI view, Object source) { // not the game's own class: its hull spec has another name on other systems
             ShipHullSpecAPI hull = view.getMember().getHullSpec();
-            alien = BlastWatch.ALIEN.stream().anyMatch(hull::hasTag);
+            alien = BlastWatch.isAlien(hull::hasTag);
             seed = (source.hashCode() & 0xffff) / 65536f;
         }
     }

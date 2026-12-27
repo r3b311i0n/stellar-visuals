@@ -94,7 +94,7 @@ public final class CityLooks {
         if (known != null) {
             // Orange and red get hotter towards the middle, not paler
             Color hot = known.getRed() > known.getBlue() + 60 ? new Color(255, 205, 105) : Color.WHITE;
-            return new Look(kind, open, air, mix(known, hot, 0.3f), known, mix(known, hot, 0.12f), mix(known, Color.BLACK, 0.12f), mix(known, Color.WHITE, 0.15f), 1f, few, traced, sky);
+            return new Look(kind, open, air, CityLights.blend(known, hot, 0.3f), known, CityLights.blend(known, hot, 0.12f), CityLights.blend(known, Color.BLACK, 0.12f), CityLights.blend(known, Color.WHITE, 0.15f), 1f, few, traced, sky);
         }
         if (!sealed) {
             return new Look(kind, open, air, new Color(255, 222, 178), new Color(255, 186, 108), new Color(255, 148, 52), new Color(255, 146, 50), new Color(255, 205, 150), 0.7f, few, traced, sky);
@@ -132,10 +132,5 @@ public final class CityLooks {
         }
         most = Math.max(1f, most);
         return new Color(tint[0] / most, tint[1] / most, tint[2] / most);
-    }
-
-    private static Color mix(Color a, Color b, float share) {
-        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * share), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * share),
-                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * share));
     }
 }

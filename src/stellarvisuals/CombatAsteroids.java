@@ -25,7 +25,6 @@ import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidFieldTerrainPlugin;
-import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.util.vector.Vector2f;
@@ -56,8 +55,7 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        if (engine != null
-                && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_asteroidsCombat"))) {
+        if (engine != null && ModSettings.isOn("svfx_asteroidsCombat")) {
             engine.addLayeredRenderingPlugin(new Renderer(engine));
         }
     }

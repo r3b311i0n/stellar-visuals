@@ -15,7 +15,6 @@ import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.impl.campaign.ids.Conditions;
 import com.fs.starfarer.api.impl.campaign.terrain.MagneticFieldTerrainPlugin;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
@@ -39,9 +38,7 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
 
     private record Crown(PlanetAPI planet, PolarLight.Colors colors) {}
 
-    // Static: the plugin makes a new renderer on every game load, but shaders only need compiling once
-    private static PolarLight light;
-    private static boolean loadAttempted = false;
+    private static final LazyShader<PolarLight> LIGHT = new LazyShader<>(() -> ShaderFiles.load("svfx_polar.vert", null, "svfx_polar.frag"), PolarLight::new);
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEFORE_PLANETS, AFTER_PLANETS);
     /** The ones to draw in this frame. */
@@ -82,7 +79,7 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
                 Vector2f at = planet.getLocation();
                 // Each begins somewhere else, or two worlds side by side would show the same folds
                 double moment = time + StarLooks.seed(planet.getId() + "aurora") * Aurora.LOOP;
-                light.draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, moment, viewport.getViewMult(),
+                LIGHT.get().draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, moment, viewport.getViewMult(),
                         viewport.getAlphaMult());
             }
             auroras.clear();
@@ -99,14 +96,14 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately
         if (location == null || location.isHyperspace() || !ShaderLib.areShadersAllowed() || !Aurora.isReady()
-                || Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_fieldAuroras"))) {
+                || !ModSettings.isOn("svfx_fieldAuroras")) {
             return;
         }
         Set<PlanetAPI> done = new HashSet<>();
         boolean replaces = false;
         int all = 0;
         for (MagneticFieldTerrainPlugin field : FieldRenderer.fields(location)) {
-            if (!(field.getParams().relatedEntity instanceof PlanetAPI planet) || !hasAir(planet) || !done.add(planet) || !load()) {
+            if (!(field.getParams().relatedEntity instanceof PlanetAPI planet) || !hasAir(planet) || !done.add(planet) || LIGHT.get() == null) {
                 continue;
             }
             String glow = PlanetAxis.glow(planet);
@@ -171,17 +168,5 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL33.GL_TEXTURE_SWIZZLE_A, visible ? GL11.GL_ALPHA : GL11.GL_ZERO);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, bound);
         hidden = !visible;
-    }
-
-    /** Loads the shader on first use. Must run while the game is drawing. */
-    private static boolean load() {
-        if (!loadAttempted) {
-            loadAttempted = true;
-            int program = ShaderFiles.load("svfx_polar.vert", null, "svfx_polar.frag");
-            if (program != 0) {
-                light = new PolarLight(program);
-            }
-        }
-        return light != null;
     }
 }

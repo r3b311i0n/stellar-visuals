@@ -145,10 +145,8 @@ final class ShipFlames extends BaseCombatLayeredRenderingPlugin implements ShipR
         if (all.engines.length == 0 || hull.getHints().contains(ShipHullSpecAPI.ShipTypeHints.RENDER_ENGINES_BELOW_HULL)) {
             return false;
         }
-        for (String tag : BlastWatch.ALIEN) {
-            if (hull.hasTag(tag)) {
-                return false;
-            }
+        if (BlastWatch.isAlien(hull::hasTag)) {
+            return false;
         }
         boolean ownStyles = false;
         for (ShipEngineAPI engine : all.engines) {

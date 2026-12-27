@@ -35,8 +35,8 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     private final CombatEngineAPI engine;
     private final HurtFx fx;
     private final FxBatch batch = new FxBatch();
-    private final int smokeTexture = texture("smoke");
-    private final int lightTexture = texture("light");
+    private final int smokeTexture = FlameShader.texture("smoke");
+    private final int lightTexture = FlameShader.texture("light");
     /** Knocked out guns smoke much more, see GunSmokeRenderer, or GraphicsLib if ours is off. Smoke from the hull shows better beside them. */
     private final boolean weaponsSmoke = GraphicsLibSettings.enableWeaponSmoke();
 
@@ -51,10 +51,6 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         this.fx = fx;
         BattleLog.add(engine, () -> "Damaged ships: " + hurt + " below half hull, " + smoked.size() + " smoked, in up to " + mostPlaces
                 + " places at once, most particles at once: " + fx);
-    }
-
-    static int texture(String name) {
-        return Global.getSettings().getSprite("svfx_fx", name).getTextureId();
     }
 
     @Override
@@ -107,12 +103,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         if (ship.isFighter() || ship.isShuttlePod() || ship.isStation() || !HitListener.isMetal(ship)) { // stations smoke at their modules
             return false;
         }
-        for (String tag : BlastWatch.ALIEN) {
-            if (ship.getHullSpec().hasTag(tag)) {
-                return false;
-            }
-        }
-        return true;
+        return !BlastWatch.isAlien(ship.getHullSpec()::hasTag);
     }
 
     /** @return x and y of both ends of each side, forward and to the left of the ship's centre. Nothing if it has no outline */

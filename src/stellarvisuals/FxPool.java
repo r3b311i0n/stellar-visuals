@@ -26,7 +26,7 @@ public final class FxPool {
     final float[] alpha;
     /** Share of the brightness that comes and goes. */
     final float[] flicker;
-    /** Colour at the start and at the end. Fire: the colour of medium heat and only the first three, see FireShader. */
+    /** Colour at the start and at the end. Fire: the colour of medium heat and only the first three, see svfx_fire.frag. */
     final float[] red, green, blue, endRed, endGreen, endBlue;
     /** Fire only: 1 is white-hot. */
     final float[] heat;

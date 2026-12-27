@@ -5,7 +5,6 @@ import java.util.Random;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
-import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
 /**
@@ -18,12 +17,10 @@ public class ShipExplosions extends BaseEveryFrameCombatPlugin {
 
     @Override
     public void init(CombatEngineAPI engine) {
-        if (engine == null
-                || Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_explosionsEnabled"))) {
+        if (engine == null || !ModSettings.isOn("svfx_explosionsEnabled")) {
             return;
         }
-        Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_explosionStrength");
-        float strength = setting == null ? 1f : setting.floatValue();
+        float strength = ModSettings.strength("svfx_explosionStrength");
         Random random = new Random();
         ExplosionFx ships = ExplosionFx.forShips(random, strength), missiles = ExplosionFx.forMissiles(random, strength);
         try {

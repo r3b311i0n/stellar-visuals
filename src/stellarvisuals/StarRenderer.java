@@ -55,8 +55,8 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final StarShader NEUTRON = new StarShader("svfx_neutron.frag");
     private static final StarShader PURPLE_HOLE = new StarShader("svfx_blackhole.frag");
     private static final StarShader GARGANTUA = new StarShader("svfx_gargantua.frag");
-    private static StarSurface surface;
-    private static boolean surfaceAttempted = false;
+    private static final LazyShader<StarSurface> SURFACE =
+            new LazyShader<>(() -> ShaderFiles.load("svfx_star.vert", "svfx_common.frag", "svfx_surface.frag"), StarSurface::new);
     /** The average colours of the pictures of stars, by their path. */
     private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
@@ -93,8 +93,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
 
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
-        boolean animated = ShaderLib.areShadersAllowed()
-                && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_starsEnabled"));
+        boolean animated = ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_starsEnabled");
         if (location != null && location.isHyperspace() && layer == AFTER_WELLS) {
             restoreWells(location, viewport, animated);
         } else if (location != null && !location.isHyperspace() && (layer == ABOVE || layer == IN_FRONT)) {
@@ -173,9 +172,8 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     }
 
     private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {
-        Double brightness = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_starBrightness");
-        float alpha = viewport.getAlphaMult() * (brightness == null ? 1f : brightness.floatValue());
-        boolean boils = front && !Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_starSurfaces")) && loadSurface();
+        float alpha = viewport.getAlphaMult() * ModSettings.strength("svfx_starBrightness");
+        boolean boils = front && ModSettings.isOn("svfx_starSurfaces") && SURFACE.get() != null;
 
         for (PlanetAPI planet : location.getPlanets()) {
             StarLooks.Look look = pickLook(planet);
@@ -199,23 +197,13 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
         float[] lean = PlanetAxis.lean(star);
-        surface.draw(star.getLocation().x, star.getLocation().y, radius, lean[0], lean[1], star.getAngle(),
+        SURFACE.get().draw(star.getLocation().x, star.getLocation().y, radius, lean[0], lean[1], star.getAngle(),
                 average(star.getSpec().getTexture()), StarLooks.seed(star.getId()), time, viewport.getViewMult(), viewport.getAlphaMult());
     }
 
     /** The shader tells kinds of stars apart by this colour. All pictures that StarPainter chooses from have that of their type. */
     private static float[] average(String picture) {
         return AVERAGES.computeIfAbsent(picture, path -> Global.getSettings().getSprite(path).getAverageColor().getRGBColorComponents(null));
-    }
-
-    /** Loads the shader on first use. */
-    private static boolean loadSurface() {
-        if (!surfaceAttempted) {
-            surfaceAttempted = true;
-            int program = ShaderFiles.load("svfx_star.vert", "svfx_common.frag", "svfx_surface.frag");
-            surface = program == 0 ? null : new StarSurface(program);
-        }
-        return surface != null;
     }
 
     private void renderStar(PlanetAPI star, StarLooks.Look look, boolean front, ViewportAPI viewport, float alpha) {

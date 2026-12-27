@@ -1,9 +1,12 @@
 package stellarvisuals;
 
+import java.util.function.Supplier;
+
 import com.fs.starfarer.api.BaseModPlugin;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.PlanetSpecAPI;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderer;
+import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 
 public class StellarVisualsPlugin extends BaseModPlugin {
@@ -36,64 +39,49 @@ public class StellarVisualsPlugin extends BaseModPlugin {
 
     @Override
     public void onGameLoad(boolean newGame) {
+        // The order counts: the game calls them one after the other
+        add(StarRenderer.class, StarRenderer::new);
         StarRenderer stars = (StarRenderer) LunaCampaignRenderer.getRendererOfClass(StarRenderer.class);
-        if (stars == null) {
-            stars = new StarRenderer();
-            LunaCampaignRenderer.addTransientRenderer(stars);
-        }
-        if (!LunaCampaignRenderer.hasRendererOfClass(CampaignAsteroidRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new CampaignAsteroidRenderer(stars));
-        }
-        if (!LunaCampaignRenderer.hasRendererOfClass(StormRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new StormRenderer());
-        }
-        if (!LunaCampaignRenderer.hasRendererOfClass(JumpRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new JumpRenderer());
-        }
+        add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars));
+        add(StormRenderer.class, StormRenderer::new);
+        add(JumpRenderer.class, JumpRenderer::new);
         if (!Global.getSector().getListenerManager().hasListenerOfClass(JumpScreen.class)) {
             Global.getSector().getListenerManager().addListener(new JumpScreen(), true); // true: not saved
         }
-        if (!LunaCampaignRenderer.hasRendererOfClass(FieldRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new FieldRenderer());
+        add(FieldRenderer.class, FieldRenderer::new);
+        add(FlareRenderer.class, FlareRenderer::new);
+        tryToAdd(GiantPainter.class, () -> {
+            GiantPainter painter = new GiantPainter();
+            painter.start();
+            return painter;
+        }, "Giants keep the look of their type, the game's classes for planets have changed");
+        tryToAdd(StarPainter.class, () -> {
+            StarPainter painter = new StarPainter();
+            painter.start();
+            return painter;
+        }, "Stars keep the surface of their type, the game's classes for planets have changed");
+        tryToAdd(CityPainter.class, () -> new CityPainter(), "Colonies keep the game's own lights, the game's classes for planets have changed");
+        // After the painters: it looks at the values they gave the planets
+        add(PolarRenderer.class, PolarRenderer::new);
+        tryToAdd(CampaignTrailRenderer.class, () -> new CampaignTrailRenderer(), "Fleets keep the game's own trails, whose classes have changed");
+    }
+
+    /** Transient ones are never saved. */
+    private static void add(Class<?> type, Supplier<LunaCampaignRenderingPlugin> renderer) {
+        if (!LunaCampaignRenderer.hasRendererOfClass(type)) {
+            LunaCampaignRenderer.addTransientRenderer(renderer.get());
         }
-        if (!LunaCampaignRenderer.hasRendererOfClass(FlareRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new FlareRenderer());
-        }
+    }
+
+    /**
+     * For renderers that use game classes outside the API.
+     * @param renderer a lambda, never a method reference: what is in it only gets loaded in here, where a changed class does no harm
+     */
+    private static void tryToAdd(Class<?> type, Supplier<LunaCampaignRenderingPlugin> renderer, String otherwise) {
         try {
-            if (!LunaCampaignRenderer.hasRendererOfClass(GiantPainter.class)) {
-                GiantPainter giants = new GiantPainter();
-                giants.start();
-                LunaCampaignRenderer.addTransientRenderer(giants);
-            }
+            add(type, renderer);
         } catch (LinkageError e) {
-            LOG.error("Giants keep the look of their type, the game's classes for planets have changed", e);
-        }
-        try {
-            if (!LunaCampaignRenderer.hasRendererOfClass(StarPainter.class)) {
-                StarPainter painter = new StarPainter();
-                painter.start();
-                LunaCampaignRenderer.addTransientRenderer(painter);
-            }
-        } catch (LinkageError e) {
-            LOG.error("Stars keep the surface of their type, the game's classes for planets have changed", e);
-        }
-        try {
-            if (!LunaCampaignRenderer.hasRendererOfClass(CityPainter.class)) {
-                LunaCampaignRenderer.addTransientRenderer(new CityPainter());
-            }
-        } catch (LinkageError e) {
-            LOG.error("Colonies keep the game's own lights, the game's classes for planets have changed", e);
-        }
-        // After the two painters: it looks at the values they gave the planets
-        if (!LunaCampaignRenderer.hasRendererOfClass(PolarRenderer.class)) {
-            LunaCampaignRenderer.addTransientRenderer(new PolarRenderer());
-        }
-        try {
-            if (!LunaCampaignRenderer.hasRendererOfClass(CampaignTrailRenderer.class)) {
-                LunaCampaignRenderer.addTransientRenderer(new CampaignTrailRenderer());
-            }
-        } catch (LinkageError e) {
-            LOG.error("Fleets keep the game's own trails, whose classes have changed", e);
+            LOG.error(otherwise, e);
         }
     }
 

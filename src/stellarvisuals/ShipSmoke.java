@@ -5,7 +5,6 @@ import java.util.Random;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
-import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.GraphicsLibSettings;
 
@@ -22,7 +21,7 @@ public class ShipSmoke extends BaseEveryFrameCombatPlugin {
         if (engine == null) {
             return;
         }
-        float hull = strength("svfx_hurtSmoke"), guns = strength("svfx_gunSmoke");
+        float hull = ModSettings.strength("svfx_hurtSmoke"), guns = ModSettings.strength("svfx_gunSmoke");
         if (hull > 0f) {
             try {
                 engine.addLayeredRenderingPlugin(new SmokeRenderer(engine, new HurtFx(new Random(), hull)));
@@ -39,10 +38,5 @@ public class ShipSmoke extends BaseEveryFrameCombatPlugin {
         } catch (RuntimeException | LinkageError e) {
             LOG.error("Knocked out guns keep GraphicsLib's smoke in this battle", e);
         }
-    }
-
-    private static float strength(String setting) {
-        Double value = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, setting);
-        return value == null ? 1f : value.floatValue();
     }
 }

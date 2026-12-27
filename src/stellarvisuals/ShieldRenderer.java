@@ -52,7 +52,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     /** The ships whose shields we draw in this frame, by the layer where we do. */
     private final Map<CombatEngineLayers, List<ShipAPI>> toDraw = new EnumMap<>(CombatEngineLayers.class);
     private final ShieldBatch batch = new ShieldBatch();
-    private final int noise = Global.getSettings().getSprite("svfx_fx", "shield").getTextureId();
+    private final int noise = FlameShader.texture("shield");
 
     private ShieldPicture pictures;
     /** This version of the game keeps the pictures of shields in a way we don't know. */
@@ -130,10 +130,8 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     }
 
     private boolean canDraw(ShipAPI ship) {
-        for (String tag : BlastWatch.ALIEN) {
-            if (ship.getHullSpec().hasTag(tag)) {
-                return false;
-            }
+        if (BlastWatch.isAlien(ship.getHullSpec()::hasTag)) {
+            return false;
         }
         if (pictures == null && !picturesUnknown) {
             try {

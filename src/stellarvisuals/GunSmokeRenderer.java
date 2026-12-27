@@ -35,8 +35,8 @@ final class GunSmokeRenderer extends BaseCombatLayeredRenderingPlugin {
     private final CombatEngineAPI engine;
     private final GunSmoke fx;
     private final FxBatch batch = new FxBatch();
-    private final int smokeTexture = SmokeRenderer.texture("smoke");
-    private final int lightTexture = SmokeRenderer.texture("light");
+    private final int smokeTexture = FlameShader.texture("smoke");
+    private final int lightTexture = FlameShader.texture("light");
 
     private final Map<WeaponAPI, GunSmoke.Gun> guns = new IdentityHashMap<>();
     private float untilLook = 0f;

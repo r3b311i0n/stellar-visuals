@@ -7,7 +7,6 @@ import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 
@@ -21,8 +20,7 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers FLEETS = CampaignEngineLayers.FLEETS;
     private static final CampaignEngineLayers ABOVE = CampaignEngineLayers.TERRAIN_8;
 
-    private static JumpBatch batch;
-    private static boolean loaded = false;
+    private static final LazyShader<JumpBatch> BATCH = new LazyShader<>(() -> ShaderFiles.load("svfx_jump.vert", null, "svfx_jump.frag"), JumpBatch::new);
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BELOW, FLEETS, ABOVE);
     private final JumpWatch watch = new JumpWatch();
@@ -73,8 +71,7 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
         }
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
-        Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_jumpEffects");
-        float wanted = setting == null ? 1f : setting.floatValue();
+        float wanted = ModSettings.strength("svfx_jumpEffects");
         if (location == null || wanted <= 0f) {
             watch.clear();
             return 0f;
@@ -91,6 +88,7 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
     }
 
     private void draw(CampaignEngineLayers layer, ViewportAPI viewport) {
+        JumpBatch batch = batch();
         batch.begin(Math.min(1f, strength) * viewport.getAlphaMult(), Math.max(1f, strength));
         try {
             if (layer == BELOW) {
@@ -107,12 +105,7 @@ public class JumpRenderer implements LunaCampaignRenderingPlugin {
 
     /** @return null if there are no shaders, which is logged once */
     static JumpBatch batch() {
-        if (!loaded) {
-            loaded = true;
-            int program = ShaderFiles.load("svfx_jump.vert", null, "svfx_jump.frag");
-            batch = program == 0 ? null : new JumpBatch(program);
-        }
-        return batch;
+        return BATCH.get();
     }
 
     /**

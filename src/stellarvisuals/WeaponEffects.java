@@ -2,7 +2,6 @@ package stellarvisuals;
 
 import java.util.EnumSet;
 
-import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.combat.BaseCombatLayeredRenderingPlugin;
 import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
@@ -22,8 +21,8 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     /** Null if the player has turned off flashes. */
     private final BeamWatch beams;
     private final FxBatch batch = new FxBatch();
-    private final int smokeTexture = texture("smoke");
-    private final int lightTexture = texture("light");
+    private final int smokeTexture = FlameShader.texture("smoke");
+    private final int lightTexture = FlameShader.texture("light");
 
     WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits, MuzzleWatch muzzles, BeamWatch beams) {
         this.engine = engine;
@@ -32,10 +31,6 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
         this.muzzles = muzzles;
         this.beams = beams;
         BattleLog.add(engine, () -> hits + ", " + muzzles + (beams == null ? "" : ", " + beams) + ", most particles at once: " + fx);
-    }
-
-    private static int texture(String name) {
-        return Global.getSettings().getSprite("svfx_fx", name).getTextureId();
     }
 
     @Override

@@ -6,7 +6,6 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
-import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 
@@ -54,7 +53,7 @@ public class CampaignTrailRenderer implements LunaCampaignRenderingPlugin {
                 trails.restore(); // should never be necessary here
                 // The settings are read every frame so changes in the settings menu show immediately.
                 if (broken || location == null || FlameShader.TRAIL.program() == 0
-                        || Boolean.FALSE.equals(LunaSettings.getBoolean(StellarVisualsPlugin.MOD_ID, "svfx_campaignTrails"))) {
+                        || !ModSettings.isOn("svfx_campaignTrails")) {
                     return;
                 }
                 trails.hide(location, viewport);
@@ -75,10 +74,9 @@ public class CampaignTrailRenderer implements LunaCampaignRenderingPlugin {
         if (trails.isEmpty()) {
             return;
         }
-        Double strength = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_engineStrength");
         batch.begin(FlameShader.TRAIL.program(), FlameShader.noise(), time);
         try {
-            trails.draw(batch, viewport.getViewMult(), strength == null ? 1f : strength.floatValue());
+            trails.draw(batch, viewport.getViewMult(), ModSettings.strength("svfx_engineStrength"));
         } finally {
             batch.end();
         }

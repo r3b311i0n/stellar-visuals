@@ -20,9 +20,7 @@ public class FieldRenderer extends StripRenderer {
 
     private static final String NAME = "Magnetic fields";
 
-    // Static: the plugin makes a new renderer on every game load, but shaders only need compiling once
-    private static FieldRing ring;
-    private static boolean loadAttempted = false;
+    private static final LazyShader<FieldRing> RING = new LazyShader<>(() -> load(NAME, "svfx_field.vert", "svfx_field.frag"), FieldRing::new);
 
     /** The fields that are ours in this frame. */
     private final List<MagneticFieldTerrainPlugin> fields = new ArrayList<>();
@@ -40,7 +38,7 @@ public class FieldRenderer extends StripRenderer {
     void choose(LocationAPI location, ViewportAPI viewport) {
         for (MagneticFieldTerrainPlugin field : fields(location)) {
             SpriteAPI strip = field.getAuroraTexture();
-            if (strip == null || !load()) {
+            if (strip == null || RING.get() == null) {
                 continue;
             }
             if (viewport.isNearViewport(field.getAuroraCenterLoc(), Math.max(field.getAuroraOuterRadius(), field.getAuroraInnerRadius() + 10f))) {
@@ -72,7 +70,7 @@ public class FieldRenderer extends StripRenderer {
             SectorEntityToken body = field.getParams().relatedEntity;
             boolean poles = body instanceof PlanetAPI planet && !planet.isStar();
             Vector2f center = field.getAuroraCenterLoc();
-            ring.draw(center.x, center.y, field.getAuroraInnerRadius(), field.getAuroraOuterRadius(), field.getParams().baseColor, storm(field),
+            RING.get().draw(center.x, center.y, field.getAuroraInnerRadius(), field.getAuroraOuterRadius(), field.getParams().baseColor, storm(field),
                     poles ? PlanetAxis.of((PlanetAPI) body) : null, StarLooks.seed(body.getId()), time, viewport.getViewMult(),
                     viewport.getAlphaMult() * strength);
         }
@@ -86,15 +84,5 @@ public class FieldRenderer extends StripRenderer {
         }
         List<Color> colors = flare.colors;
         return colors == null || colors.isEmpty() ? null : new FieldRing.Storm(flare.direction, flare.arc, flare.fader.getBrightness(), colors);
-    }
-
-    /** Loads the shader on first use. */
-    private static boolean load() {
-        if (!loadAttempted) {
-            loadAttempted = true;
-            int program = load(NAME, "svfx_field.vert", "svfx_field.frag");
-            ring = program == 0 ? null : new FieldRing(program);
-        }
-        return ring != null;
     }
 }

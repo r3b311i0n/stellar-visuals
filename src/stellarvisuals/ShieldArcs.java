@@ -91,7 +91,7 @@ public final class ShieldArcs {
                     return i;
                 }
                 if (progress(i) < 0.6f && reach[i] <= widest && (result < 0 || reach[i] > reach[result])
-                        && Math.abs(Math.IEEEremainder(direction[i] - towards, TURN)) < near) {
+                        && Math.abs(ShieldSkin.between(towards, direction[i])) < near) {
                     result = i;
                 }
             }
@@ -162,19 +162,9 @@ public final class ShieldArcs {
     float brightness(int i, float along) {
         float p = progress(i), out = along * along;
         float shape = (1f - out) * (1f - p + p * (0.15f + 2.4f * out));
-        float side = Math.abs((float) Math.IEEEremainder(direction[i] + along * spread(i) / radius[i] - facing[i], TURN));
+        float side = Math.abs(ShieldSkin.between(facing[i], direction[i] + along * spread(i) / radius[i]));
         // The game fades the last 10 degrees of a shield too
         float inside = covered[i] >= TURN / 2f ? 1f : Math.max(0f, Math.min(1f, (covered[i] - side) / 0.17f));
         return alpha[i] * shape * inside * (float) Math.pow(1f - p, 0.8f);
-    }
-
-    int alive() {
-        int count = 0;
-        for (Object owner : shield) {
-            if (owner != null) {
-                count++;
-            }
-        }
-        return count;
     }
 }

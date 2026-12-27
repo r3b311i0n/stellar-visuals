@@ -1,5 +1,7 @@
 package stellarvisuals;
 
+import java.util.Arrays;
+
 /**
  * How one shield looks at the moment. The preview uses this class too, so it must not know the game.
  * All angles are in radians, from the direction in which the shield faces.
@@ -9,7 +11,7 @@ public final class ShieldSkin {
     private static final float TURN = 2f * (float) Math.PI;
 
     /** Share of the flux up to which a shield shows no strain. */
-    public static final float CALM = 0.7f;
+    private static final float CALM = 0.7f;
     /** Seconds in which the light follows the flux, or a shield would jump when a ship vents or takes a large hit. */
     private static final float FOLLOWS = 0.35f;
 
@@ -157,8 +159,8 @@ public final class ShieldSkin {
     }
 
     private void forget() {
-        java.util.Arrays.fill(warmth, 0f);
-        java.util.Arrays.fill(force, 0f);
+        Arrays.fill(warmth, 0f);
+        Arrays.fill(force, 0f);
         warm = false;
     }
 
@@ -167,9 +169,14 @@ public final class ShieldSkin {
         return 0.35f + 0.45f * Math.min(1f, force[wave]);
     }
 
+    /** Share of its life that a wave still has, from 1 down to 0. */
+    private float rest(int wave) {
+        return Math.max(0f, 1f - age[wave] / life(wave));
+    }
+
     /** What is left of a wave, from its force down to 0. */
     private float left(int wave) {
-        return force[wave] * Math.max(0f, 1f - age[wave] / life(wave));
+        return force[wave] * rest(wave);
     }
 
     /** From 0 to 1, how much light of hits is left at an angle. The game adds up to 0.45 to its 0.55. */
@@ -189,12 +196,12 @@ public final class ShieldSkin {
     int waves(float[] into) {
         int count = 0;
         for (int i = 0; i < WAVES; i++) {
-            float left = force[i] > 0f ? Math.max(0f, 1f - age[i] / life(i)) : 0f;
-            if (left > 0f) {
+            if (force[i] > 0f) { // advance sets it to 0 when a wave ends
+                float rest = rest(i), left = left(i);
                 into[4 * count] = angle[i];
                 into[4 * count + 1] = SPEED * age[i];
-                into[4 * count + 2] = force[i] * left * (float) Math.sqrt(left);
-                into[4 * count + 3] = force[i] * left * left * left;
+                into[4 * count + 2] = left * (float) Math.sqrt(rest);
+                into[4 * count + 3] = left * rest * rest;
                 count++;
             }
         }

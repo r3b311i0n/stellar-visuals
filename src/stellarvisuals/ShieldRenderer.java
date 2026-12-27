@@ -39,8 +39,8 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     private static final CombatEngineLayers AFTER = CombatEngineLayers.BELOW_INDICATORS_LAYER;
     private static final CombatEngineLayers[] LAYERS = CombatEngineLayers.values();
 
-    /** Units around a shield in which something of it can be seen. */
-    private static final float AROUND = 30f;
+    /** Units around a shield in which something of it can be seen, with a little to spare. */
+    private static final float AROUND = ShieldBatch.OUTSIDE + 4f;
 
     private final CombatEngineAPI engine;
     private final float strength;
@@ -144,18 +144,6 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
         return !picturesUnknown || !hulls.isFromMod(ship.getHullSpec());
     }
 
-    /** Mods can also change the picture during a battle. */
-    private boolean hasGamePicture(ShieldAPI shield) {
-        if (picturesUnknown) {
-            return true;
-        }
-        try {
-            return pictures.isFromGame(shield);
-        } catch (Throwable e) {
-            throw new IllegalStateException("Can't read the picture of a shield", e);
-        }
-    }
-
     /** @param point where it hit */
     void hit(ShipAPI ship, Vector2f point, DamageAPI damage, boolean beam) {
         ShieldSkin skin = broken ? null : skins.get(ship);
@@ -166,11 +154,18 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
             ShieldAPI shield = ship.getShield();
             Vector2f centre = shield.getLocation();
             skin.hit((float) (Math.atan2(point.y - centre.y, point.x - centre.x) - Math.toRadians(shield.getFacing())),
-                    shield.getRadius(), ShieldHits.flux(ship, damage), beam);
+                    shield.getRadius(), flux(ship, damage), beam);
             hits += beam ? 0 : 1;
         } catch (RuntimeException | LinkageError e) {
             giveUp(e);
         }
+    }
+
+    /** About as much as the hit costs the ship. Other listeners can still change it. */
+    private static float flux(ShipAPI ship, DamageAPI damage) {
+        float dealt = damage.getDamage() * (damage.isDps() ? damage.getDpsDuration() : 1f);
+        return dealt * damage.getType().getShieldMult() * ship.getShield().getFluxPerPointOfDamage()
+                * ship.getMutableStats().getShieldDamageTakenMult().getModifiedValue();
     }
 
     // Also called while the game is paused.
@@ -208,7 +203,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
             if (from.compareTo(BEFORE) <= 0 || from.compareTo(AFTER) >= 0) {
                 continue; // a script has moved it to where we can't hide its shield
             }
-            if (!hasGamePicture(shield)) {
+            if (!picturesUnknown && !pictures.isFromGame(shield)) {
                 ownPicture.add(ship.getId());
                 continue;
             }

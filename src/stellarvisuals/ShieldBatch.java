@@ -15,11 +15,11 @@ import org.lwjgl.opengl.GL20;
 public final class ShieldBatch {
 
     /** The game draws this many degrees more than the ship is protected, half of them at each end, and both ends fade over as many. */
-    public static final float MARGIN = 10f;
+    private static final float MARGIN = 10f;
     /** Share of the radius where the body begins. Further in, the game's is invisible too. */
     private static final float INSIDE = 0.26f;
     /** Units beyond the radius that the glow of the edge and the pieces of a broken shield can reach. */
-    private static final float OUTSIDE = 26f;
+    static final float OUTSIDE = 26f;
     /** Largest angle between two corners of the mesh. */
     private static final float STEP = 2f * (float) Math.PI / ShieldSkin.PLACES;
 

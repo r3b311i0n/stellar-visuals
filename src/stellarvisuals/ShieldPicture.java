@@ -56,16 +56,20 @@ final class ShieldPicture {
         }
     }
 
-    /** Scripts can change that at any time. */
-    boolean isFromGame(ShieldAPI shield) throws Throwable {
+    /** Mods and scripts can change that at any time, also during a battle. */
+    boolean isFromGame(ShieldAPI shield) {
         if (shield.getClass() != shieldClass) {
             return false; // a mod's own kind of shield
         }
-        for (Object field : fields) {
-            Object picture = (Object) get.invokeExact(field, (Object) shield);
-            if (picture instanceof Texture texture && game.contains(texture.getTextureID())) {
-                return true;
+        try {
+            for (Object field : fields) {
+                Object picture = (Object) get.invokeExact(field, (Object) shield);
+                if (picture instanceof Texture texture && game.contains(texture.getTextureID())) {
+                    return true;
+                }
             }
+        } catch (Throwable e) {
+            throw new IllegalStateException("Can't read the picture of a shield", e);
         }
         return false;
     }

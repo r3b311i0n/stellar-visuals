@@ -18,6 +18,10 @@ public final class FxBatch {
             {0.45f, 1f, 0.54f, 0.135f}, {0.63f, 1f, 0.73f, 0.31f}, {0.84f, 1f, 0.89f, 0.62f}, {1.05f, 1f, 0.985f, 0.94f}};
 
     private final FloatBuffer colour = BufferUtils.createFloatBuffer(4);
+    /** Of a glow at a shield: at most this many steps, and direction and light at each corner. */
+    private static final int STEPS = 40;
+    private final float[] arcCos = new float[STEPS + 1], arcSin = new float[STEPS + 1], arcLight = new float[STEPS + 1];
+
     private float left, bottom, right, top;
     private float alphaMult;
     private int drawn;
@@ -428,32 +432,41 @@ public final class FxBatch {
         for (int i = 0; i < arcs.capacity; i++) {
             float x = arcs.x[i], y = arcs.y[i], radius = arcs.radius[i], width = arcs.width[i], far = radius + width;
             if (arcs.owner(i) != null && radius > 0f && x + far > left && x - far < right && y + far > bottom && y - far < top) {
-                arc(arcs, i, radius - width, radius, 0f, 0.5f, 1f, 0f);
-                arc(arcs, i, radius, radius + 0.4f * width, 0.5f, 1f, 1f, 0f);
+                int steps = corners(arcs, i);
+                arc(arcs, i, steps, radius - width, radius, 0f, 0.5f, 0f);
+                arc(arcs, i, steps, radius, radius + 0.4f * width, 0.5f, 1f, 0f);
                 float line = 0.16f * width;
-                arc(arcs, i, radius - line, radius + line, 0f, 1f, 1f, 0.3f);
+                arc(arcs, i, steps, radius - line, radius + line, 0f, 1f, 0.3f);
             }
         }
     }
 
-    /** @param from where across the glow picture the inner side is, from 0 to 1 */
-    private void arc(ShieldArcs arcs, int i, float inner, float outer, float from, float to, float alpha, float white) {
-        float u = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW);
-        float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW);
-        float v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
+    /** Works out what the three bands of a glow have in common. @return how many steps it has */
+    private int corners(ShieldArcs arcs, int i) {
         float spread = arcs.spread(i) / arcs.radius[i];
-        int steps = Math.min(40, 6 + (int) (arcs.spread(i) / 12f));
-        GL11.glBegin(GL11.GL_QUAD_STRIP);
+        int steps = Math.min(STEPS, 6 + (int) (arcs.spread(i) / 12f));
         for (int n = 0; n <= steps; n++) {
             float along = 2f * n / steps - 1f;
             float turn = arcs.direction[i] + along * spread;
-            float cos = (float) Math.cos(turn), sin = (float) Math.sin(turn);
-            GL11.glColor4f(mix(arcs.red[i], 1f, white), mix(arcs.green[i], 1f, white), mix(arcs.blue[i], 1f, white),
-                    Math.min(1f, alpha * arcs.brightness(i, along) * alphaMult));
+            arcCos[n] = (float) Math.cos(turn);
+            arcSin[n] = (float) Math.sin(turn);
+            arcLight[n] = Math.min(1f, arcs.brightness(i, along) * alphaMult);
+        }
+        return steps;
+    }
+
+    /** @param from where across the glow picture the inner side is, from 0 to 1 */
+    private void arc(ShieldArcs arcs, int i, int steps, float inner, float outer, float from, float to, float white) {
+        float u = FxTiles.left(FxTiles.GLOW) + 0.5f * FxTiles.width(FxTiles.GLOW);
+        float v0 = FxTiles.bottom(FxTiles.GLOW) + from * FxTiles.width(FxTiles.GLOW);
+        float v1 = FxTiles.bottom(FxTiles.GLOW) + to * FxTiles.width(FxTiles.GLOW);
+        GL11.glBegin(GL11.GL_QUAD_STRIP);
+        for (int n = 0; n <= steps; n++) {
+            GL11.glColor4f(mix(arcs.red[i], 1f, white), mix(arcs.green[i], 1f, white), mix(arcs.blue[i], 1f, white), arcLight[n]);
             GL11.glTexCoord2f(u, v0);
-            GL11.glVertex2f(arcs.x[i] + inner * cos, arcs.y[i] + inner * sin);
+            GL11.glVertex2f(arcs.x[i] + inner * arcCos[n], arcs.y[i] + inner * arcSin[n]);
             GL11.glTexCoord2f(u, v1);
-            GL11.glVertex2f(arcs.x[i] + outer * cos, arcs.y[i] + outer * sin);
+            GL11.glVertex2f(arcs.x[i] + outer * arcCos[n], arcs.y[i] + outer * arcSin[n]);
         }
         GL11.glEnd();
         drawn += steps;

@@ -23,11 +23,4 @@ final class ShieldHits implements DamageTakenModifier {
         }
         return null; // anything else would mean that we changed the damage
     }
-
-    /** About as much as the hit costs the ship. Other listeners can still change it. */
-    static float flux(ShipAPI ship, DamageAPI damage) {
-        float dealt = damage.getDamage() * (damage.isDps() ? damage.getDpsDuration() : 1f);
-        return dealt * damage.getType().getShieldMult() * ship.getShield().getFluxPerPointOfDamage()
-                * ship.getMutableStats().getShieldDamageTakenMult().getModifiedValue();
-    }
 }

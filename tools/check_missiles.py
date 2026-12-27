@@ -26,24 +26,25 @@ def order():
     return fine, "The game's order: " + ("as expected" if fine else f"CHANGED, look at Missile.applyDamage again: {dict(zip(wanted, places))}")
 
 
-def run_test():
+def run_test(name):
+    """Compiles a test in tools/ and runs it with the classes of the game and the jar of the mod."""
     with tempfile.TemporaryDirectory() as folder:
         jars = os.pathsep.join(class_path())
-        run = subprocess.run([os.path.join(JAVA, "javac"), "-nowarn", "-encoding", "UTF-8", "-cp", jars, "-d", folder, os.path.join(MOD, "tools", "MissileTest.java")],
+        run = subprocess.run([os.path.join(JAVA, "javac"), "-nowarn", "-encoding", "UTF-8", "-cp", jars, "-d", folder, os.path.join(MOD, "tools", name + ".java")],
                              capture_output=True, text=True)
         if run.returncode:
             return False, run.stdout + run.stderr
         run = subprocess.run([os.path.join(JAVA, "java"), "-Xmx256m", "-Dcom.fs.starfarer.settings.paths.logs=" + folder, "-XX:+UnlockDiagnosticVMOptions",
-                              "-XX:-BytecodeVerificationRemote", "-cp", os.pathsep.join([folder, jars]), "stellarvisuals.MissileTest"],
+                              "-XX:-BytecodeVerificationRemote", "-cp", os.pathsep.join([folder, jars]), "stellarvisuals." + name],
                              cwd=folder, capture_output=True, text=True, errors="replace")
     lines = [line[2:] for line in run.stdout.splitlines() if line.startswith("> ")]  # all others are the log
     fine = not run.returncode and bool(lines) and lines[-1].endswith(" 0 wrong")
-    return fine, "MissileTest: " + (lines[-1] if fine else "\n".join(lines) + "\n" + run.stdout[-1500:] + run.stderr[-3000:])
+    return fine, name + ": " + (lines[-1] if fine else "\n".join(lines) + "\n" + run.stdout[-1500:] + run.stderr[-3000:])
 
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(2) as pool:
-        results = [job.result() for job in (pool.submit(order), pool.submit(run_test))]
+        results = [job.result() for job in (pool.submit(order), pool.submit(run_test, "MissileTest"))]
     for _, text in results:
         print(text)
     sys.exit(not all(fine for fine, _ in results))

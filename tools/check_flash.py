@@ -2,6 +2,7 @@
 a minute.
 Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ...     (hull:look[:option...], as in boom: scenes)
        python tools/check_flash.py pop:volley:ours     (missiles that are shot down, as in pop: scenes)
+       python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -28,7 +29,7 @@ def preview(size, out, *scenes):
 
 def is_giant(scene):
     kind, hull, look, *options = scene
-    if kind == "pop":
+    if kind != "boom":
         return False
     with tempfile.TemporaryDirectory() as folder:
         return "a giant" in preview(64, os.path.join(folder, "f.png"), ":".join([f"boom:{hull}:0.1:ours", *options]))
@@ -99,7 +100,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith("pop:") else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
+    scenes = [tuple((a if a.startswith(("pop:", "beam:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]

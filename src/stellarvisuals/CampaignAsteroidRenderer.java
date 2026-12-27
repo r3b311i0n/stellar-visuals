@@ -22,7 +22,6 @@ import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidBeltTerrainPlugin;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidFieldTerrainPlugin;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
-import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -58,14 +57,15 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
 
     private final EnumSet<CampaignEngineLayers> layers =
             EnumSet.of(BEFORE_ASTEROIDS, AFTER_ASTEROIDS, BEFORE_DISGUISES, AFTER_DISGUISES);
-    private final StarRenderer stars;
+    private final RingLight ringLight;
     private final Map<String, ClusterLayout> layouts = new HashMap<>();
     private List<Hidden> hidden = new ArrayList<>();
     private double seconds = 0;
     private double days = 0;
 
-    CampaignAsteroidRenderer(StarRenderer stars) {
-        this.stars = stars;
+    /** @param ringLight the one that lights the rings, so that rocks get the same light */
+    CampaignAsteroidRenderer(RingLight ringLight) {
+        this.ringLight = ringLight;
     }
 
     @Override
@@ -94,9 +94,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
 
         LocationAPI location = Global.getSector().getCurrentLocation();
         // The setting is read every frame so changes in the settings menu show immediately.
-        if (location == null || !ShaderLib.areShadersAllowed()
-                || !ModSettings.isOn("svfx_asteroidsCampaign")
-                || !RockShader.INSTANCE.isUsable()) {
+        if (location == null || !ModSettings.isOn("svfx_asteroidsCampaign") || !RockShader.isUsable()) {
             return;
         }
         if (layer == BEFORE_ASTEROIDS) {
@@ -126,14 +124,13 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         if (rocks.isEmpty()) {
             return;
         }
-        RockShader shader = RockShader.INSTANCE;
+        RockShader shader = RockShader.get();
         shader.begin(false);
         try {
             for (Hidden h : rocks) {
                 Light light = light(h.entity);
                 Vector2f at = h.entity.getLocation();
-                shader.draw(h.rock.colour, h.rock.normal, at.x, at.y, h.radius * RockArt.EXTENT, h.angle,
-                        light.x, light.y, h.rock.material.gloss, light.colour, h.alpha);
+                shader.draw(h.rock, at.x, at.y, h.radius, h.angle, light.x, light.y, light.colour, h.alpha);
             }
         } finally {
             shader.end();
@@ -158,7 +155,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
-    static boolean isCluster(CampaignTerrainAPI terrain) {
+    private static boolean isCluster(CampaignTerrainAPI terrain) {
         return terrain.getPlugin() instanceof AsteroidFieldTerrainPlugin;
     }
 
@@ -248,16 +245,15 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         if (pebbleAlpha <= 0f) {
             return;
         }
-        RockShader shader = RockShader.INSTANCE;
+        RockShader shader = RockShader.get();
         shader.begin(false);
         try {
             for (ClusterLayout.Piece piece : layout.pebbles) {
                 float x = centre.x + piece.x() * cos - piece.y() * sin;
                 float y = centre.y + piece.x() * sin + piece.y() * cos;
                 if (isInView(viewport, x, y, piece.size())) {
-                    RockArt.Rock rock = RockArt.pebble(material, piece.picture());
-                    shader.draw(rock.colour, rock.normal, x, y, piece.size() * RockArt.EXTENT, piece.angle() + angle,
-                            light.x, light.y, material.gloss, light.colour, pebbleAlpha);
+                    shader.draw(RockArt.pebble(material, piece.picture()), x, y, piece.size(), piece.angle() + angle,
+                            light.x, light.y, light.colour, pebbleAlpha);
                 }
             }
         } finally {
@@ -305,7 +301,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         if (colour == null) {
             colour = Color.WHITE;
         }
-        if (canBeWarm && stars.isWarm(source)) {
+        if (canBeWarm && ringLight.isWarm(source)) {
             colour = RingLight.warmed(colour);
         }
 

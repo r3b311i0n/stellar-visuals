@@ -2,7 +2,7 @@ package stellarvisuals;
 
 import java.awt.Color;
 
-import com.fs.starfarer.api.graphics.SpriteAPI;
+import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
@@ -26,31 +26,31 @@ final class RockShader {
     /** How far the light stands above the map, compared to its distance along it. */
     static final float LIGHT_HEIGHT = 0.45f;
 
-    /** Shared, so it is only compiled once. */
-    static final RockShader INSTANCE = new RockShader();
+    private static final LazyShader<RockShader> SHADER =
+            new LazyShader<>(() -> ShaderFiles.load("svfx_rock.vert", null, "svfx_rock.frag"), RockShader::new);
 
-    private boolean loadAttempted = false;
-    private int program = 0;
-    private int uDarkSide, uGain;
+    private final int program, uDarkSide, uGain;
+    /** The rock whose pictures are bound, between glBegin and glEnd. Null if there is none. */
+    private RockArt.Rock current;
 
-    private RockShader() {
+    private RockShader(int program) {
+        this.program = program;
+        GL20.glUseProgram(program);
+        GL20.glUniform1i(GL20.glGetUniformLocation(program, "colourMap"), 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(program, "normalMap"), 1);
+        GL20.glUseProgram(0);
+        uDarkSide = GL20.glGetUniformLocation(program, "darkSide");
+        uGain = GL20.glGetUniformLocation(program, "gain");
     }
 
-    /** Loads the shader on first use. Must run while the game is drawing. */
-    boolean isUsable() {
-        if (!loadAttempted) {
-            loadAttempted = true;
-            program = ShaderFiles.load("svfx_rock.vert", null, "svfx_rock.frag");
-            if (program != 0) {
-                GL20.glUseProgram(program);
-                GL20.glUniform1i(GL20.glGetUniformLocation(program, "colourMap"), 0);
-                GL20.glUniform1i(GL20.glGetUniformLocation(program, "normalMap"), 1);
-                GL20.glUseProgram(0);
-                uDarkSide = GL20.glGetUniformLocation(program, "darkSide");
-                uGain = GL20.glGetUniformLocation(program, "gain");
-            }
-        }
-        return program != 0;
+    /** Must run while the game is drawing. */
+    static boolean isUsable() {
+        return ShaderLib.areShadersAllowed() && SHADER.get() != null;
+    }
+
+    /** Only after {@link #isUsable()}. */
+    static RockShader get() {
+        return SHADER.get();
     }
 
     /** Always follow with {@link #end()}, in a finally block. */
@@ -65,30 +65,43 @@ final class RockShader {
     }
 
     /**
-     * @param half   half the width of the picture, which is RockArt.EXTENT times the rock's mean radius
+     * Between begin and end nothing else may use OpenGL. Rocks with the same picture in a row cost much less.
+     *
+     * @param radius mean radius of the rock
      * @param angle  in degrees
      * @param lightX direction towards the light, length 1. Both 0 means light from straight above
      * @param tint   colour of the light times that of the rock
      */
-    void draw(SpriteAPI colour, SpriteAPI normal, float x, float y, float half, float angle,
-              float lightX, float lightY, float gloss, Color tint, float alpha) {
-        GL13.glActiveTexture(GL13.GL_TEXTURE1);
-        normal.bindTexture();
-        GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        colour.bindTexture();
+    void draw(RockArt.Rock rock, float x, float y, float radius, float angle, float lightX, float lightY, Color tint, float alpha) {
+        if (rock != current) {
+            finish();
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            rock.normal.bindTexture();
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            rock.colour.bindTexture();
+            GL11.glBegin(GL11.GL_QUADS);
+            current = rock;
+        }
 
+        float half = radius * RockArt.EXTENT;
         float cos = (float) Math.cos(Math.toRadians(angle));
         float sin = (float) Math.sin(Math.toRadians(angle));
         GL11.glColor4f(tint.getRed() / 255f, tint.getGreen() / 255f, tint.getBlue() / 255f, alpha);
         // The light in the picture's own frame, so turned back by the rock's angle
-        GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, lightX * cos + lightY * sin, lightY * cos - lightX * sin, LIGHT_HEIGHT, gloss);
+        GL13.glMultiTexCoord4f(GL13.GL_TEXTURE1, lightX * cos + lightY * sin, lightY * cos - lightX * sin, LIGHT_HEIGHT,
+                rock.material.gloss);
 
-        GL11.glBegin(GL11.GL_QUADS);
         corner(x, y, -half, -half, cos, sin, 0f, 0f);
         corner(x, y, half, -half, cos, sin, 1f, 0f);
         corner(x, y, half, half, cos, sin, 1f, 1f);
         corner(x, y, -half, half, cos, sin, 0f, 1f);
-        GL11.glEnd();
+    }
+
+    private void finish() {
+        if (current != null) {
+            GL11.glEnd();
+            current = null;
+        }
     }
 
     private static void corner(float x, float y, float dx, float dy, float cos, float sin, float u, float v) {
@@ -97,6 +110,7 @@ final class RockShader {
     }
 
     void end() {
+        finish();
         GL20.glUseProgram(0);
         GL13.glActiveTexture(GL13.GL_TEXTURE1);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);

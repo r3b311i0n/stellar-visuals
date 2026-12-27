@@ -61,10 +61,9 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
     private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
-    private final RingLight ringLight = new RingLight();
+    final RingLight ringLight = new RingLight();
     private double time = 0;
     private Set<String> gargantuas; // worked out once per game load
-    private List<PlanetAPI> warmLights = List.of(); // the Gargantuas drawn in this frame
 
     private static <T> LazyShader<T> shader(String file, IntFunction<T> drawing) {
         return new LazyShader<>(() -> ShaderFiles.load("svfx_star.vert", "svfx_common.frag", file), drawing);
@@ -107,7 +106,6 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
             return;
         }
 
-        warmLights = List.of();
         if (location == null) {
             return;
         }
@@ -119,13 +117,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         }
         if (front) {
             ringLight.warm(location, drawnGargantuas);
-            warmLights = drawnGargantuas;
         }
-    }
-
-    /** Whether rings around this star are drawn in warm light. Correct from the layer of the rings until the next frame. */
-    boolean isWarm(SectorEntityToken star) {
-        return star instanceof PlanetAPI && warmLights.contains(star);
     }
 
     /**

@@ -25,8 +25,8 @@ import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import com.fs.starfarer.api.impl.campaign.terrain.AsteroidFieldTerrainPlugin;
+import com.fs.starfarer.api.util.Misc;
 import org.apache.log4j.Logger;
-import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
@@ -67,6 +67,7 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
         final float radius;
         final float fullHitpoints;
         final Vector2f velocity;
+        final RockDebris.Damage damage = new RockDebris.Damage();
         float hitpoints;
         Color colour; // the game's own, while it is hidden
 
@@ -135,11 +136,12 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
                     }
                 } else if (now > 0f && now < a.hitpoints && a.fullHitpoints > 0f) {
                     // Not at 0: rocks that drift off the map have that for one frame before the game removes them.
-                    debris.hit(a.entity, a.rock.material, a.entity.getLocation(), a.velocity, a.entity.getVelocity(), a.radius,
+                    debris.hit(a.damage, a.rock.material, a.entity.getLocation(), a.velocity, a.entity.getVelocity(), a.radius,
                             (a.hitpoints - now) / a.fullHitpoints);
                 }
                 a.hitpoints = now;
                 a.velocity.set(a.entity.getVelocity());
+                a.damage.sincePuff += amount;
             }
             debris.advance(amount);
         }
@@ -155,21 +157,20 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
             if (toLight == null) {
                 findSurroundings();
             }
-            boolean shaded = !hidden.isEmpty();
-            if (layer != ROCKS) {
-                showAgain();
-            }
-            if (layer == BEFORE) {
-                adopt();
-                if (ShaderLib.areShadersAllowed() && RockShader.INSTANCE.isUsable()) {
-                    hide(viewport);
-                }
-            } else if (layer == ROCKS) {
+            if (layer == ROCKS) {
                 debris.renderDust(viewport);
-                if (shaded) {
+                if (!hidden.isEmpty()) {
                     draw(viewport);
                 }
                 debris.renderRocks(viewport, toLight);
+                return;
+            }
+            showAgain();
+            if (layer == BEFORE) {
+                adopt();
+                if (RockShader.isUsable()) {
+                    hide(viewport);
+                }
             }
         }
 
@@ -214,7 +215,7 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
             for (Asteroid a : asteroids.values()) {
                 if (viewport.isNearViewport(a.entity.getLocation(), a.radius * 2f)) {
                     a.colour = a.sprite.getColor();
-                    a.sprite.setColor(new Color(a.colour.getRed(), a.colour.getGreen(), a.colour.getBlue(), 0));
+                    a.sprite.setColor(Misc.setAlpha(a.colour, 0));
                     hidden.add(a);
                 }
             }
@@ -228,13 +229,12 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
         }
 
         private void draw(ViewportAPI viewport) {
-            RockShader shader = RockShader.INSTANCE;
+            RockShader shader = RockShader.get();
             shader.begin(true);
             try {
                 for (Asteroid a : hidden) {
                     Vector2f at = a.entity.getLocation();
-                    shader.draw(a.rock.colour, a.rock.normal, at.x, at.y, a.radius * RockArt.EXTENT, a.entity.getFacing(),
-                            toLight.x, toLight.y, a.rock.material.gloss, a.colour,
+                    shader.draw(a.rock, at.x, at.y, a.radius, a.entity.getFacing(), toLight.x, toLight.y, a.colour,
                             viewport.getAlphaMult() * a.sprite.getAlphaMult() * a.colour.getAlpha() / 255f);
                 }
             } finally {
@@ -271,8 +271,7 @@ public class CombatAsteroids extends BaseEveryFrameCombatPlugin {
             if (location != null) {
                 for (CampaignTerrainAPI terrain : location.getTerrainCopy()) {
                     if (terrain.getPlugin() instanceof AsteroidFieldTerrainPlugin field && field.params != null) {
-                        float outside = Vector2f.sub(terrain.getLocation(), fleet.getLocation(), null).length()
-                                - field.params.bandWidthInEngine;
+                        float outside = Misc.getDistance(terrain, fleet) - field.params.bandWidthInEngine;
                         if (outside < nearest) {
                             nearest = outside;
                             material = RockArt.ofCluster(terrain.getId());

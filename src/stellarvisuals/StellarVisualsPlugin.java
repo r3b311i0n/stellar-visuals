@@ -42,7 +42,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         // The order counts: the game calls them one after the other
         add(StarRenderer.class, StarRenderer::new);
         StarRenderer stars = (StarRenderer) LunaCampaignRenderer.getRendererOfClass(StarRenderer.class);
-        add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars));
+        add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars.ringLight));
         add(StormRenderer.class, StormRenderer::new);
         add(JumpRenderer.class, JumpRenderer::new);
         if (!Global.getSector().getListenerManager().hasListenerOfClass(JumpScreen.class)) {

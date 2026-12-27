@@ -4,14 +4,10 @@ import java.awt.Color;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
-import java.util.Map;
 import java.util.Random;
-import java.util.WeakHashMap;
 
-import com.fs.starfarer.api.combat.CombatEntityAPI;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
-import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.util.vector.Vector2f;
 
 /** Chips and dust that come off asteroids in combat. They are only drawn: nothing can collide with them. */
@@ -41,7 +37,8 @@ final class RockDebris {
         Color colour;
     }
 
-    private static final class Damage {
+    /** What an asteroid lost since its last chip, and the time since its last puff of dust. */
+    static final class Damage {
         float loss = 0f;
         float sincePuff = SECONDS_BETWEEN_PUFFS;
     }
@@ -49,12 +46,9 @@ final class RockDebris {
     private final Random random = new Random(); // not the game's, so battles stay as they would be without us
     private final Deque<Bit> rocks = new ArrayDeque<>();
     private final Deque<Bit> puffs = new ArrayDeque<>();
-    private final Map<CombatEntityAPI, Damage> damage = new WeakHashMap<>();
 
     /** @param loss the share of the asteroid's hit points it lost since the last frame */
-    void hit(CombatEntityAPI asteroid, RockArt.Material material, Vector2f at, Vector2f velocityBefore, Vector2f velocity,
-             float radius, float loss) {
-        Damage d = damage.computeIfAbsent(asteroid, k -> new Damage());
+    void hit(Damage d, RockArt.Material material, Vector2f at, Vector2f velocityBefore, Vector2f velocity, float radius, float loss) {
         d.loss += loss;
 
         // The game doesn't say where a shot hit, but it pushes the asteroid away from there.
@@ -134,9 +128,6 @@ final class RockDebris {
     }
 
     void advance(float amount) {
-        for (Damage d : damage.values()) {
-            d.sincePuff += amount;
-        }
         advance(rocks, amount);
         advance(puffs, amount);
     }
@@ -181,17 +172,17 @@ final class RockDebris {
         if (rocks.isEmpty()) {
             return;
         }
-        if (!ShaderLib.areShadersAllowed() || !RockShader.INSTANCE.isUsable()) {
+        if (!RockShader.isUsable()) {
             renderFlat(viewport);
             return;
         }
-        RockShader shader = RockShader.INSTANCE;
+        RockShader shader = RockShader.get();
         shader.begin(true);
         try {
             for (Bit bit : rocks) {
                 if (viewport.isNearViewport(new Vector2f(bit.x, bit.y), bit.size * 2f)) {
-                    shader.draw(bit.rock.colour, bit.rock.normal, bit.x, bit.y, bit.size * RockArt.EXTENT, bit.angle,
-                            toLight.x, toLight.y, bit.rock.material.gloss, bit.colour, viewport.getAlphaMult() * alpha(bit));
+                    shader.draw(bit.rock, bit.x, bit.y, bit.size, bit.angle, toLight.x, toLight.y, bit.colour,
+                            viewport.getAlphaMult() * alpha(bit));
                 }
             }
         } finally {

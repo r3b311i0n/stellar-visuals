@@ -27,6 +27,7 @@ final class RingLight {
     /** After this long without a call, the game may have drawn the rings without us. */
     private static final long GAP_NANOS = 500_000_000L;
 
+    private List<PlanetAPI> gargantuas = List.of(); // those drawn in this frame
     private final Map<RingBandAPI, Color> originals = new IdentityHashMap<>();
     private Set<RingBandAPI> lastWarmed = Set.of();
     private long lastTime;
@@ -34,6 +35,7 @@ final class RingLight {
 
     /** @param gargantuas may be empty, which gives rings that were warm before their own light back */
     void warm(LocationAPI location, List<PlanetAPI> gargantuas) {
+        this.gargantuas = gargantuas;
         for (PlanetAPI star : gargantuas) {
             for (SectorEntityToken entity : location.getAllEntities()) {
                 if (entity instanceof RingBandAPI ring && surrounds(ring, star) && ring.getLightColor() != null) {
@@ -45,6 +47,11 @@ final class RingLight {
             }
         }
         refreshCache();
+    }
+
+    /** Whether rings around this star are drawn in warm light. Correct from the layer of the rings until the next frame. */
+    boolean isWarm(SectorEntityToken star) {
+        return star instanceof PlanetAPI && gargantuas.contains(star);
     }
 
     void restore() {

@@ -164,7 +164,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     }
 
     /** @param source counts if there is no weapon. Scripts can create shots without either */
-    private static boolean isAlien(WeaponSpecAPI spec, ShipAPI source) {
+    static boolean isAlien(WeaponSpecAPI spec, ShipAPI source) {
         for (String tag : BlastWatch.ALIEN) {
             if (spec != null ? spec.hasTag(tag) : source != null && source.getHullSpec().hasTag(tag)) {
                 return true;
@@ -396,7 +396,6 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     /** Moves glowing metal and dark spots to where their ships are now. Call it before anything is drawn. */
     void followShips() {
         try {
-            HitGlow.shrinkBeams(engine.getBeams());
             follow(fx.glow);
             follow(fx.soot);
         } catch (RuntimeException | LinkageError e) {

@@ -158,6 +158,11 @@ public final class FxPool {
         life[i] = 0f;
     }
 
+    /** For pools that are filled anew in every frame. */
+    void clear() {
+        alive = 0;
+    }
+
     boolean isVisible(int i) {
         return age[i] >= 0f && age[i] < life[i];
     }

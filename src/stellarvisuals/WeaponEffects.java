@@ -8,7 +8,7 @@ import com.fs.starfarer.api.combat.CombatEngineAPI;
 import com.fs.starfarer.api.combat.CombatEngineLayers;
 import com.fs.starfarer.api.combat.ViewportAPI;
 
-/** Moves and draws the hits and muzzle flashes of a battle. */
+/** Moves and draws the hits, muzzle flashes and the light at beams of a battle. */
 final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
 
     private static final CombatEngineLayers SMOKE = CombatEngineLayers.ABOVE_SHIPS_LAYER;
@@ -19,16 +19,19 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
     private final WeaponFx fx;
     private final HitListener hits;
     private final MuzzleWatch muzzles;
+    /** Null if the player has turned off flashes. */
+    private final BeamWatch beams;
     private final FxBatch batch = new FxBatch();
     private final int smokeTexture = texture("smoke");
     private final int lightTexture = texture("light");
 
-    WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits, MuzzleWatch muzzles) {
+    WeaponEffects(CombatEngineAPI engine, WeaponFx fx, HitListener hits, MuzzleWatch muzzles, BeamWatch beams) {
         this.engine = engine;
         this.fx = fx;
         this.hits = hits;
         this.muzzles = muzzles;
-        BattleLog.add(engine, () -> hits + ", " + muzzles + ", most particles at once: " + fx);
+        this.beams = beams;
+        BattleLog.add(engine, () -> hits + ", " + muzzles + (beams == null ? "" : ", " + beams) + ", most particles at once: " + fx);
     }
 
     private static int texture(String name) {
@@ -51,6 +54,9 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
         fx.zoom(engine.getViewport().getViewMult());
         fx.advance(amount);
         hits.advance(amount);
+        if (beams != null) {
+            beams.advance(amount);
+        }
     }
 
     @Override
@@ -71,6 +77,9 @@ final class WeaponEffects extends BaseCombatLayeredRenderingPlugin {
                 batch.drawLight(fx.flashes, lightTexture);
                 batch.drawLight(fx.glow.pool, lightTexture);
                 batch.drawLight(fx.sparks, lightTexture);
+                if (beams != null) {
+                    batch.drawLight(beams.look(), lightTexture);
+                }
             }
         } finally {
             batch.end();

@@ -26,7 +26,7 @@ import org.lwjgl.opengl.PixelFormat;
  *   effect = corona, neutron, blackhole, gargantua     star = yellow, white, blue, orange, red, brown, neutron, blackhole     zoom = visible half-width in star radii
  * or rocks:scene[:option], boom:hull:seconds:look[:option...], blast:projectile:seconds:look[:option...] or
  * engines:hull:state:look[:option...] or trails:scene:look[:option...] or hit:surface:weapon:seconds:look[:option...]
- * or beamhit:surface:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
+ * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
  * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...],
  * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts and Shields at the end.
@@ -85,6 +85,8 @@ public class ShaderPreview {
                 tiles.addAll(Hurts.tiles(arg));
             } else if (arg.startsWith("pop:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
                 tiles.addAll(Pops.tiles(arg));
+            } else if (arg.startsWith("beam:") && arg.split(":")[2].matches("strip|film[0-9]+")) {
+                tiles.addAll(Beams.tiles(arg));
             } else if (arg.startsWith("shield:") && arg.split(":")[2].matches("film[0-9]+")) {
                 tiles.addAll(Shields.film(arg));
             } else if (arg.matches("(flare|sun):[a-z]+:film.*")) {
@@ -110,7 +112,7 @@ public class ShaderPreview {
         ByteBuffer pixels = raw == null ? null : BufferUtils.createByteBuffer(TILE * TILE * 3);
         for (int i = 0; i < tiles.size(); i++) {
             String[] t = tiles.get(i).split(":");
-            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop").contains(t[0])) {
+            if (List.of("rings", "rocks", "boom", "blast", "engines", "trails", "hit", "beamhit", "beam", "muzzle", "hitload", "clouds", "storm", "giant", "city", "field", "flare", "sun", "hurt", "shield", "pop").contains(t[0])) {
                 switch (t[0]) {
                     case "giant" -> Giants.draw(t[1], List.of(t).subList(2, t.length));
                     case "city" -> Cities.draw(t[1], t[2], List.of(t).subList(3, t.length));
@@ -127,6 +129,7 @@ public class ShaderPreview {
                     case "engines" -> Engines.draw(t[1], t[2], t[3], List.of(t).subList(4, t.length));
                     case "hit" -> Weapons.hit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
                     case "beamhit" -> Weapons.beamHit(t[1], t[2], Float.parseFloat(t[3]), t[4], List.of(t).subList(5, t.length));
+                    case "beam" -> Beams.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hurt" -> Hurts.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "shield" -> Shields.draw(t[1], Float.parseFloat(t[2]), t[3], List.of(t).subList(4, t.length));
                     case "hitload" -> Weapons.battle(Float.parseFloat(t[1]), t[2], List.of(t).subList(3, t.length));
@@ -3751,7 +3754,7 @@ public class ShaderPreview {
                 smoke(fx);
             }
             if (!look.equals("only")) {
-                beam(json, x, y, width, fringe, core, look);
+                beam(json, x, y, width, fringe, core);
                 for (int tick = 0; !onShield && !hull && tick < Math.min(time, 1f) * 10f; tick++) { // the game's sparks at each step of damage
                     if (random.nextFloat() < 0.06f * damage / 10f) {
                         armourSpark(x, y, tick / 10f, random);
@@ -3764,7 +3767,7 @@ public class ShaderPreview {
         }
 
         /** Like BeamWeaponRay.render, with the glow at its end. Comes from the right, a little from above. */
-        static void beam(String json, float x, float y, float width, Color fringe, Color core, String look) throws Exception {
+        static void beam(String json, float x, float y, float width, Color fringe, Color core) throws Exception {
             String kind = Booms.find(json, "\"textureType\":\\s*\"?(\\w+)");
             GL11.glPushMatrix();
             GL11.glTranslatef(x, y, 0f);
@@ -3779,7 +3782,7 @@ public class ShaderPreview {
                 Rocks.corners(0f, -width / 2, 600f, width / 2, 0f, 0f, texels, 1f);
             }
             float glow = Blasts.number(json, "hitGlowRadius", 0f);
-            glow = stellarvisuals.WeaponFx.gameGlow(glow > 0f ? glow : 3f * width, share(look));
+            glow = glow > 0f ? glow : 3f * width;
             Booms.glow(2f * glow, 1f, fringe);
             Booms.glow(0.5f * glow, 1f, Color.WHITE);
             GL11.glPopMatrix();
@@ -3977,6 +3980,241 @@ public class ShaderPreview {
                 if (cells.length > at && cells[1].equals(id)) return cells[at];
             }
             throw new IllegalArgumentException("No weapon " + id);
+        }
+    }
+
+    /**
+     * A beam weapon that fires to the right: beam:weapon:seconds:look[:option...]. It starts to fire at 0 s. "strip" instead of the seconds
+     * makes one tile per moment in STRIP, "film4" four seconds for tools/film.sh.
+     *   weapon = file name in data/weapons, also the beam of a warhead such as gorgon_payload, or "many" for a dozen point defence weapons
+     *   look   = vanilla (the beam, the weapon's own glow picture, but not the light of GraphicsLib on the hull), ours, or before (with our
+     *            effects at the target, but nothing at the muzzle)
+     *   options = a number (pixels per unit), bright (in front of a nebula), onship, target (the beam hits the armour of a ship in the picture)
+     * MEASURE=300 in front prints the time per frame for 60 beams. Uses BeamGlow from the jar, so build first.
+     */
+    static class Beams {
+        static final List<String> STRIP = List.of("0.03", "0.1", "0.3", "0.7", "1.15", "1.5");
+        static final float DT = 1 / 60f;
+        /** @param places x and y of each barrel @param up seconds, like on, down and pause. For weapons that fire on and on, on is 0 */
+        record Gun(String name, String json, float[] places, float width, float up, float on, float down, float pause, float damage, Color fringe, Color middle) {
+            static final Map<String, Gun> known = new HashMap<>();
+
+            static Gun of(String name) throws Exception {
+                if (known.containsKey(name)) return known.get(name);
+                String json = Weapons.json("data/weapons/" + name + ".wpn"), id = Booms.find(json, "\"id\":\\s*\"(\\w+)\"");
+                Gun gun = new Gun(name, json, Booms.numbers(Booms.find(json, "\"turretOffsets\":\\s*\\[([^\\]]+)")), Blasts.number(json, "width", 10f), value(id, "chargeup"),
+                        value(id, "burst size"), value(id, "chargedown"), json.contains("\"skipIdleFrameIfZeroBurstDelay\":true") ? 0f : Math.max(1.01f * DT, value(id, "burst delay")), value(id, "damage/second"),
+                        Blasts.colour(json, "fringeColor", Color.WHITE), Blasts.colour(json, "coreColor", Color.WHITE));
+                known.put(name, gun);
+                return gun;
+            }
+
+            static float value(String id, String column) throws Exception {
+                return Float.parseFloat("0" + Weapons.cell(id, column));
+            }
+
+            /** From 0 to 1. Weapons that fire on and on do so for two seconds, then pause for one. */
+            float charge(float t) {
+                float lasts = on > 0f ? on : 2f - up, waits = on > 0f ? pause : 1f;
+                if (t < 0f) {
+                    return 0f;
+                }
+                t %= up + lasts + down + waits;
+                return t < up ? t / up : t < up + lasts ? 1f : Math.max(0f, down <= 0f ? 0f : 1f - (t - up - lasts) / down);
+            }
+
+            float beam(float t) {
+                boolean waits = json.contains("\"beamFireOnlyOnFullCharge\":true") && t % 3f < up;
+                return waits ? 0f : charge(t);
+            }
+
+            void feed(stellarvisuals.BeamGlow glow, Object owner, float x, float y, float t) {
+                float bright = beam(t);
+                for (int i = 0; bright > 0f && i < places.length / 2; i++) {
+                    int n = glow.feed(owner, i, width, bright, places.length / 2, fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f);
+                    if (n >= 0) {
+                        glow.place(n, x + places[2 * i], y + places[2 * i + 1], 0f, 1f);
+                    }
+                }
+            }
+
+            /** What our effects do at the target, a flank of the ship that Weapons uses. See atTarget. */
+            void burn(stellarvisuals.WeaponFx fx, float t) throws Exception {
+                float bright = beam(t);
+                for (int i = 0; bright > 0f && i < places.length / 2; i++) {
+                    fx.beam(Weapons.spot(Weapons.HIT_X, Weapons.HIT_Y - places[2 * i + 1], 0f, false), false, damage, width, bright, DT,
+                            fringe.getRed() / 255f, fringe.getGreen() / 255f, fringe.getBlue() / 255f);
+                }
+            }
+
+            /** The weapon with its glow. Twice, each time a little beside its place, see JitterRenderer. */
+            void picture(float x, float y, float t, Random random) throws Exception {
+                if (name.endsWith("_payload")) {
+                    String missile = Files.readString(core.resolve("data/weapons/proj/" + name.replace("_payload", "") + ".proj"));
+                    float[] size = Booms.numbers(Booms.find(missile, "\"size\":\\s*\\[([^\\]]+)"));
+                    Rocks.picture(core.resolve(Booms.find(missile, "\"sprite\":\\s*\"([^\"]+)")), x, y, size[0], size[1], -90f, Color.WHITE, 1f, false);
+                    return;
+                }
+                sprite("turretSprite", x, y, Color.WHITE, 1f, false);
+                if (json.contains("\"turretGlowSprite\"")) {
+                    Color glow = Blasts.colour(json, "glowColor", Color.WHITE);
+                    for (int i = 0; i < 2; i++) {
+                        sprite("turretGlowSprite", x + 4f * random.nextFloat() - 2f, y + 4f * random.nextFloat() - 2f, glow, charge(t) * glow.getAlpha() / 255f, true);
+                    }
+                }
+            }
+
+            void sprite(String key, float x, float y, Color colour, float alpha, boolean additive) throws Exception {
+                Path file = core.resolve(Booms.find(json, "\"" + key + "\":\\s*\"([^\"]+)"));
+                BufferedImage picture = ImageIO.read(file.toFile());
+                if (alpha > 0f) {
+                    Rocks.picture(file, x, y, picture.getWidth(), picture.getHeight(), -90f, colour, alpha, additive);
+                }
+            }
+
+            /** See BeamWeaponRay.render. */
+            void rays(float x, float y, float end, float t, boolean target) throws Exception {
+                float charge = beam(t), wide = width * charge, repeat = 128f * Blasts.number(json, "pixelsPerTexel", 5f);
+                for (int i = 0; charge > 0f && i < places.length / 2; i++) {
+                    float fromX = x + places[2 * i], fromY = y + places[2 * i + 1], length = end - fromX;
+                    for (boolean inner : new boolean[]{false, true}) {
+                        Color c = inner ? middle : fringe;
+                        Rocks.bind(Weapons.core(Booms.find(json, "\"textureType\":\\s*\"?(\\w+)"), inner));
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+                        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
+                        GL11.glColor4f(c.getRed() / 255f, c.getGreen() / 255f, c.getBlue() / 255f, charge * charge);
+                        float scroll = -t * Blasts.number(json, "textureScrollSpeed", 0f) / 128f;
+                        Rocks.corners(fromX, fromY - wide / 2, fromX + length, fromY + wide / 2, scroll, 0f, scroll + length / repeat, 1f);
+                    }
+                    if (target) {
+                        float glow = Blasts.number(json, "hitGlowRadius", 0f);
+                        glow = glow > 0f ? glow : 3f * wide;
+                        GL11.glPushMatrix();
+                        GL11.glTranslatef(fromX + length, fromY, 0f);
+                        Booms.glow(2f * glow, charge, fringe);
+                        Booms.glow(0.5f * glow, charge, middle);
+                        GL11.glPopMatrix();
+                    }
+                }
+            }
+        }
+
+        static List<String> tiles(String arg) {
+            return arg.contains(":strip:") ? STRIP.stream().map(time -> arg.replace(":strip:", ":" + time + ":")).toList() : Booms.tiles(arg);
+        }
+
+        /** 60 beams of a medium weapon at once. Counts the state, the drawing and the graphics card, until the frame is finished. */
+        static void measure(int light, int times) throws Exception {
+            var glow = new stellarvisuals.BeamGlow(100, 1f);
+            var batch = new stellarvisuals.FxBatch();
+            Object[] owners = new Object[60];
+            java.util.Arrays.setAll(owners, i -> new Object());
+            double sum = 0, worked = 0;
+            for (int frame = -100; frame < times; frame++) {
+                GL11.glFinish();
+                long start = System.nanoTime();
+                glow.advance(DT);
+                for (int i = 0; i < owners.length; i++) {
+                    int n = glow.feed(owners[i], 0, 20f, 1f, 1, 1f, 0.3f, 0.2f);
+                    glow.place(n, 40f * (i % 10) - 200f, 40f * (i / 10) - 100f, 0f, 1f);
+                }
+                batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+                batch.drawLight(glow.paint(), light);
+                batch.end();
+                worked += frame < 0 ? 0 : System.nanoTime() - start;
+                GL11.glFinish();
+                sum += frame < 0 ? 0 : System.nanoTime() - start;
+            }
+            System.out.printf(java.util.Locale.ROOT, "%.3f ms per frame, %.3f of them for the processor, for %d beams%n", sum / times / 1e6, worked / times / 1e6, owners.length);
+        }
+
+        interface Step {
+            void draw() throws Exception;
+        }
+
+        /** The ship in Weapons is hit on its right side. Here it is turned around, so that the beam from the left ends there. */
+        static void atTarget(float x, Step step) throws Exception {
+            GL11.glPushMatrix();
+            GL11.glTranslatef(x, 0f, 0f);
+            GL11.glRotatef(180f, 0f, 0f, 1f);
+            GL11.glTranslatef(-Weapons.HIT_X, -Weapons.HIT_Y, 0f);
+            step.draw();
+            GL11.glPopMatrix();
+        }
+
+        /** @param later seconds until it fires for the first time */
+        record Placed(Gun gun, float x, float y, float later) {
+        }
+
+        static void draw(String name, float time, String look, List<String> options) throws Exception {
+            boolean many = name.equals("many"), target = options.contains("target");
+            float zoom = many ? 1f : 2f;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (!option.matches("bright|onship|target|seed.*")) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            Random random = new Random(name.hashCode() + Math.round(60 * time));
+            List<Placed> guns = new ArrayList<>();
+            if (many) {
+                Random places = new Random(options.toString().hashCode());
+                String[] names = {"pdlaser", "pdburst", "irautolance", "lrpdlaser", "guardian", "taclaser"};
+                for (int i = 0; i < 12; i++) {
+                    guns.add(new Placed(Gun.of(names[i % names.length]), 130f * places.nextFloat() - 100f, 18f * (i - 5.5f), 0.5f * places.nextFloat()));
+                }
+            } else {
+                guns.add(new Placed(Gun.of(name), 0f, 0f, 0f));
+            }
+            var glow = new stellarvisuals.BeamGlow(100, Booms.STRENGTH);
+            var fx = new stellarvisuals.WeaponFx(new Random(name.hashCode()), Booms.STRENGTH);
+            fx.zoom(1f / zoom);
+            float end = target ? 0.55f * TILE / zoom : 1000f;
+            Booms.backdrop(zoom, options.contains("bright"));
+            if (!many) {
+                GL11.glTranslatef(-0.28f * TILE / zoom, 0f, 0f);
+            }
+            if (many || options.contains("onship")) {
+                var hull = Booms.hull("eagle");
+                Rocks.picture(hull.sprite(), -40f, 0f, hull.width(), hull.height(), -90f, Color.WHITE, 1f, false);
+            }
+            for (float t = -DT; t < time; t += DT) {
+                glow.advance(DT);
+                for (Placed p : guns) {
+                    p.gun().feed(glow, p, p.x(), p.y(), t + DT - p.later());
+                }
+                if (target && !look.equals("vanilla")) {
+                    fx.advance(DT);
+                    guns.get(0).gun().burn(fx, t + DT);
+                }
+            }
+            if (target) {
+                atTarget(end, () -> {
+                    if (look.equals("vanilla")) {
+                        Weapons.ship();
+                    } else {
+                        Weapons.ship(fx, time, false);
+                        Weapons.smoke(fx);
+                    }
+                });
+            }
+            for (Placed p : guns) {
+                p.gun().picture(p.x(), p.y(), time - p.later(), random);
+            }
+            for (Placed p : guns) {
+                p.gun().rays(p.x(), p.y(), end, time - p.later(), target);
+            }
+            if (target && !look.equals("vanilla")) {
+                atTarget(end, () -> Weapons.light(fx));
+            }
+            if (look.equals("ours")) {
+                int light = Booms.sheet("light");
+                var batch = new stellarvisuals.FxBatch();
+                batch.begin(-1e4f, -1e4f, 2e4f, 2e4f, 1f);
+                batch.drawLight(glow.paint(), light);
+                batch.end();
+                if (Integer.getInteger("measure", 0) > 0) {
+                    measure(light, Integer.getInteger("measure"));
+                }
+            }
         }
     }
 

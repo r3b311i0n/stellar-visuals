@@ -11,8 +11,9 @@ import lunalib.lunaSettings.LunaSettings;
 import org.apache.log4j.Logger;
 
 /**
- * Adds sparks, smoke and glowing metal to hits, and flashes to the muzzles of guns. HitListener and MuzzleWatch say when,
- * WeaponFx how they look, and WeaponEffects draws them. HitGlow makes room for them.
+ * Adds sparks, smoke and glowing metal to hits, flashes to the muzzles of guns, and light where beams leave their weapons.
+ * HitListener, MuzzleWatch and BeamWatch say when, WeaponFx and BeamGlow how they look, and WeaponEffects draws them. HitGlow
+ * makes room for them.
  */
 public class CombatWeapons extends BaseEveryFrameCombatPlugin {
 
@@ -31,11 +32,12 @@ public class CombatWeapons extends BaseEveryFrameCombatPlugin {
             return;
         }
         Double setting = LunaSettings.getDouble(StellarVisualsPlugin.MOD_ID, "svfx_weaponStrength");
-        WeaponFx fx = new WeaponFx(new Random(), setting == null ? 1f : setting.floatValue());
+        float strength = setting == null ? 1f : setting.floatValue();
+        WeaponFx fx = new WeaponFx(new Random(), strength);
         try {
             HitListener hits = new HitListener(engine, fx);
             MuzzleWatch watch = new MuzzleWatch(engine, fx);
-            engine.addLayeredRenderingPlugin(new WeaponEffects(engine, fx, hits, watch));
+            engine.addLayeredRenderingPlugin(new WeaponEffects(engine, fx, hits, watch, flashes ? new BeamWatch(engine, strength) : null));
             // Only now, so nothing is collected that can't be drawn
             if (impacts) {
                 engine.getListenerManager().addListener(hits);

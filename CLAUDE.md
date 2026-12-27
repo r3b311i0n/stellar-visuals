@@ -307,4 +307,4 @@ Of the other installed mods, only these are relevant:
 - **Trailer Moments**: a data-only trail mod, useful as an example. Trails merge by trail ID, not projectile, so adding one to a projectile it already covers will probably show both. Skip those projectiles or reuse its trail ID.
 
 ## Release
-Leave `CLAUDE.md`, `.claude/`, `build/`, `build.ps1` and `tools/` out of the zip. Before the first release, set `author` in `mod_info.json` and add a `.version` file, listed in `data/config/version/version_files.csv`, once there is a download URL.
+Leave `CLAUDE.md`, `.claude/`, `build/`, `build.ps1`, `docs/` (pictures of the README, made by `tools/readme_media.sh`) and `tools/` out of the zip. Before the first release, add a `.version` file, listed in `data/config/version/version_files.csv`, once there is a download URL.

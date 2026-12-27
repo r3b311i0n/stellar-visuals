@@ -299,7 +299,7 @@ Of the other installed mods, only these are relevant:
 - **MagicLib** (source in its `src/`): `MagicTrailPlugin`, `MagicRender`, `MagicLensFlare`. Projectile trails need only `data/config/modFiles/magicTrail_data.csv`.
 - **GraphicsLib** (mod ID `shaderLib`, docs in `jars/javadoc`, CSV columns in `data/lights/README.txt`): lights, ripples, shaders. For our own light CSVs, call `ShaderLib.init()`, then `LightData.readLightDataCSV(path)` in `onApplicationLoad`.
 - **LazyLib**: math and vector helpers.
-- **LunaLib** (mod ID `lunalib`, source in `src/`): campaign renderers (`LunaCampaignRenderingPlugin`; after a jump the game draws the system before their first call) and the in-game settings menu (`data/config/LunaSettings.csv`).
+- **LunaLib** (mod ID `lunalib`, source in `src/`): campaign renderers (`LunaCampaignRenderingPlugin`; after a jump the game draws the system before their first call) and the in-game settings menu (`data/config/LunaSettings.csv`). Never write a percent sign there: LunaLib formats the texts, and "70% flux" ended the game when the menu opened (2026-12-27).
 - **Unknown Skies** (mod ID `US`, source in `src/`): required, and we build on it. On a new game it gives many generated stars its own surface, clouds and halo, stored per star in the save. Never use one of its textures as a type default in our `planets.json`, or stars using that texture lose it from the save.
 - **Trailer Moments**: a data-only trail mod, useful as an example. Trails merge by trail ID, not projectile, so adding one to a projectile it already covers will probably show both. Skip those projectiles or reuse its trail ID.
 

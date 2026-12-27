@@ -1,6 +1,6 @@
 # Stellar Visuals
 
-A [Starsector](https://fractalsoftworks.com/) mod that redraws stars, planets, space and combat effects. It is purely cosmetic: damage, range, speed, AI and economy stay exactly as they are, and you can remove it in the middle of a campaign.
+A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, planets, space and combat effects.
 
 ![A yellow star without and with Stellar Visuals](docs/images/star-surfaces.webp)
 
@@ -9,7 +9,6 @@ A [Starsector](https://fractalsoftworks.com/) mod that redraws stars, planets, s
 - [What stays the same](#what-stays-the-same)
 - [Installation](#installation)
 - [Settings](#settings)
-- [Building from source](#building-from-source)
 
 ## Features
 
@@ -82,7 +81,7 @@ The game's flares are stretched streaks that get brighter and fade. Now gas clim
 
 *Drawn today by the game.*
 
-Instead of a still purple glow, a disc of gas swirls around the hole. 1 to 3 black holes per game are white-gold like the one in the film *Interstellar*. You can also choose one look for all of them. The map icons match the new look.
+Instead of a still purple glow, a disc of gas swirls around the hole. 1 to 3 black holes per game are white-gold like Gargantua in the film *Interstellar*. You can also choose one look for all of them. The map icons match the new look.
 
 ![Black holes without and with Stellar Visuals](docs/images/black-holes.webp)
 
@@ -285,18 +284,6 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 | Have the static at jumps back | Turn off **Fly Through the Wormhole** |
 
 The new pictures of stars, nebula and hyperspace clouds, rings and map icons have no switch.
-
-For comparison, on the test computer at 1920x1080 a boiling star takes 0.2 ms per frame from afar and up to 1.8 ms if it fills the screen. A large solar flare close up takes up to 4 ms, and ten capital ships that explode at once take 5 ms. At 60 frames per second, a frame has 16.7 ms.
-
-## Building from source
-
-The folder has to be inside `Starsector/mods`, together with the required mods. Close the game, then run:
-
-```
-powershell -ExecutionPolicy Bypass -File build.ps1
-```
-
-It uses the Java that comes with the game. `tools/preview.sh` draws every effect without starting the game, and `tools/readme_media.sh` makes the pictures on this page.
 
 ## Author
 

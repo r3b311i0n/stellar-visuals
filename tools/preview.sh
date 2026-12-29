@@ -21,6 +21,7 @@
 # Magnetic fields: tools/preview.sh out.png field:air:strip:vanilla field:air:strip:ours field:barad:5:ours:0.45:storm field:star:5:ours:0.33:storm field:balar:5:ours:0.7:aurora field:mazalot:5:ours:1.4:aurora1.0:from110:h0.3 (tools/check_fields.py measures them)
 # Solar flares: tools/preview.sh out.png flare:yellow:16:vanilla flare:yellow:16:ours flare:askonia:16:ours:largest:s0.3:falling flare:white:16:ours:small:1.5 (tools/check_flares.py measures them)
 # Star surfaces: tools/preview.sh out.png sun:yellow:8:vanilla sun:yellow:8:ours sun:red:8:ours:picture-svfx_star_red_giant_2.jpg:1
+# Neutron stars with their beams: tools/preview.sh out.png pulsar:200:5:game pulsar:200:5:ours pulsar:236:5:ours:1.1:at83
 # Shields: tools/preview.sh out.png shield:eagle:5:vanilla shield:eagle:5:ours shield:wolf:0:ours:flux0.95:bright shield:eagle:2.1:ours:struck:3:edge shield:eagle:1.62:ours:overloads (tools/film.sh makes films of them)
 # Jumps: tools/preview.sh out.png jump:transverse:strip:vanilla jump:transverse:strip:ours jump:point:1:ours:large:0.5 jump:gate:3:ours jump:arrive:0.6:ours jump:screen:1.6:ours (tools/film.sh makes films of them)
 # Black holes with their sky: tools/preview.sh out.png hole:purple:5:game hole:purple:5:straight hole:purple:5:ours hole:gargantua:2:ours:flies:sky-US_background134n:0.5 (tools/film.sh makes films of them)

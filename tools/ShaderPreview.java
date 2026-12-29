@@ -29,8 +29,8 @@ import org.lwjgl.opengl.PixelFormat;
  * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
  * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...]
- * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...],
- * see Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
+ * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...] or pulsar:radius:seconds:look[:option...],
+ * see Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -127,7 +127,7 @@ public class ShaderPreview {
             case "shield", "hole" -> moments(arg, null, i -> i / 30f);
             case "engines" -> Engines.tiles(arg);
             case "jump" -> Jumps.tiles(arg);
-            case "flare", "sun" -> Flares.tiles(arg);
+            case "flare", "sun", "pulsar" -> Flares.tiles(arg);
             case "hit", "muzzle" -> Weapons.tiles(arg);
             default -> List.of(arg);
         };
@@ -153,6 +153,7 @@ public class ShaderPreview {
             case "giant" -> Giants.draw(t[1], options(t, 2));
             case "city" -> Cities.draw(t[1], t[2], options(t, 3));
             case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "pulsar" -> Pulsars.draw(Float.parseFloat(t[1]), Float.parseFloat(t[2]), t[3], options(t, 4));
             case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "field" -> Fields.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], options(t, 4)).draw();
@@ -2244,6 +2245,97 @@ public class ShaderPreview {
                 halo(star);
                 GL11.glPopMatrix();
             }
+        }
+    }
+
+    /**
+     * A neutron star with all that the game draws around it, its corona and its two beams: pulsar:radius:seconds:look[:option...]
+     * The scenes neutron:neutron and game:neutron leave both out.
+     *   radius = of the star in units, the game makes them 150 to 250
+     *   look  = game (nothing of ours), ours
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), at30 (where a beam points), spin-1.5 (degrees per second, the game's
+     *             turn by -1 to -2), seed3 (another moment), nobeam,
+     *             sky-US_background153 (another sky, as for black holes)
+     */
+    static class Pulsars {
+        static void draw(float radius, float time, String look, List<String> options) throws Exception {
+            boolean game = look.equals("game");
+            if (!game && !look.equals("ours")) throw new IllegalArgumentException("Unknown look " + look);
+            Star star = game ? gameStar("neutron") : star("neutron");
+            float zoom = 0.33f, at = 30, spin = -1.5f;
+            String sky = null;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.matches("at-?[0-9.]+")) at = Float.parseFloat(option.substring(2));
+                else if (option.matches("spin-?[0-9.]+")) spin = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("sky-")) sky = option.substring(4);
+                else if (option.matches("seed[0-9]+")) time += 50 * Integer.parseInt(option.substring(4));
+                else if (!option.equals("nobeam")) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            float now = time;
+            Rocks.view(zoom);
+            if (sky == null) Rocks.sky(zoom); else Holes.sky(sky, zoom, 1f, 0f, 0f, 1);
+            sunPrograms();
+            if (!game) scaled(radius, () -> effect(shader("star", "neutron", true), star, now, extent("neutron", false), false));
+
+            // Planet.render3d, see Suns
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            Giants.smooth(game ? gamePicture("neutron") : mod.resolve("graphics/svfx/stars/svfx_star_neutron.jpg"));
+            GL11.glColor4f(1, 1, 1, 1);
+            Giants.sphere(radius, 0, 0, 90 + 3 * time);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            scaled(radius, () -> band(star));
+            if (!game) scaled(radius, () -> effect(shader("star", "neutron", true), star, now, extent("neutron", true), true));
+
+            // StarSystemGenerator.setPulsarIfNeutron: a corona of 300 units and beams 100 times as long as the radius
+            Color tint = star.tint();
+            if (!game) scaled(radius, () -> effect(shader("star", "haze", true), star, now, 1 + 300 / radius, false));
+            else Flares.vanilla(radius + 50, radius + 300, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 25), null, 1, 0, null, time, false);
+            if (!options.contains("nobeam")) beams(radius, radius * 101, at + spin * time, time, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 200));
+            GL11.glEnable(GL11.GL_BLEND);
+            scaled(radius, () -> halo(star));
+        }
+
+        static void scaled(float radius, Drawing drawing) throws Exception {
+            GL11.glPushMatrix();
+            GL11.glScalef(radius, radius, 1);
+            drawing.draw();
+            GL11.glPopMatrix();
+        }
+
+        /** The game's own class draws them, with the answers of PulsarBeamTerrainPlugin. */
+        static void beams(float radius, float far, float at, float time, Color color) throws Exception {
+            Path picture = core.resolve("graphics/fx/beam_pulsar.png");
+            var sprite = (com.fs.starfarer.api.graphics.SpriteAPI) java.lang.reflect.Proxy.newProxyInstance(Pulsars.class.getClassLoader(),
+                    new Class<?>[] {com.fs.starfarer.api.graphics.SpriteAPI.class}, (self, method, args) -> switch (method.getName()) {
+                        case "bindTexture" -> {
+                            Giants.smooth(picture);
+                            yield null;
+                        }
+                        case "getTextureWidth", "getTextureHeight" -> 1f;
+                        case "getWidth" -> 512f;
+                        case "getHeight" -> 256f;
+                        default -> throw new UnsupportedOperationException(method.getName());
+                    });
+            for (int side = 0; side < 2; side++) {
+                var renderer = new com.fs.starfarer.api.impl.campaign.terrain.PulsarRenderer(new com.fs.starfarer.api.impl.campaign.terrain.PulsarRenderer.PulsarRendererDelegate() {
+                    public float getPulsarInnerRadius() { return radius; }
+                    public float getPulsarOuterRadius() { return far; }
+                    public float getPulsarInnerWidth() { return radius; }
+                    public float getPulsarOuterWidth() { return far; }
+                    public org.lwjgl.util.vector.Vector2f getPulsarCenterLoc() { return new org.lwjgl.util.vector.Vector2f(); }
+                    public Color getPulsarColorForAngle(float angle) { return color; }
+                    public com.fs.starfarer.api.graphics.SpriteAPI getPulsarTexture() { return sprite; }
+                    public com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil getPulsarBlocker() { return null; }
+                    public float getPulsarScrollSpeed() { return 50; }
+                });
+                renderer.setCurrAngle(at + 180 * side);
+                renderer.advance(time);
+                renderer.render(1f);
+            }
+            GL11.glColor4f(1, 1, 1, 1);
         }
     }
 

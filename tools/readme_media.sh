@@ -110,7 +110,7 @@ clip star-kinds 320 film "Red giant|White star|Brown dwarf" sun:red:film4:ours:r
 clip solar-flares 480 film "$BOTH" flare:yellow:film6x6:game:life18 flare:yellow:film6x6:ours:life18
 HOLE=0.2:size0.25:flies10@2:past0:sky-US_background142
 clip black-holes 320 film "$WITHOUT|With, most black holes|With, a rare Gargantua" hole:purple:film4:game:$HOLE hole:purple:film4:ours:$HOLE hole:gargantua:film4:ours:$HOLE
-clip neutron-stars 480 0:4 "$BOTH" game:neutron:{}:4.6 neutron:neutron:{}:4.6
+clip neutron-stars 480 0:4 "$BOTH" pulsar:200:{}:game:0.4 pulsar:200:{}:ours:0.4
 
 # Planets
 still giants 5 240 down "$WITHOUT|With Stellar Visuals" giant:gas_giant giant:US_gas_giantB giant:ice_giant giant:US_gas_giant giant:US_fluorescent \

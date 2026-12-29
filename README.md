@@ -18,7 +18,7 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 - Moving coronas and arcs of gas at the edge of stars
 - Solar flares that erupt, curl and tear apart
 - Black holes with a swirling disc, and 1 to 3 rare golden "Gargantuas" per game
-- Neutron stars with a crust and flickering beams of light
+- Neutron stars with a glowing crust
 
 **Planets**
 - Gas and ice giants in many looks instead of one per type, with drifting clouds and a few great storms
@@ -92,7 +92,7 @@ They also bend the light of the sky behind them, so stars and clouds of gas stre
 
 *Drawn today by the game.*
 
-The plain white ball has a blue-white crust, and thin beams of light flicker around it.
+The plain white ball has a blue-white crust with fine, glowing cracks. Instead of the rays around it, a smooth haze shows where the star harms your fleet.
 
 ![A neutron star without and with Stellar Visuals](docs/images/neutron-stars.webp)
 

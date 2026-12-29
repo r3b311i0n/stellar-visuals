@@ -62,6 +62,11 @@ final class StarLooks {
         return pick(star.getSpec(), false, null) == Look.CORONA;
     }
 
+    /** Whether it is a neutron star that we draw. */
+    static boolean isNeutron(PlanetAPI star) {
+        return pick(star.getSpec(), false, null) == Look.NEUTRON;
+    }
+
     /** Whether the star still has the picture of its type, and that is one of ours. */
     static boolean hasOurPicture(PlanetSpecAPI spec) {
         PlanetSpecAPI type = typeDefault(spec);

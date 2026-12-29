@@ -12,14 +12,16 @@ import com.fs.starfarer.api.impl.campaign.terrain.StarCoronaTerrainPlugin;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * Draws solar flares and the wide, faint coronas of normal stars. Where they are, when flares come and what they do to fleets stays the game's and
- * is only read. The bright corona close to the star is drawn by StarRenderer.
+ * Draws solar flares and the wide, faint coronas of normal stars, and a smooth haze in place of the rays that the game draws around neutron stars.
+ * Where they are, when flares come and what they do to fleets stays the game's and is only read. The bright corona close to the star is drawn by
+ * StarRenderer.
  */
 public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
 
     private static final String NAME = "Coronas and solar flares";
 
     private static final LazyShader<FlareRing> RING = new LazyShader<>(() -> load(NAME, "svfx_flare.vert", "svfx_flare.frag"), FlareRing::new);
+    private static final LazyShader<StarShader> HAZE = new LazyShader<>(() -> load("Neutron stars", "svfx_star.vert", "svfx_haze.frag"), StarShader::new);
 
     private boolean drawn = true;
 
@@ -54,9 +56,18 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
             }
             StarCoronaTerrainPlugin corona = (StarCoronaTerrainPlugin) terrain.getPlugin();
             SpriteAPI strip = corona.getAuroraTexture();
+            if (strip == null || corona.getParams() == null || !(corona.getParams().relatedEntity instanceof PlanetAPI star)) {
+                continue;
+            }
+            if (StarLooks.isNeutron(star)) {
+                // The game's have no flares. Ours couldn't show any, and they harm fleets
+                if (corona.getParams().flareProbability <= 0f && HAZE.get() != null) {
+                    replace(corona, strip, viewport.isNearViewport(corona.getAuroraCenterLoc(), corona.getAuroraOuterRadius()));
+                }
+                continue;
+            }
             // Stars of other mods have the same class
-            if (strip == null || corona.getParams() == null || !(corona.getParams().relatedEntity instanceof PlanetAPI star) || !StarLooks.isNormal(star)
-                    || RING.get() == null) {
+            if (!StarLooks.isNormal(star) || RING.get() == null) {
                 continue;
             }
             Flare flare = active(corona.getFlareManager());
@@ -81,6 +92,12 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
     @Override
     void draw(StarCoronaTerrainPlugin corona, ViewportAPI viewport) {
         PlanetAPI star = (PlanetAPI) corona.getParams().relatedEntity;
+        if (StarLooks.isNeutron(star)) {
+            Vector2f middle = corona.getAuroraCenterLoc();
+            HAZE.get().draw(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius() / star.getRadius(), false, star.getSpec().getCoronaColor(),
+                    0f, 0, viewport.getAlphaMult() * strength);
+            return;
+        }
         Flare flare = active(corona.getFlareManager());
         FlareRing.Flare gas = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(),
                 flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));

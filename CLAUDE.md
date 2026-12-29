@@ -30,7 +30,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Black holes with their sky: `hole:purple:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Black holes with their sky: `hole:purple:5:ours`. Neutron stars with their beams: `pulsar:200:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
 
 `tools/readme_media.sh` makes the pictures and clips of `README.md` (`docs/images`). Run it with the names of those an effect appears in after changing its look (`bash tools/readme_media.sh storms`). In the scenes `sun`, `flare`, `storm` and `jump`, `vanilla` still has our star or our clouds, for fair comparisons of one effect. Use `game` (also `game:blackhole:5:4.6`) for the game without anything of ours.
 
@@ -131,6 +131,18 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Preview: `sun:yellow:8:ours`, with `vanilla` for the still picture, `picture-svfx_star_red_giant_2.jpg`, `us-Yellow_2` for one of Unknown Skies, `tilt20`, films with `film12`. `SURFACE=file` tries another shader, `STARS=folder` other pictures.
 - Cost on the test computer at 1920x1080: 0.2 ms for a yellow star at the farthest zoom, up to 1.8 ms if one fills the whole screen, about the same for white and blue ones, 0.5 ms for brown ones.
 
+## Neutron stars
+`svfx_neutron.frag` draws a tight glow with a shimmer around our crust (`svfx_star_neutron.jpg`), as glare. `svfx_haze.frag` draws a smooth haze farther out, through `FlareRenderer`.
+- Chosen by the user on 2026-12-29: **no rays on all sides**, real neutron stars have none, the magnetic field lets gas escape only at the poles. A smooth haze (`0.10`, a version a quarter brighter was turned down) and a thin bright edge instead of a thick white ring. Three finished drafts with field lines, trapped gas or a spiral wind, hot spots and streams into the game's beams were turned down.
+- **The game draws faint rays of its own**, from 50 to 300 units above the surface: a `StarCoronaTerrainPlugin` that marks where fleets are harmed. The haze takes their place, so it has to reach exactly as far, gets weaker as evenly as the harm does, and must never be fainter on average. The same class hides the rays and draws the haze, so they come back together if anything fails. Neutron stars with flares (other mods) keep the game's look.
+- The setting is that of solar flares, below 0.3 the rays come back.
+- Most of the white ring is the game's own edge band, so `atmosphereColor` in `planets.json` makes that weaker. At 50 instead of 110 the star looks cut out.
+- Every neutron star the game makes is a pulsar. Its two beams belong to the game and are a danger zone: never change their look or speed (one turn takes 3 to 6 minutes).
+- Known limit: the haze has no gap behind a planet, where the corona does no harm.
+- Light compared with the game's: 2.7 times up to 1.5 radii, 1.2 times up to 2.5, the star itself 76%.
+- Judge them with `pulsar:200:5:ours` beside `pulsar:200:5:game`, which has the corona and beams of the game's own classes. `neutron:neutron` and `game:neutron` leave them out, which misled the user once.
+- After every change: `python tools/check_haze.py` (3 seconds, also after a game update), then `python tools/check_flash.py pulsar:200:ours` (at 0%).
+
 ## Solar flares and coronas
 `FlareRenderer` draws the wide, faint corona and the flares of normal stars, `FlareRing` holds the rules and the mesh, `svfx_flare.frag` the look. `StripRenderer` hides the game's strips, for magnetic fields too. The bright corona close to the star and the prominences are still `StarRenderer`. `FlareRing` is shared with the preview tool and must not import game classes.
 - Chosen by the user on 2026-12-26 as the most realistic of two finished drafts: "Eruption", torn, curling clouds of gas. Earlier drafts looked like slices of cake (straight sides, a clean arc at the end), brushes or combed hair, look for those after every change, on small flares and white stars too.
@@ -142,7 +154,7 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Its life, as the user asked for a better animation: fire at the edge of the star, gas climbs behind a torn front (`climb`), streams in surges, tears off at the star (`tail`), drifts away, grows, dissolves and gets redder. The way the gas is thrown (`thrown`) depends on `age`, so it fits flares of any duration. Only brightening and dimming a finished cloud looked dead. The light ebbs from the turning point on without a halt: large flares once kept nearly half of it until the last moments and then seemed to be switched off.
 - Gas that moves fast makes fine detail flicker. Small flares at zoom 2 on blue stars had more than three flashes a second on 63% of the worst window (WCAG 2.3.1 allows 25%). Slower gas hardly helped, long strands instead of flakes did (`small` in the shader): now at most 5% for small flares and 21% for large yellow ones at normal speed. While the campaign is sped up, the gas keeps its normal speed (`FlareRenderer.advance` counts one step per frame) and only the life of the flare gets faster, or it would be up to 41%. That way it is at most 23%, both at zoom 2. Measure again after making gas faster, finer or brighter: `python tools/check_flicker.py` (40 seconds, the worst flares found so far).
 - Large flares on white stars get more light from the haze and less from the gas, or they are plain white (`pale`).
-- Only exactly `StarCoronaTerrainPlugin` on stars with our normal look (`StarLooks.isNormal`). Black holes, neutron stars and other mods' stars keep the game's strip.
+- Only exactly `StarCoronaTerrainPlugin` on stars with our normal look (`StarLooks.isNormal`). Black holes and other mods' stars keep the game's strip, neutron stars get a haze (see Neutron stars).
 - Preview: `flare:yellow:5:ours`, with `vanilla` for the game's, `small`, `largest`, `s0.3:falling`, and films of a whole life: `flare:yellow:film10x4:ours:life20`. Stills hide the worst faults, judge flares in motion.
 - The animation begins again after 11560 s, twice `StarShader.TIME_PERIOD`. Whatever multiplies `p.y`, `a.y` or `flow` in the shader has to be a multiple of 0.5, or flares jump then. Speeds that are multiples of 0.05 are not enough: 0.15 only loops over the double period.
 - The side of a planet's shadow runs almost along the rays, so it has to fade across them, over 3 degrees (`SOFT` in `FlareRing`).

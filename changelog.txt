@@ -1,6 +1,7 @@
 Version 0.22.0
 
 - Black holes bend the light of the sky behind them (new setting: Bent Starlight)
+- Neutron stars have a smooth haze instead of rays on all sides, and a thinner bright edge
 
 Version 0.21.0
 

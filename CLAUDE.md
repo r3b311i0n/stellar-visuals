@@ -30,7 +30,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Black holes with their sky: `hole:purple:5:ours`. Jumps: `jump:transverse:5:ours:1.5`.
 
 `tools/readme_media.sh` makes the pictures and clips of `README.md` (`docs/images`). Run it with the names of those an effect appears in after changing its look (`bash tools/readme_media.sh storms`). In the scenes `sun`, `flare`, `storm` and `jump`, `vanilla` still has our star or our clouds, for fair comparisons of one effect. Use `game` (also `game:blackhole:5:4.6`) for the game without anything of ours.
 
@@ -40,6 +40,20 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 1. Enable Stellar Visuals in the launcher (needs LazyLib, MagicLib, GraphicsLib, LunaLib, Unknown Skies).
 2. In `starsector.log` (expected in `starsector-core`), look for `Stellar Visuals <version> loaded`, then one line per star type with the texture and corona that won after all mods merged. `svfx_*.frag loaded` appears the first time each effect is drawn.
 3. Check the effect on screen. Compiling is not proof that a visual works.
+
+## Black holes bend the sky
+`StarRenderer.bendSky` asks which holes, `LensBatch` and `svfx_lens.frag` draw. `ScreenCopy` holds the copy of the screen, for jumps too. `LensBatch` and `ScreenCopy` are shared with the preview tool and must not import game classes.
+- Chosen by the user on 2026-12-29: **only the sky** bends, never dust, clouds, planets or fleets, or they would appear beside their real place. Of three drafts "B, clear": what lies right behind the hole becomes a ring (`RING`) at 2.8 radii, just outside the bright part of the disc. At 2.0 the disc hid it, at 3.8 it competed with the disc.
+- So it has to happen on `TERRAIN_1`, while only the sky is on the screen. The clouds of nebulas come on `TERRAIN_2`, and they show where fleets are slowed and hidden.
+- Only black holes with our disc (`hasDisc`), and not their small copies in hyperspace, where clouds cover most of the sky.
+- The picture of the sky and its three layers of points don't get larger with the zoom, the hole does. The picture stands still on the screen, the points move with 1, 1/2 and 1/4 of the fleet's speed.
+- Beyond the edge of the screen the copy is mirrored, smaller versions of it (mipmaps) keep stars from flickering where the sky is pressed together. The bending ends at 12 radii (`EXTENT`), nothing changes beyond that.
+- Thin bright circles at `RING` are right: a star exactly behind the hole looks like that.
+- **The sky inside the ring is dimmed to 0.45 (`INSIDE`).** All of the sky is pressed together there. At full brightness, and brighter still at the ring as in the draft, its points streaming over the disc flickered far more in flight than an unbent sky (purple 37 instead of 20%, Gargantua 96 instead of 54%, normal speed, zoom 2). Blurring helped less and wiped out the stars.
+- After every change: `python tools/check_holes.py` (3 seconds: which holes, how far, settings, errors), then in flight, both looks at the same time (40 seconds): `python tools/check_flash.py hole:purple:straight:flies40@1.5:past200:sky-US_background142 hole:purple:ours:flies40@1.5:past200:sky-US_background142`, the same with `gargantua` and `sky-US_background118n`. `ours` has to stay below `straight`: now 31 against 43% and 32 against 38%. One of the twelve scenes measured was higher (Gargantua, `sky-US_background158`, `flies20@1.5:past0`, zoom 2: 42 against 36%).
+- Known fault, older than the bending: the disc itself is above the limit of 25% when a fleet flies past, the game without us is at 0%. The option `follow` keeps the hole in the middle and hides that, so never judge flicker with it alone.
+- Preview: `hole:purple:5:ours:sky-US_background142`, with `straight` for our disc before a sky that isn't bent, `game` for the game without us, `gargantua`, `two`, `at-480,300`, `film5:ours:flies20@2.5:past250`. `LENS=file` tries another shader. Try dark and colourful skies.
+- Cost on the test computer at 1440x1440: 0.14 to 0.18 ms for each hole in view.
 
 ## Black holes without the animated disc
 `planets.json` weakens the game's purple halo and edge band, or they would drown our disc. `HoleGlow` draws the missing part wherever the disc isn't drawn: in star systems with the setting off, without shaders or if a shader failed, and always for the small copies that mark gravity wells in hyperspace (`JumpPoint.render`). There a Gargantua is gold while it is gold in its system, everything else purple. Change its two weak colours together with `planets.json`.

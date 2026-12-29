@@ -35,7 +35,8 @@ def run_test(name):
         if run.returncode:
             return False, run.stdout + run.stderr
         run = subprocess.run([os.path.join(JAVA, "java"), "-Xmx256m", "-Dcom.fs.starfarer.settings.paths.logs=" + folder, "-XX:+UnlockDiagnosticVMOptions",
-                              "-XX:-BytecodeVerificationRemote", "-cp", os.pathsep.join([folder, jars]), "stellarvisuals." + name],
+                              "-XX:-BytecodeVerificationRemote", "-Dmod=" + MOD, "-Djava.library.path=" + os.path.join(CORE, "native", "windows"),
+                              "-cp", os.pathsep.join([folder, jars]), "stellarvisuals." + name],
                              cwd=folder, capture_output=True, text=True, errors="replace")
     lines = [line[2:] for line in run.stdout.splitlines() if line.startswith("> ")]  # all others are the log
     fine = not run.returncode and bool(lines) and lines[-1].endswith(" 0 wrong")

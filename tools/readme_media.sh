@@ -108,7 +108,8 @@ clip star-surfaces 480 film "$BOTH" sun:yellow:film4:game:radius600 sun:yellow:f
 clip star-unknown-skies 480 film "$BOTH" sun:orange:film4:game:us-CustomOrange:radius600 sun:orange:film4:ours:us-CustomOrange:radius600
 clip star-kinds 320 film "Red giant|White star|Brown dwarf" sun:red:film4:ours:radius400 sun:white:film4:ours:radius400 sun:brown:film4:ours:radius400
 clip solar-flares 480 film "$BOTH" flare:yellow:film6x6:game:life18 flare:yellow:film6x6:ours:life18
-clip black-holes 320 0:4 "$WITHOUT|With, most black holes|With, a rare Gargantua" game:blackhole:{}:4.6 blackhole:blackhole:{}:4.6 gargantua:blackhole:{}:4.6
+HOLE=0.2:size0.25:flies10@2:past0:sky-US_background142
+clip black-holes 320 film "$WITHOUT|With, most black holes|With, a rare Gargantua" hole:purple:film4:game:$HOLE hole:purple:film4:ours:$HOLE hole:gargantua:film4:ours:$HOLE
 clip neutron-stars 480 0:4 "$BOTH" game:neutron:{}:4.6 neutron:neutron:{}:4.6
 
 # Planets

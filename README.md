@@ -84,6 +84,8 @@ The game's flares are stretched streaks that get brighter and fade. Now gas clim
 
 Instead of a still purple glow, a disc of gas swirls around the hole. 1 to 3 black holes per game are white-gold like Gargantua in the film *Interstellar*. You can also choose one look for all of them. The map icons match the new look.
 
+They also bend the light of the sky behind them, so stars and clouds of gas stretch into arcs around the hole and stream past while you fly. Everything on the map stays where it is.
+
 ![Black holes without and with Stellar Visuals](docs/images/black-holes.webp)
 
 ### Neutron stars
@@ -277,7 +279,7 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 
 | If you want to | Change |
 |---|---|
-| Speed up the map near stars | Turn off **Living Star Surfaces** first, then **Animated Stars**, and set **Solar Flare Strength** to 0 |
+| Speed up the map near stars | Turn off **Living Star Surfaces** first, then **Animated Stars** (also ends the bent sky around black holes), and set **Solar Flare Strength** to 0 |
 | Speed up the map near giants | Turn off **Drifting Clouds** |
 | Choose how black holes look | **Black Hole Style**: Mixed, Gargantua or Purple |
 | Have the game's full glow at hits of guns | Set **Size of the Old Hit Glow** to 1 |

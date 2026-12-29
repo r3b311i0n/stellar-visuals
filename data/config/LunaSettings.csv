@@ -8,6 +8,7 @@ svfx_blackHoleStyle,Black Hole Style,Radio,Mixed,"Mixed, Gargantua, Purple","How
 - Mixed: 1 to 3 black holes per game are Gargantuas, the rest are purple
 - Gargantua: all white-gold, after the film Interstellar
 - Purple: all with a purple swirling disc",,,
+svfx_lensing,Bent Starlight,Boolean,true,,"Lets black holes bend the light of the stars and clouds of gas far behind them into arcs. Everything on the map keeps its place. Needs Animated Stars.",,,
 svfx_giantsHeader,Gas and Ice Giants,Header,Gas and Ice Giants,,,,,
 svfx_giantsVaried,Varied Giants,Boolean,true,,"Gives each gas and ice giant one of several looks, and 1 to 3 per game a great storm. Well-known giants keep their familiar colors. Off means one new look for each kind of giant.",,,
 svfx_giantsMoving,Drifting Clouds,Boolean,true,,"Lets the clouds of gas and ice giants on the map drift with the wind, and storms turn. Turn off if the map runs slowly near giants.",,,

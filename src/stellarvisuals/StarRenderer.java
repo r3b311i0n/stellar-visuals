@@ -31,6 +31,8 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
 
     private static final Logger LOG = Global.getLogger(StarRenderer.class);
 
+    /** Only the sky is on the screen. The clouds of nebulas come on the next layer. They show where fleets are hidden, so they must not be bent. */
+    private static final CampaignEngineLayers SKY = CampaignEngineLayers.TERRAIN_1;
     /** Below the star's disc and planets. */
     private static final CampaignEngineLayers BEHIND = CampaignEngineLayers.TERRAIN_2;
     /** Directly above the star's disc and planets, and right before the rings are drawn. */
@@ -57,14 +59,16 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final LazyShader<StarShader> PURPLE_HOLE = shader("svfx_blackhole.frag", StarShader::new);
     private static final LazyShader<StarShader> GARGANTUA = shader("svfx_gargantua.frag", StarShader::new);
     private static final LazyShader<StarSurface> SURFACE = shader("svfx_surface.frag", StarSurface::new);
+    private static final LazyShader<LensBatch> LENS = new LazyShader<>(() -> ShaderFiles.load("svfx_jump.vert", null, "svfx_lens.frag"), LensBatch::new);
     /** The average colours of the pictures of stars, by their path. */
     private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
-    private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
+    private final EnumSet<CampaignEngineLayers> layers = EnumSet.of(SKY, BEHIND, IN_FRONT, AFTER_RINGS, AFTER_WELLS, ABOVE);
     final RingLight ringLight = new RingLight();
     private double time = 0;
     /** After the first one HoleGlow still gives black holes the glow back that planets.json has made weaker. */
     private int errors = 0;
+    private boolean lensBroken = false;
     private Set<String> gargantuas; // worked out once per game load
 
     private static <T> LazyShader<T> shader(String file, IntFunction<T> drawing) {
@@ -92,6 +96,15 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         if (Global.getCurrentState() == GameState.CAMPAIGN) {
             BattleLog.writeRest(); // of a simulation, which ends without telling anybody. Here and not in advance, the game is paused then
         }
+        if (layer == SKY) {
+            try {
+                bendSky(viewport);
+            } catch (RuntimeException | LinkageError e) {
+                lensBroken = true;
+                LOG.error("Black holes don't bend the sky until a game is loaded again", e);
+            }
+            return;
+        }
         if (layer == AFTER_RINGS || errors > 1) {
             return;
         }
@@ -107,8 +120,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
 
     private void draw(CampaignEngineLayers layer, ViewportAPI viewport) {
         LocationAPI location = Global.getSector().getCurrentLocation();
-        // The setting is read every frame so changes in the settings menu show immediately.
-        boolean animated = errors == 0 && ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_starsEnabled");
+        boolean animated = isAnimated();
         if (location != null && location.isHyperspace() && layer == AFTER_WELLS) {
             restoreWells(location, viewport, animated);
         } else if (location != null && !location.isHyperspace() && (layer == ABOVE || layer == IN_FRONT)) {
@@ -132,17 +144,37 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
+    /** The setting is read every frame so changes in the settings menu show immediately. */
+    private boolean isAnimated() {
+        return errors == 0 && ShaderLib.areShadersAllowed() && ModSettings.isOn("svfx_starsEnabled");
+    }
+
+    /** Black holes with our disc bend the light of the sky behind them. */
+    private void bendSky(ViewportAPI viewport) {
+        LocationAPI location = Global.getSector().getCurrentLocation();
+        if (lensBroken || location == null || location.isHyperspace() || !isAnimated() || !ModSettings.isOn("svfx_lensing")) {
+            return;
+        }
+        for (PlanetAPI planet : location.getPlanets()) {
+            if (hasDisc(planet) && viewport.isNearViewport(planet.getLocation(), planet.getRadius() * LensBatch.EXTENT) && LENS.get() != null) {
+                LENS.get().draw(planet.getLocation().x, planet.getLocation().y, planet.getRadius(), viewport.getAlphaMult());
+            }
+        }
+    }
+
+    /** Whether it is a black hole that we can draw our disc around, if stars are animated. */
+    private boolean hasDisc(PlanetAPI star) {
+        StarLooks.Look look = StarLooks.isBlackHole(star) ? pickLook(star) : null;
+        return look != null && (look == StarLooks.Look.GARGANTUA ? GARGANTUA : PURPLE_HOLE).get() != null;
+    }
+
     /**
      * Black holes without our animated disc get the game's glow back, which planets.json has made much weaker. Also the ones
      * that another mod changed in part: HoleGlow looks at each colour.
      */
     private void restoreHoles(LocationAPI location, CampaignEngineLayers layer, ViewportAPI viewport, boolean animated) {
         for (PlanetAPI planet : location.getPlanets()) {
-            if (!StarLooks.isBlackHole(planet)) {
-                continue;
-            }
-            StarLooks.Look look = pickLook(planet);
-            if (look != null && animated && (look == StarLooks.Look.GARGANTUA ? GARGANTUA : PURPLE_HOLE).get() != null) {
+            if (!StarLooks.isBlackHole(planet) || animated && hasDisc(planet)) {
                 continue;
             }
             if (layer == ABOVE) {

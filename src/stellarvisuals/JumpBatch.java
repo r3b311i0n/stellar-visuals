@@ -1,11 +1,9 @@
 package stellarvisuals;
 
-import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 
@@ -28,13 +26,11 @@ public final class JumpBatch {
     private final int uScreen, uOther, uBelow, uWindow, uFill, uPart, uSize, uTime, uAge, uCame, uSeed, uLight, uBright;
     private final int uAround, uSwaps, uOpen, uClosing, uPlace, uExtent, uTint;
     /** Copies of the screen without and with the fleets. */
-    private int clean = 0, full = 0;
-    private int copyWide = 0, copyHigh = 0;
+    private final ScreenCopy clean = new ScreenCopy(false), full = new ScreenCopy(false);
     /** The part of the window that the game draws in. LWJGL wants room for 16 numbers. */
     private final int[] view = new int[4];
     private final IntBuffer values = BufferUtils.createIntBuffer(16);
     private float light, bright;
-    private boolean checked = false;
 
     public JumpBatch(int program) {
         this.program = program;
@@ -88,7 +84,7 @@ public final class JumpBatch {
         if (fx.openings.isEmpty()) {
             return;
         }
-        copy(false);
+        copy(clean);
         for (int i = 0; i < 2 * fx.openings.size(); i++) {
             // First the space around all of them, then their insides and rims, or one wipes out another beside it
             JumpFx.Opening o = fx.openings.get(i % fx.openings.size());
@@ -96,7 +92,7 @@ public final class JumpBatch {
             if (!around && o.place != JumpFx.Place.SPACE) {
                 continue;
             }
-            use(0, clean, o.radius, o.age, o.seed, o.light * light);
+            use(0, clean.texture(), o.radius, o.age, o.seed, o.light * light);
             sky(sky);
             set(uAround, around ? 1f : 0f);
             set(uOpen, o.open);
@@ -110,7 +106,7 @@ public final class JumpBatch {
     /** Call it right before the fleets are drawn. */
     public void copyBelowShips(JumpFx fx) {
         if (!fx.ships.isEmpty()) {
-            copy(false);
+            copy(clean);
         }
     }
 
@@ -119,7 +115,7 @@ public final class JumpBatch {
         if (fx.ships.isEmpty()) {
             return;
         }
-        copy(true);
+        copy(full);
         // First all ships that move are taken away, then each is put where it belongs
         boolean moved = false;
         for (JumpFx.Ship s : fx.ships) {
@@ -129,12 +125,12 @@ public final class JumpBatch {
             stamp(s, false);
         }
         if (moved) {
-            copy(true); // ripples must not bring back ships that are gone
+            copy(full); // ripples must not bring back ships that are gone
         }
         for (JumpFx.Ship s : fx.ships) {
             float since = s.came >= 0f ? s.came : s.gone;
             if (since >= 0f && since < JumpFx.AFTER) {
-                use(2, full, s.half, since, s.seed, s.light * light);
+                use(2, full.texture(), s.half, since, s.seed, s.light * light);
                 set(uCame, s.came);
                 GL20.glUniform3f(uTint, s.red, s.green, s.blue);
                 square(s.toX, s.toY, s.half, RIPPLE);
@@ -182,9 +178,9 @@ public final class JumpBatch {
         if (go <= 0.001f) {
             return false;
         }
-        use(1, away ? clean : full, 1f, 0f, s.seed, away ? Math.min(1f, 12f * go) : 1f);
+        use(1, (away ? clean : full).texture(), 1f, 0f, s.seed, away ? Math.min(1f, 12f * go) : 1f);
         GL13.glActiveTexture(GL13.GL_TEXTURE2);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, clean);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, clean.texture());
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
         set(uPlace, away ? 0f : 1f);
         set(uOpen, go);
@@ -254,42 +250,8 @@ public final class JumpBatch {
         GL11.glEnd();
     }
 
-    /** Copies the screen as it is now. */
-    private void copy(boolean withShips) {
+    private void copy(ScreenCopy screen) {
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        if (!checked) {
-            for (int i = 0; i < 20 && GL11.glGetError() != GL11.GL_NO_ERROR; i++) {
-                // errors of others
-            }
-        }
-        if (view[2] != copyWide || view[3] != copyHigh) {
-            copyWide = view[2];
-            copyHigh = view[3];
-            clean = picture(clean);
-            full = picture(full);
-        }
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, withShips ? full : clean);
-        GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, view[0], view[1], view[2], view[3]);
-        if (!checked) {
-            checked = true;
-            int error = GL11.glGetError();
-            if (error != GL11.GL_NO_ERROR) {
-                throw new IllegalStateException("The screen can't be copied, OpenGL error " + error);
-            }
-        }
-    }
-
-    private int picture(int old) {
-        if (old != 0) {
-            GL11.glDeleteTextures(old);
-        }
-        int id = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGB8, copyWide, copyHigh, 0, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-        return id;
+        screen.take(view);
     }
 }

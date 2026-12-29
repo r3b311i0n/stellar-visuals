@@ -63,7 +63,7 @@ def planets_of(save):
 def class_path():
     jars = [os.path.join(CORE, name) for name in ("starfarer.api.jar", "starfarer_obf.jar", "fs.common_obf.jar", "lwjgl.jar", "lwjgl_util.jar",
                                                   "log4j-1.2.9.jar", "json.jar", "xstream-1.4.10.jar")]
-    for name in ("LazyLib", "MagicLib", "Graphics", "LunaLib"):
+    for name in ("LazyLib", "MagicLib", "Graphics", "LunaLib", "internal/Kotlin-Runtime"):
         jars.append(max(glob.glob(os.path.join(MODS, "*", "jars", name + ".jar")), key=os.path.getmtime))
     return [os.path.join(MOD, "jars", "StellarVisuals.jar"), *jars]
 

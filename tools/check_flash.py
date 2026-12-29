@@ -4,6 +4,7 @@ Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ..
        python tools/check_flash.py pop:volley:ours     (missiles that are shot down, as in pop: scenes)
        python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
        python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5     (jumps, as in jump: scenes)
+       python tools/check_flash.py hole:purple:ours:flies40@1.5 hole:purple:straight:flies40@1.5     (the sky behind black holes, as in hole: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -40,6 +41,8 @@ def films(scene, giant, zoom, seeds):
     """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
     kind, hull, look, *options = scene
     size, seconds = (900 if giant else SCREEN) * zoom, 4 if giant else 3
+    if kind == "hole":
+        options.append("size0.25")  # the sky doesn't follow the zoom
     with tempfile.TemporaryDirectory() as folder:
         out = os.path.join(folder, "f.raw")
         preview(size, out, *(":".join([f"{kind}:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
@@ -101,7 +104,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
+    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]

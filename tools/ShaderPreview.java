@@ -29,8 +29,8 @@ import org.lwjgl.opengl.PixelFormat;
  * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
  * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...]
- * or jump:scene:seconds:look[:option...],
- * see Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
+ * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...],
+ * see Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -124,7 +124,7 @@ public class ShaderPreview {
             case "field" -> moments(arg, Fields.STRIP, null);
             case "storm" -> moments(arg, Storms.STRIP, null);
             case "hurt" -> moments(arg, Hurts.STRIP, i -> 3f + i / 30f);
-            case "shield" -> moments(arg, null, i -> i / 30f);
+            case "shield", "hole" -> moments(arg, null, i -> i / 30f);
             case "engines" -> Engines.tiles(arg);
             case "jump" -> Jumps.tiles(arg);
             case "flare", "sun" -> Flares.tiles(arg);
@@ -149,6 +149,7 @@ public class ShaderPreview {
 
     static void draw(String[] t) throws Exception {
         switch (t[0]) {
+            case "hole" -> Holes.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "giant" -> Giants.draw(t[1], options(t, 2));
             case "city" -> Cities.draw(t[1], t[2], options(t, 3));
             case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
@@ -823,6 +824,119 @@ public class ShaderPreview {
     }
 
     /**
+     * Black holes with the sky behind them: hole:kind:seconds:look[:option...]
+     *   kind = purple, gargantua
+     *   look = game (without anything of ours), straight (our disc, but nothing bends the sky), ours (LENS=file in front of preview.sh takes another shader)
+     *   options = a number (pixels per unit, the game allows 0.33 to 2), sky-US_background134n or sky-background4 (a picture of Unknown Skies or the game),
+     *             flies or flies40 (a fleet flies past, with a burn of 20 or 40), flies20@4 (it is closest after 4 seconds, 2 if not given), past300 (how far
+     *             below the hole it passes), follow (the hole stays in the middle and only the sky moves, which flickers much less than a real flight), at700,300 (the hole's place, in units from the middle of the picture), two (a second hole on the right),
+     *             plain (without dust), fade0.5 (while the map appears), seed3 (other stars and dust), size0.25 (everything of the sky at a quarter of its size, for
+     *             pictures with a quarter of the screen's pixels)
+     * MEASURE=300 in front prints the time per frame. As in the game, neither the picture of the sky nor its points of light get larger with the zoom. The picture stands
+     * still, the points move with three speeds (see BackgroundAndStars).
+     */
+    static class Holes {
+        static final float RADIUS = 175f; // the game makes them 150 to 200 large
+        static stellarvisuals.LensBatch batch;
+
+        static void draw(String kind, float time, String look, List<String> options) throws Exception {
+            float zoom = 1f, burn = 0f, closest = 2f, past = 300f, x = 0f, y = 0f, fade = 1f, size = 1f;
+            String sky = "background4";
+            int seed = 1;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.startsWith("sky-")) sky = option.substring(4);
+                else if (option.matches("flies[0-9]*(@[0-9.]+)?")) {
+                    String[] p = (option.substring(5) + " ").split("@");
+                    burn = p[0].isBlank() ? 20f : Float.parseFloat(p[0]);
+                    if (p.length > 1) closest = Float.parseFloat(p[1]);
+                }
+                else if (option.matches("past-?[0-9.]+")) past = Float.parseFloat(option.substring(4));
+                else if (option.matches("at-?[0-9.]+,-?[0-9.]+")) {
+                    String[] p = option.substring(2).split(",");
+                    x = Float.parseFloat(p[0]);
+                    y = Float.parseFloat(p[1]);
+                }
+                else if (option.matches("size[0-9.]+")) size = Float.parseFloat(option.substring(4));
+                else if (option.matches("fade[0-9.]+")) fade = Float.parseFloat(option.substring(4));
+                else if (option.matches("seed[0-9]+")) seed = Integer.parseInt(option.substring(4));
+                else if (!List.of("two", "plain", "follow").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            if (burn > 0f) {
+                x -= 20f * burn * (time - closest); // speedPerBurnLevel
+                y += past;
+            }
+            boolean game = look.equals("game"), gold = kind.equals("gargantua");
+            float moved = burn > 0f ? -x : 0f, picture = 0f;
+            if (options.contains("follow")) {
+                picture = moved;
+                x = 0f;
+                y = 0f;
+            }
+            float[][] holes = options.contains("two") ? new float[][] {{x, y}, {x + 900f, y + 250f}} : new float[][] {{x, y}};
+            Rocks.view(zoom);
+            sky(sky, zoom, size, moved, picture, seed);
+
+            if (batch == null) {
+                batch = new stellarvisuals.LensBatch(shader("jump", "lens", false));
+            }
+            if (MEASURE > 0) {
+                long start = 0;
+                for (int i = -20; i < MEASURE; i++) {
+                    if (i == 0) {
+                        start = finished();
+                    }
+                    batch.draw(x, y, RADIUS, 1f);
+                }
+                System.out.printf("%s: %.2f ms per frame%n", kind, (finished() - start) / 1e6 / MEASURE);
+            }
+            for (float[] hole : holes) {
+                if (look.equals("ours")) {
+                    batch.draw(hole[0], hole[1], RADIUS, fade);
+                }
+            }
+            String effect = gold ? "gargantua" : "blackhole";
+            for (float[] hole : holes) {
+                GL11.glPushMatrix();
+                GL11.glTranslatef(hole[0], hole[1], 0f);
+                GL11.glPushMatrix();
+                GL11.glScalef(RADIUS, RADIUS, 1f);
+                if (game) {
+                    gameSun("blackhole", time);
+                } else {
+                    sun(star("blackhole"), effect, shader("star", effect, true), time);
+                }
+                GL11.glPopMatrix();
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                if (!options.contains("plain")) {
+                    for (Rings.Band band : Rings.disc(new Random(seed + 7L))) {
+                        Rings.band(band, Rings.sheet(band.kind(), game ? "vanilla" : "ours"), gold && !game ? Rings.WARM : Rings.PURPLE, -2f * time);
+                    }
+                }
+                GL11.glPopMatrix();
+            }
+            GL11.glColor4f(1f, 1f, 1f, 1f);
+        }
+
+        /** @param size of everything, 1 for a picture with the pixels of the screen. @param moved how far the fleet has flown to the right. @param picture the same for the picture */
+        static void sky(String name, float zoom, float size, float moved, float picture, int seed) throws Exception {
+            float half = TILE / 2f / zoom, crop = TILE / size / 2048f;
+            Path file = core.resolve(name.startsWith("US_") ? "../mods/Unknown Skies/graphics/backgrounds/" + name + ".jpg" : "graphics/backgrounds/" + name + ".jpg");
+            Rocks.region(file, -half, -half, half, half, 0.5f - crop / 2 + picture / 2048f, 0.5f - crop / 2, 0.5f + crop / 2 + picture / 2048f, 0.5f + crop / 2);
+            Random random = new Random(seed);
+            Color grey = new Color(191, 191, 191);
+            float wide = 2200f; // more than the screen, then they begin again
+            for (float speed : new float[] {1f, 0.5f, 0.25f}) {
+                for (int i = 0; i < 0.25f * wide * wide / 10000f; i++) {
+                    float at = random.nextFloat() * wide - speed * moved - picture, up = (random.nextFloat() - 0.5f) * wide, across = (6.5f + 4.5f * random.nextFloat() * random.nextFloat()) * size / zoom;
+                    at = ((at % wide) + wide) % wide - wide / 2;
+                    Rocks.picture(core.resolve("graphics/backgrounds/star" + random.nextInt(4) + ".png"), at * size / zoom, up * size / zoom, across, across, 0f, grey, 200 / 255f, true);
+                }
+            }
+        }
+    }
+
+    /**
      * Rings of dust, ice and asteroids, drawn as com.fs.starfarer.campaign.RingBand does: rings:scene:look[:option...]
      *   scene = bands     all eight bands as flat strips, dust on the left. TILE=2048 shows them at their full size
      *           disc      the accretion disc of a black hole as AccretionDiskGenPlugin makes it. Its number (disc2) changes the chance
@@ -832,18 +946,17 @@ public class ShaderPreview {
      *             bright (in front of a nebula), black, light200-150-100 (colour of the star's light), warm (Gargantua), turn30 (degrees)
      */
     static class Rings {
+        static final Color PURPLE = new Color(125, 90, 125), WARM = new Color(125, 84, 51); // the second as RingLight.warmed
+
         record Band(String kind, int index, float radius, float turns, float angle) {}
 
         static void draw(String scene, String look, List<String> options) throws Exception {
             float zoom = scene.equals("bands") ? TILE / 2048f : 1f, turn = 0f;
-            Color light = scene.startsWith("disc") ? new Color(125, 90, 125) : new Color(255, 223, 183);
+            Color light = scene.startsWith("disc") ? PURPLE : new Color(255, 223, 183);
             boolean whole = options.contains("whole");
             List<Band> bands = new ArrayList<>();
             if (scene.startsWith("disc")) {
-                Random random = new Random(scene.hashCode());
-                for (int i = 0; i < 12; i++) {
-                    bands.add(new Band(random.nextBoolean() ? "ice" : "dust", random.nextInt(2), 2978f - 89.6f * i, 2f + random.nextFloat() * 5f, 360f * random.nextFloat()));
-                }
+                bands = disc(new Random(scene.hashCode()));
             } else if (!scene.equals("bands")) {
                 Random random = new Random(5);
                 for (String part : scene.split("\\+")) {
@@ -863,7 +976,7 @@ public class ShaderPreview {
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 if (option.startsWith("turn")) turn = Float.parseFloat(option.substring(4));
-                if (option.equals("warm")) light = new Color(125, 84, 51); // RingLight.warmed
+                if (option.equals("warm")) light = WARM;
                 if (option.startsWith("light")) light = Booms.rgb(option.substring(5).replace('-', ','));
             }
             Rocks.view(zoom);
@@ -888,6 +1001,15 @@ public class ShaderPreview {
             for (Band band : bands) {
                 band(band, sheet(band.kind, look), light, turn);
             }
+        }
+
+        /** The accretion disc of a black hole as AccretionDiskGenPlugin makes it. */
+        static List<Band> disc(Random random) {
+            List<Band> bands = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                bands.add(new Band(random.nextBoolean() ? "ice" : "dust", random.nextInt(2), 2978f - 89.6f * i, 2f + random.nextFloat() * 5f, 360f * random.nextFloat()));
+            }
+            return bands;
         }
 
         static Rocks.Picture repeat(Path sheet) throws Exception {

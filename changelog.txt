@@ -1,3 +1,7 @@
+Version 0.22.0
+
+- Black holes bend the light of the sky behind them (new setting: Bent Starlight)
+
 Version 0.21.0
 
 First public release.

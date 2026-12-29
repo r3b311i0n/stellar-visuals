@@ -6,6 +6,7 @@ Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ..
        python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5     (jumps, as in jump: scenes)
        python tools/check_flash.py hole:purple:ours:flies40@1.5 hole:purple:straight:flies40@1.5     (the sky behind black holes, as in hole: scenes)
        python tools/check_flash.py pulsar:200:ours     (neutron stars of radius 200, as in pulsar: scenes)
+       python tools/check_flash.py field:star:ours:storm0-30-1 field:air:ours:storm     (magnetic fields, as in field: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -42,6 +43,8 @@ def films(scene, giant, zoom, seeds):
     """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
     kind, hull, look, *options = scene
     size, seconds = (900 if giant else SCREEN) * zoom, 4 if giant else 3
+    if kind == "field":  # its pattern comes from the seed, 0 to 1
+        seeds = [f"0.{seed}5" for seed in seeds]
     if kind == "hole":
         options.append("size0.25")  # the sky doesn't follow the zoom
     with tempfile.TemporaryDirectory() as folder:
@@ -105,7 +108,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:", "pulsar:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
+    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:", "pulsar:", "field:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]

@@ -1,6 +1,8 @@
 Version 0.22.0
 
 - Black holes bend the light of the sky behind them (new setting: Bent Starlight)
+- Magnetic fields have a new look: fine lines in the wind of the star, ropes of gas around stars, and storms that throw them about until ropes tear
+- Auroras get brighter in magnetic storms, and moving fleets push magnetic fields aside
 - Neutron stars have a smooth haze instead of rays on all sides, and a thinner bright edge
 
 Version 0.21.0

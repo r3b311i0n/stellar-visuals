@@ -36,7 +36,7 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
     private static final CampaignEngineLayers BEFORE_PLANETS = CampaignEngineLayers.TERRAIN_2;
     private static final CampaignEngineLayers AFTER_PLANETS = CampaignEngineLayers.TERRAIN_3;
 
-    private record Crown(PlanetAPI planet, PolarLight.Colors colors) {}
+    private record Crown(PlanetAPI planet, PolarLight.Colors colors, FieldRing.Storm storm) {}
 
     private static final LazyShader<PolarLight> LIGHT = new LazyShader<>(() -> ShaderFiles.load("svfx_polar.vert", null, "svfx_polar.frag"), PolarLight::new);
 
@@ -79,7 +79,7 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
                 Vector2f at = planet.getLocation();
                 // Each begins somewhere else, or two worlds side by side would show the same folds
                 double moment = time + StarLooks.seed(planet.getId() + "aurora") * Aurora.LOOP;
-                LIGHT.get().draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, moment, viewport.getViewMult(),
+                LIGHT.get().draw(at.x, at.y, planet.getRadius(), PlanetAxis.of(planet), PlanetAxis.sun(planet), aurora.colors, aurora.storm, moment, viewport.getViewMult(),
                         viewport.getAlphaMult());
             }
             auroras.clear();
@@ -116,10 +116,7 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
             }
             boolean replaced = GiantLooks.AURORA.equals(glow);
             replaces |= replaced;
-            Color old = planet.getSpec().getGlowColor();
-            List<Color> storms = field.getParams().auroraColorRange;
-            auroras.add(new Crown(planet, replaced && old != null ? PolarLight.Colors.of(old)
-                    : storms == null || storms.isEmpty() ? PolarLight.Colors.of(field.getParams().baseColor) : PolarLight.Colors.of(storms)));
+            auroras.add(new Crown(planet, colors(field), FieldRenderer.storm(field)));
         }
         if (replaces) {
             // They all share one picture. If one of them needs it, all keep it
@@ -138,6 +135,16 @@ public class PolarRenderer implements LunaCampaignRenderingPlugin {
             logged = location;
             LOG.info("Auroras in " + location.getName() + ": " + all);
         }
+    }
+
+    /** Colours of the aurora and of the brightest places in the field, so that both agree. */
+    static PolarLight.Colors colors(MagneticFieldTerrainPlugin field) {
+        if (field.getParams().relatedEntity instanceof PlanetAPI planet && GiantLooks.AURORA.equals(PlanetAxis.glow(planet))
+                && planet.getSpec().getGlowColor() != null) {
+            return PolarLight.Colors.of(planet.getSpec().getGlowColor());
+        }
+        List<Color> storms = field.getParams().auroraColorRange;
+        return storms == null || storms.isEmpty() ? PolarLight.Colors.of(field.getParams().baseColor) : PolarLight.Colors.of(storms);
     }
 
     private static boolean inView(PlanetAPI planet, ViewportAPI viewport) {

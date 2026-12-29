@@ -14,6 +14,7 @@ uniform vec3 east;       // a direction at right angles to it, fixed on the grou
 uniform vec3 sun;        // direction to the star, or 0 if light comes from everywhere
 uniform vec3 low;        // colour at the lower edge of a curtain
 uniform vec3 high;       // and far above it
+uniform vec3 storm;      // direction of a magnetic storm, and how much of it has come down to the poles, 0 to 1
 
 const float TAU = 6.2831853;
 const float NEAREST = 8.0, SPAN = 40.0;       // as in Aurora.java
@@ -52,7 +53,8 @@ vec3 glow(vec3 p, float lift, float upright) {
 	}
 	float light = 0.5 * (1.0 + DAY);
 	if (dot(sun, sun) > 0.5) light = mix(1.0, DAY, smoothstep(-0.15, 0.25, dot(p, sun)));
-	return sum * light;
+	// A storm feeds the aurora, most of all on its side
+	return sum * light * (1.0 + storm.z * (0.55 + 0.45 * dot(p.xy, storm.xy)));
 }
 
 void main() {

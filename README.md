@@ -22,7 +22,7 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 
 **Planets**
 - Gas and ice giants in many looks instead of one per type, with drifting clouds and a few great storms
-- Magnetic fields as glowing lines from pole to pole
+- Magnetic fields as fine lines in the wind of the star, and as ropes of gas around stars
 - Auroras that move around the magnetic poles
 - City lights on every known colony, including your own, that grow with it and go dark when it falls
 
@@ -112,11 +112,15 @@ Their clouds drift with the wind. That is slow in the game, so this clip runs 20
 
 *Drawn today by the game.*
 
-Fields used to be a blurry ring. Now they are glowing lines that follow the planet's own magnetic poles, and long, thin belts around stars. Magnetic storms still light up the area where they hide your fleet, and stay clearly brighter than the calm field.
+Fields used to be a blurry ring. Now they are fine lines that follow the planet's own magnetic poles. The wind of the star presses them together on one side and draws them out behind the planet. Magnetic storms throw the lines about in the same area where they hide your fleet, and stay clearly brighter than the calm field.
 
 ![A magnetic field with a storm, without and with Stellar Visuals](docs/images/magnetic-fields.webp)
 
-Planets with a magnetic field and air also have auroras that move around the poles. They are strongest at night.
+Fields around stars are loose ropes of gas. A strong storm whips them outwards until they tear, and the torn-off piece flies away:
+
+![A magnetic storm around a star, without and with Stellar Visuals](docs/images/magnetic-ropes.webp)
+
+Planets with a magnetic field and air also have auroras that move around the poles. They are strongest at night, and get brighter in a storm.
 
 ![An aurora without and with Stellar Visuals](docs/images/auroras.webp)
 

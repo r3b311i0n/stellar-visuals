@@ -45,7 +45,7 @@ abstract class StripRenderer<T> implements LunaCampaignRenderingPlugin {
     /** Those of which we draw something in this frame. */
     private final List<T> shown = new ArrayList<>();
     private final String name, setting;
-    private boolean broken = false;
+    private boolean broken = false, drawn = true;
     private LocationAPI logged;
     /** From the setting. */
     float strength = 1f;
@@ -67,9 +67,16 @@ abstract class StripRenderer<T> implements LunaCampaignRenderingPlugin {
         return false;
     }
 
+    /**
+     * Never comes while the game is paused, but several times per frame while the player speeds up the campaign. Everything moves at its usual speed
+     * then, or it would flicker close up. How old a flare or storm is comes from the game and does speed up.
+     */
     @Override
     public void advance(float amount) {
-        time += amount; // more than once per frame in fast-forward, never while paused
+        if (drawn) {
+            time += amount;
+            drawn = false;
+        }
     }
 
     @Override
@@ -79,6 +86,7 @@ abstract class StripRenderer<T> implements LunaCampaignRenderingPlugin {
 
     @Override
     public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
+        drawn = true;
         try {
             if (layer == DRAW) {
                 for (T terrain : shown) {

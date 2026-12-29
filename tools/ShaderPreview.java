@@ -121,13 +121,13 @@ public class ShaderPreview {
             case "pop" -> moments(arg, Pops.STRIP, i -> (i - 9) / 30f);
             case "beam" -> moments(arg, Beams.STRIP, i -> (i - 9) / 30f);
             case "blast" -> moments(arg, Blasts.STRIP, null);
-            case "field" -> moments(arg, Fields.STRIP, null);
+            case "field" -> Flares.tiles(arg, Fields.STRIP);
             case "storm" -> moments(arg, Storms.STRIP, null);
             case "hurt" -> moments(arg, Hurts.STRIP, i -> 3f + i / 30f);
             case "shield", "hole" -> moments(arg, null, i -> i / 30f);
             case "engines" -> Engines.tiles(arg);
             case "jump" -> Jumps.tiles(arg);
-            case "flare", "sun", "pulsar" -> Flares.tiles(arg);
+            case "flare", "sun", "pulsar" -> Flares.tiles(arg, null);
             case "hit", "muzzle" -> Weapons.tiles(arg);
             default -> List.of(arg);
         };
@@ -1746,7 +1746,8 @@ public class ShaderPreview {
      *             (without the planet), pitch50 (its north pole leans towards us), turn200 (how far the planet has turned), ice (magnetic poles
      *             of an ice giant, far from the axis), hidden (the game's strip as FieldRenderer hides it), aurora or aurora1.5 (at the poles, only
      *             with ours, and how strong), ambient (light from everywhere, as in nebulas), left (the other side
-     *             of the ring around a star, where its pattern begins and ends)
+     *             of the ring around a star, where its pattern begins and ends), life12 (a whole storm that rises and falls for 12 seconds each),
+     *             spins4 (turns by 4 degrees per second), fleet (a fleet flies upwards through the field, once every 4 seconds)
      * Runs the classes in the jar, so build first.
      */
     static class Fields {
@@ -1818,9 +1819,11 @@ public class ShaderPreview {
             int palette = w.palette;
             float[] storm = null;
             float pitch = w.pitch, turned = 90;
-            boolean ice = name.equals("balar");
+            boolean ice = name.equals("balar"), falling = false;
+            float life = 0;
             for (String option : options) {
-                if (option.startsWith("aurora")) aurora = option.length() == 6 ? 1 : Float.parseFloat(option.substring(6));
+                if (option.matches("life[0-9.]+")) life = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("aurora")) aurora = option.length() == 6 ? 1 : Float.parseFloat(option.substring(6));
                 else if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 else if (option.equals("storm")) storm = new float[] {name.startsWith("star") ? 0 : 35, name.startsWith("star") ? 30 : 60, 1};
                 else if (option.startsWith("storm")) {
@@ -1831,10 +1834,16 @@ public class ShaderPreview {
                 else if (option.startsWith("from")) from = Float.parseFloat(option.substring(4));
                 else if (option.startsWith("pitch")) pitch = Float.parseFloat(option.substring(5));
                 else if (option.startsWith("turn")) turned = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("spins")) turned += Float.parseFloat(option.substring(5)) * time;
                 else if (option.equals("ice")) ice = true;
                 else if (option.startsWith("seed")) seed = Float.parseFloat(option.substring(4));
                 else if (option.matches("h[0-9.]+")) height = Float.parseFloat(option.substring(1));
-                else if (!List.of("nebula", "black", "alone", "hidden", "ambient", "left").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+                else if (!List.of("nebula", "black", "alone", "hidden", "ambient", "left", "fleet").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            if (life > 0 && storm != null) {
+                float age = Math.min(2, time / life);
+                falling = age > 1;
+                storm[2] *= falling ? 2 - age : age;
             }
             Rocks.view(zoom);
             if (!options.contains("black")) {
@@ -1852,30 +1861,45 @@ public class ShaderPreview {
                 globe(name, w, pitch, turned, from, height, !look.equals("vanilla"), aurora > 0);
             }
             List<Color> colors = java.util.Arrays.stream(PALETTES[palette].split(" ")).map(Giants::color).toList();
-            var flare = storm == null ? null : new stellarvisuals.FieldRing.Storm(storm[0], storm[1], storm[2], colors);
+            var flare = storm == null ? null : new stellarvisuals.FieldRing.Storm(storm[0], storm[1], storm[2], falling, colors);
             if (look.equals("vanilla")) {
                 vanilla(w, time, flare, options.contains("hidden"));
                 return;
             }
+            var shades = name.equals("balar") ? stellarvisuals.PolarLight.Colors.of(new Color(0, 255, 205)) : stellarvisuals.PolarLight.Colors.of(colors);
             var ring = new stellarvisuals.FieldRing(shader("field", "field", true));
             float[] pole = name.startsWith("star") ? null : stellarvisuals.FieldRing.axes(w.tilt, pitch, turned, seed, ice);
+            float[] wind = options.contains("ambient") ? null : new float[] {(float) Math.cos(Math.toRadians(from)), (float) Math.sin(Math.toRadians(from))};
+            List<stellarvisuals.FieldRing.Wake> wakes = List.of();
+            if (options.contains("fleet")) {
+                float x = pole == null ? w.inner + 0.45f * (w.outer - w.inner) : 0.5f * (w.radius + w.outer), y = 150 * (time % 4) - 300;
+                wakes = List.of(new stellarvisuals.FieldRing.Wake(x, y, 1));
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glColor4f(0.6f, 0.65f, 0.7f, 1);
+                GL11.glBegin(GL11.GL_TRIANGLES);
+                GL11.glVertex2f(x - 8, y - 10);
+                GL11.glVertex2f(x + 8, y - 10);
+                GL11.glVertex2f(x, y + 14);
+                GL11.glEnd();
+                GL11.glColor4f(1, 1, 1, 1);
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+            }
             String before = Storms.state();
             if (aurora > 0 && pole != null) {
                 var polar = new stellarvisuals.PolarLight(shader("polar", "polar", false));
                 double at = Math.toRadians(from), up = 0.75 * (1.5 * height - 0.5), length = Math.sqrt(1 + up * up);
                 float[] sun = options.contains("ambient") ? null : new float[] {(float) (Math.cos(at) / length), (float) (Math.sin(at) / length), (float) (up / length)};
-                var shades = name.equals("balar") ? stellarvisuals.PolarLight.Colors.of(new Color(0, 255, 205)) : stellarvisuals.PolarLight.Colors.of(colors);
-                polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, aurora);
+                polar.draw(0, 0, w.radius, pole, sun, shades, flare, time, 1f / zoom, aurora);
                 if (MEASURE > 0) {
                     long start = finished();
-                    for (int i = 0; i < 300; i++) polar.draw(0, 0, w.radius, pole, sun, shades, time, 1f / zoom, 0.0001f);
+                    for (int i = 0; i < 300; i++) polar.draw(0, 0, w.radius, pole, sun, shades, flare, time, 1f / zoom, 0.0001f);
                     System.out.printf("aurora of %s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 300e6);
                 }
             }
-            ring.draw(0, 0, w.inner, w.outer, w.base, flare, pole, seed, time, 1f / zoom, bright);
+            ring.draw(0, 0, w.radius, w.inner, w.outer, w.base, shades, flare, wakes, pole, wind, ice, seed, time, 1f / zoom, bright);
             if (MEASURE > 0) {
                 long start = finished();
-                for (int i = 0; i < 300; i++) ring.draw(0, 0, w.inner, w.outer, w.base, flare, pole, seed, time, 1f / zoom, 0.001f);
+                for (int i = 0; i < 300; i++) ring.draw(0, 0, w.radius, w.inner, w.outer, w.base, shades, flare, wakes, pole, wind, ice, seed, time, 1f / zoom, 0.001f);
                 System.out.printf("%s at zoom %.2f: %.3f ms%n", name, zoom, (finished() - start) / 300e6);
             }
             if (!before.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + before + " to " + Storms.state());
@@ -1990,10 +2014,10 @@ public class ShaderPreview {
         record World(String star, float radius, float size) {}
 
         /** film6 instead of the seconds is a film of six seconds, film6x5 shows 30 seconds in that time. */
-        static List<String> tiles(String arg) {
+        static List<String> tiles(String arg, List<String> strip) {
             var film = java.util.regex.Pattern.compile("(:film[0-9]+)x([0-9.]+):").matcher(arg);
             float fast = film.find() ? Float.parseFloat(film.group(2)) : 1f;
-            return moments(film.replaceFirst("$1:"), null, i -> String.format(java.util.Locale.ROOT, "%.4f", i / 30f * fast));
+            return moments(film.replaceFirst("$1:"), strip, i -> String.format(java.util.Locale.ROOT, "%.4f", i / 30f * fast));
         }
 
         static final Map<String, World> WORLDS = Map.of("yellow", new World("yellow", 850, 850), "red", new World("red", 1200, 1200),
@@ -2060,7 +2084,7 @@ public class ShaderPreview {
             if (look.equals("none")) return;
             var shadows = shadows(planets, outer);
             Color tint = new Color(star.tint().getRed(), star.tint().getGreen(), star.tint().getBlue());
-            var flare = calm ? null : new stellarvisuals.FieldRing.Storm(direction, arc, strength, List.of(tint));
+            var flare = calm ? null : new stellarvisuals.FieldRing.Storm(direction, arc, strength, falling, List.of(tint));
             if (look.equals("vanilla") || game) {
                 vanilla(inner, outer, new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 25), flare, longer, flat, shadows, time, options.contains("hidden"));
                 return;

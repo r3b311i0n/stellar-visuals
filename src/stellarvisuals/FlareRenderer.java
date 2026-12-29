@@ -1,6 +1,5 @@
 package stellarvisuals;
 
-import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
@@ -23,28 +22,8 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
     private static final LazyShader<FlareRing> RING = new LazyShader<>(() -> load(NAME, "svfx_flare.vert", "svfx_flare.frag"), FlareRing::new);
     private static final LazyShader<StarShader> HAZE = new LazyShader<>(() -> load("Neutron stars", "svfx_star.vert", "svfx_haze.frag"), StarShader::new);
 
-    private boolean drawn = true;
-
     FlareRenderer() {
         super(NAME, "svfx_flareStrength");
-    }
-
-    /**
-     * While the player speeds up the campaign, this comes several times per frame. The gas streams at its usual speed then, or it would flicker close up.
-     * How old a flare is comes from the game and does speed up.
-     */
-    @Override
-    public void advance(float amount) {
-        if (drawn) {
-            super.advance(amount);
-            drawn = false;
-        }
-    }
-
-    @Override
-    public void render(CampaignEngineLayers layer, ViewportAPI viewport) {
-        drawn = true;
-        super.render(layer, viewport);
     }
 
     @Override

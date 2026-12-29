@@ -15,7 +15,7 @@ public final class PolarLight {
     private static final float SMALLEST = 35f, FULL = 60f;
 
     private final int program, table;
-    private final int uTime, uStrong, uPixel, uPole, uEast, uSun, uLow, uHigh;
+    private final int uTime, uStrong, uPixel, uPole, uEast, uSun, uLow, uHigh, uStorm;
 
     /** @param program svfx_polar.vert and svfx_polar.frag. Aurora.table() should be ready, or this takes a tenth of a second */
     public PolarLight(int program) {
@@ -28,6 +28,7 @@ public final class PolarLight {
         uSun = GL20.glGetUniformLocation(program, "sun");
         uLow = GL20.glGetUniformLocation(program, "low");
         uHigh = GL20.glGetUniformLocation(program, "high");
+        uStorm = GL20.glGetUniformLocation(program, "storm");
         table = GL11.glGenTextures();
         Aurora.upload(table);
     }
@@ -78,10 +79,11 @@ public final class PolarLight {
     /**
      * @param axes  of FieldRing.axes: directions of the magnetic north pole and of a place at right angles to it
      * @param sun   direction to the star, length 1, or null if light comes from everywhere
+     * @param storm in the planet's field, which makes its aurora brighter, or null
      * @param time  in seconds
      * @param pixel units per pixel
      */
-    public void draw(float x, float y, float radius, float[] axes, float[] sun, Colors colors, double time, float pixel, float strong) {
+    public void draw(float x, float y, float radius, float[] axes, float[] sun, Colors colors, FieldRing.Storm storm, double time, float pixel, float strong) {
         float across = 2f * radius / pixel, size = radius * (1f + RISE);
         strong *= Math.max(0f, Math.min(1f, (across - SMALLEST) / (FULL - SMALLEST)));
         if (strong <= 0f) {
@@ -101,6 +103,10 @@ public final class PolarLight {
             GL20.glUniform3f(uSun, sun == null ? 0f : sun[0], sun == null ? 0f : sun[1], sun == null ? 0f : sun[2]);
             GL20.glUniform3f(uLow, colors.low.getRed() / 255f, colors.low.getGreen() / 255f, colors.low.getBlue() / 255f);
             GL20.glUniform3f(uHigh, colors.high.getRed() / 255f, colors.high.getGreen() / 255f, colors.high.getBlue() / 255f);
+            // The surge needs a while from the outer end of the field to the poles, see burst() in svfx_field.frag
+            float age = storm == null ? 0f : storm.age(), way = storm == null ? 0f : (float) Math.toRadians(storm.direction());
+            float come = Math.max(0f, Math.min(1f, (age - 0.35f) / 0.5f)), joins = age < 1f ? come * come * (3f - 2f * come) : 2f - age;
+            GL20.glUniform3f(uStorm, (float) Math.cos(way), (float) Math.sin(way), joins);
             GL11.glBegin(GL11.GL_QUADS);
             for (int i = 0; i < 4; i++) {
                 float cx = i == 0 || i == 3 ? -1f : 1f, cy = i < 2 ? -1f : 1f;

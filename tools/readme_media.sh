@@ -118,6 +118,7 @@ still giants 5 240 down "$WITHOUT|With Stellar Visuals" giant:gas_giant giant:US
 clip giant-clouds 480 0:4:20 "Drifting clouds, 20 times as fast" giant:storm:live{}
 still city-lights 2 480 across "$BOTH" city:jangala:vanilla:turn180:h0.2 city:jangala:ours:turn180:h0.2 city:chicomoztoc:vanilla:turn180:h0.2 city:chicomoztoc:ours:turn180:h0.2
 clip magnetic-fields 480 0:4:2 "$BOTH" field:air:{}:vanilla:0.8:storm field:air:{}:ours:0.8:storm:aurora
+clip magnetic-ropes 480 9.5:5 "$BOTH" field:star:{}:vanilla:0.8:storm0-30-1 field:star:{}:ours:0.8:storm0-30-1
 clip auroras 480 0:4:2 "$BOTH" field:air:{}:vanilla:1.4:from200:h0.2:pitch40 field:air:{}:ours:1.4:from200:h0.2:pitch40:aurora
 
 # Space

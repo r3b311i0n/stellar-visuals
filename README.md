@@ -17,8 +17,8 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 - New star surfaces that slowly boil, each kind of star in its own way
 - Moving coronas and arcs of gas at the edge of stars
 - Solar flares that erupt, curl and tear apart
-- Black holes with a swirling disc, and 1 to 3 rare golden "Gargantuas" per game
-- Neutron stars with a glowing crust
+- Black holes with a swirling disc that bend the sky behind them, and 1 to 3 rare golden "Gargantuas" per game
+- Neutron stars with a glowing crust and a smooth haze
 
 **Planets**
 - Gas and ice giants in many looks instead of one per type, with drifting clouds and a few great storms

@@ -16,6 +16,7 @@ svfx_giantsVaried,Varied Giants,Boolean,true,,"Gives each gas and ice giant one 
 svfx_giantsMoving,Drifting Clouds,Boolean,true,,"Lets the clouds of gas and ice giants on the map drift with the wind, and storms turn. Turn off if the map runs slowly near giants.",,,
 svfx_planetsHeader,Planets,Header,Planets,,,,,
 svfx_tidalLock,Tidally Locked Worlds,Boolean,true,,"Lets two worlds turn the way their descriptions say. Aka Mainyu always turns the same side to its star. That side burns, the other one is cold, and only the clouds move. On Eventide a day takes a year, so its clouds drift more slowly. Off means both move as in the game.",,,
+svfx_shadowStrength,Shadow Strength,Double,0.7,,"How dark the shadows of planets and moons on the map are. Planets cast them on their own rings and asteroid belts, and moons go dark while they pass behind their planet. 0.7 is the intended look, 1 is pitch black, 0 turns them off.",0.0,1.0,
 svfx_fieldsHeader,Magnetic Fields,Header,Magnetic Fields,,,,,
 svfx_fieldStrength,Magnetic Field Strength,Double,1.0,,"Draws magnetic fields as fine lines in the wind of the star, and as ropes of gas around stars. Magnetic storms throw them about, in the same place as before. 1 is the intended look, below 0.3 the game's own look comes back.",0.0,1.5,
 svfx_fieldAuroras,Auroras,Boolean,true,,"Lets curtains of light move around the magnetic poles of planets that have both a magnetic field and air. They are strongest at night. Off means only the auroras the game has for a few worlds.",,,

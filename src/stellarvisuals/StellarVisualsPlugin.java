@@ -42,7 +42,10 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         // The order counts: the game calls them one after the other
         add(StarRenderer.class, StarRenderer::new);
         StarRenderer stars = (StarRenderer) LunaCampaignRenderer.getRendererOfClass(StarRenderer.class);
-        add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars.ringLight));
+        // After the stars, whose surface lies on the same layer. Before the asteroids, which ask it how dark it is, and before the auroras
+        add(ShadowRenderer.class, () -> new ShadowRenderer(stars.ringLight));
+        ShadowRenderer shadows = (ShadowRenderer) LunaCampaignRenderer.getRendererOfClass(ShadowRenderer.class);
+        add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars.ringLight, shadows));
         add(CometRenderer.class, CometRenderer::new); // after the stars: the sky that black holes bend must be without it
         add(StormRenderer.class, StormRenderer::new);
         add(JumpRenderer.class, JumpRenderer::new);
@@ -67,6 +70,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         // Last: it puts the planets back after everybody else has seen how they were drawn
         tryToAdd(TidalRenderer.class, () -> new TidalRenderer(), "Aka Mainyu and Eventide turn as in the game, whose classes for planets have changed");
         tryToAdd(CampaignTrailRenderer.class, () -> new CampaignTrailRenderer(), "Fleets keep the game's own trails, whose classes have changed");
+        add(ShadowRenderer.Before.class, () -> new ShadowRenderer.Before(shadows)); // last: all that lies below the rings has to be there
     }
 
     /** Transient ones are never saved. */

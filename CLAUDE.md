@@ -30,7 +30,7 @@ To see star shaders without starting the game (takes about 3 seconds, arguments 
 ```
 sh tools/preview.sh out.png corona:yellow:10 blackhole:blackhole:10:4.6
 ```
-The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Black holes with their sky: `hole:purple:5:ours`. Neutron stars with their beams: `pulsar:200:5:ours`. Jumps: `jump:transverse:5:ours:1.5`. Aka Mainyu and Eventide on their way around the star: `orbit:duzahk1:strip:ours`.
+The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:measure`) and rings (`rings:bands:ours`, `rings:dust2@3000:ours:0.5`, `rings:disc:ours:0.4`, or `vanilla`), all listed in the file. Giants: `giant:cream:h1`, `giant:gas_giant` for the old look. City lights: `city:jangala:ours`. Shadows on rings and moons: `shade:` with a family from `python tools/check_shadows.py scenes`. Magnetic fields: `field:air:5:ours:storm:aurora`. Solar flares: `flare:yellow:5:ours`. Star surfaces: `sun:yellow:5:ours`. Black holes with their sky: `hole:purple:5:ours`. Neutron stars with their beams: `pulsar:200:5:ours`. Jumps: `jump:transverse:5:ours:1.5`. Aka Mainyu and Eventide on their way around the star: `orbit:duzahk1:strip:ours`.
 
 `tools/readme_media.sh` makes the pictures and clips of `README.md` (`docs/images`). Run it with the names of those an effect appears in after changing its look (`bash tools/readme_media.sh storms`). In the scenes `sun`, `flare`, `storm` and `jump`, `vanilla` still has our star or our clouds, for fair comparisons of one effect. Use `game` (also `game:blackhole:5:4.6`) for the game without anything of ours.
 
@@ -96,8 +96,27 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Keep the layout: 1024 px wide, four bands of 256 px, inner side on the left. Mods also use odd band numbers and widths, which wrap around.
 - Every band keeps the brightness, opacity and layout across that players know (`LIGHT`, `OPACITY`, the script checks it). The same band is often drawn 2 to 4 times on top of itself.
 - About 40% of all uses are the spiral discs around black holes. Slanted or long clouds look like rope or wool there, so look at `rings:disc:ours:whole:0.33` (the game's farthest zoom) with TILE=2000 after every change.
-- `RingLight` uses a class outside the API, `GLListManager`, to make the game forget the old tint of spiral rings. Check it after a game update.
+- `RingLight` uses classes outside the API: `GLListManager` to make the game forget the old tint of spiral rings, `RingBand` and `CombatViewport` to draw rings a second time for their shadows. Check them after a game update.
 - Nothing may stand out along the ring, the picture repeats every 1024 units. The script stops if a clump does.
+
+## Shadows of planets and moons
+`Shadow` holds the rule and the drawing (`svfx_shadow.vert`, `svfx_shadow.frag`), `ShadowRenderer` finds who can shade whom. `Shadow` is shared with the preview tool and must not import game classes.
+- Chosen by the user on 2026-12-30: planets on their own rings and asteroid belts, and moons that go dark behind their planet. Moons on giants only as the true sliver at the edge (about 7 units), no round spot. **No shadows on belts around stars**, offered and not chosen.
+- **70% of the light goes away** (`Shadow.DARK`, also the default in `LunaSettings.csv`, change both. The setting Shadow Strength is that share itself). Chosen by the user in the game on 2026-12-31. On stills they had called 85% too dark and 57% good, on films 85% the best. So only the game itself decides here.
+- The edges follow from the star's real size on the map (user, 2026-12-31). Crisper and softer ones were turned down.
+- **The star lies in the plane of the map here.** With the raised light that the game shades planets with, shadows would end at 1.67 radii and miss nearly all rings. Black holes count with the bright part of their disc (`DISC`).
+- A planet that goes around a star and all that goes around it are a family. Shadows only fall within one, up to 3 stars and 8 bodies. Several stars cast one shadow each, as strong as their share of the light. No shadows where light comes from everywhere (nebulas). Fleets and stations stay lit.
+- Up to four bands of a ring overlap, so black over each would make soft edges too dark. Instead: put the sky back, draw the rings in black, blend the lit rings back where there is light. For that `keepSky` has to run after everything else of ours on `TERRAIN_3`, so `ShadowRenderer.Before` is a renderer of its own and the last one in `StellarVisualsPlugin`. The worlds themselves have to come before the auroras.
+- **Never paint black over the air of a planet.** It is see-through, so a black circle showed around moons before a nebula (seen by the user on 2026-12-31, fix called good in the game the same day). It fades into a copy of the screen from before the planets instead (`keepGround`, the end of `TERRAIN_2`, where the clouds of nebulas are there already). Previews before the nearly black sky hide such faults: always look with `bright` too.
+- The game draws the clouds of a nebula a second time over everything, at a fifth of their opacity (`TERRAIN_8`). So worlds inside one, dark ones too, have a veil of cloud in front. That is right.
+- Rings are drawn again by the game's own `RingBand.render`, only through `RingLight.drawAgain`, or belts around Gargantuas keep a cold tint. Belts of the star that cross the rings of a planet are drawn again in their own light (`Shadow.next`).
+- Asteroids get their light from `ShadowRenderer.lightLeft`. **Only the place may decide there**, or hidden caches stand out from the asteroids around them.
+- The shader takes only sunlight away from worlds, the night side and city lights stay.
+- Known limits: with New Asteroids on the Map switched off, the game's own asteroids stay lit in the shadow. A moon with an Orbital Fusion Lamp gets dark too.
+- The formula stands in `Shadow.hidden` and in the shader, change both together.
+- After every change: `python tools/check_shadows.py` (5 seconds, also after a game update), then `python tools/check_flash.py` with a `shade:` scene (at 0%).
+- Preview: `shade:orange-650@-6825,-1556/gas_giant-350@0,0/barren-60@616,67,16/rings=ice3@850+dust2@975:0:ours:0.33` (stars, planet, moons with days for one orbit, rings), with `before` for our mod without shadows, `game` for the game's, `look500,100`, `dark0.6`, `bright` for a colourful sky. `SHADOW=file` tries another shader.
+- Cost on the test computer at 1440x1440: 0.17 ms for the rings of a planet at the farthest zoom, 0.34 ms close up, 0.05 ms for a moon.
 
 ## Gas and ice giants
 `planets.json` gives the five types new pictures (codex, missions, and everything if the rest fails). `GiantLooks` chooses a look per giant from its ID, `GiantPainter` puts it on, `GiantFlow` lets the clouds drift. `GiantFlow` is shared with the preview tool and must not import game classes.

@@ -1,3 +1,7 @@
+Version 0.26.0
+
+- Planets cast shadows on their own rings and asteroid belts, and moons go dark while they pass behind their planet (new setting: Shadow Strength)
+
 Version 0.25.0
 
 - Experimental, off by default: comets with tails of dust and gas that pass through some star systems (new setting: Comet Chance). They are only scenery

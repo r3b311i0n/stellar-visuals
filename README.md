@@ -25,6 +25,7 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 **Planets**
 - Gas and ice giants in many looks instead of one per type, with drifting clouds and a few great storms
 - Aka Mainyu always turns the same, burning side to its star, as its description says, and the clouds of Eventide drift more slowly
+- Shadows of planets on their rings and asteroid belts, and moons that go dark behind their planet
 - Magnetic fields as fine lines in the wind of the star, and as ropes of gas around stars
 - Auroras that move around the magnetic poles
 - City lights on every known colony, including your own, that grow with it and go dark when it falls
@@ -291,6 +292,7 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 | Speed up the map near stars | Turn off **Living Star Surfaces** first, then **Animated Stars** (also ends the bent sky around black holes), and set **Solar Flare Strength** to 0 |
 | Speed up the map near giants | Turn off **Drifting Clouds** |
 | Choose how black holes look | **Black Hole Style**: Mixed, Gargantua or Purple |
+| Have lighter or no shadows on rings and moons | **Shadow Strength**: 1 is pitch black, 0 turns them off |
 | Try comets, which are experimental and off by default | **Comet Chance**: how many of 100 star systems show one at any moment. 6.7 is about 1 in 15 |
 | Have the game's full glow at hits of guns | Set **Size of the Old Hit Glow** to 1 |
 | Have GraphicsLib's smoke at weapons back | Set **Smoke at Disabled Weapons** to 0 |

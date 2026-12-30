@@ -37,40 +37,52 @@ def made_up(types, chance):
     return [(kind, radius, way * math.cos(a), way * math.sin(a), -1) for (kind, radius), way, a in zip(stars, ways, angles)]
 
 
-def stars_of(save, kinds="star_|black_hole", ids=False):
-    """The stars of each system in a save, as above. With kinds="" its planets too, with ids the ID at the end of each."""
-    path, begun, systems = [], [], collections.defaultdict(list)
+def entities(save, kinds=("Plnt",)):
+    """All objects of these kinds in a save, by their number in it, with their own texts and what they point to. The save stores each object in full
+    where it comes up first, which can be as the light or the middle of something else. There, cl names its kind instead of the tag."""
+    tags, begun, found = [], [], {}
 
     def start(tag, attributes):
-        path.append(tag)
-        if tag == "Plnt" and "z" in attributes:
-            begun.append((len(path), {}))
-        elif begun and len(path) == begun[-1][0] + 1:
-            star = begun[-1][1]
-            if tag == "cL":
-                star["system"] = attributes.get("ref") or attributes.get("z")
-            if tag == "orbit" and attributes.get("op"):
-                star["turn"] = -1 if float(attributes["op"]) > 0 else 1  # CircularOrbit takes the angle away
+        kind, number = attributes.get("cl", tag), attributes.get("z")
+        tags.append(tag)
+        if begun and len(tags) == begun[-1][0] + 1:
+            begun[-1][1][tag] = attributes.get("ref") or number
+            if tag == "orbit":
+                begun[-1][1]["orbit"] = dict(attributes)
+        elif begun and len(tags) == begun[-1][0] + 2 and tags[-2] == "orbit" and tag == "f":
+            begun[-1][1]["around"] = attributes.get("ref") or number
+        if kind in kinds and number:
+            begun.append((len(tags), {"kind": kind}, number))
 
     def end(tag):
-        if tag == "Plnt" and begun and begun[-1][0] == len(path):
-            star = begun.pop()[1]
-            if "type" in star and re.match(kinds, star["type"]):
-                x, y = map(float, star["loc"].split("|"))
-                name = re.search(r'"f4":"([^"]+)"', star.get("j0", ""))
-                systems[star.get("system")].append((star["type"], float(star["radius"]), x, y, star.get("turn", 0)) + ((name[1] if name else "",) if ids else ()))
-        path.pop()
+        if begun and begun[-1][0] == len(tags):
+            _, body, number = begun.pop()
+            found[number] = body
+        tags.pop()
 
     def data(text):
-        if begun and len(path) == begun[-1][0] + 1 and path[-1] in ("type", "radius", "loc", "j0"):
-            begun[-1][1][path[-1]] = begun[-1][1].get(path[-1], "") + text
+        if begun and len(tags) == begun[-1][0] + 1 and tags[-1] in ("type", "radius", "loc", "j0", "j1"):
+            begun[-1][1]["text " + tags[-1]] = begun[-1][1].get("text " + tags[-1], "") + text
 
     parser = xml.parsers.expat.ParserCreate()
     parser.buffer_text = True
     parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, end, data
     with open(save, "rb") as file:
         parser.ParseFile(file)
-    return [stars for stars in systems.values()]
+    return found
+
+
+def stars_of(save, kinds="star_|black_hole", ids=False):
+    """The stars of each system in a save, as above. With kinds="" its planets too, with ids the ID at the end of each."""
+    systems = collections.defaultdict(list)
+    for body in entities(save).values():
+        if "text type" in body and "text loc" in body and re.match(kinds, body["text type"]):
+            x, y = map(float, body["text loc"].split("|"))
+            period = body.get("orbit", {}).get("op") if isinstance(body.get("orbit"), dict) else None
+            turn = 0 if not period else -1 if float(period) > 0 else 1  # CircularOrbit takes the angle away
+            name = re.search(r'"f4":"([^"]+)"', body.get("text j0", ""))
+            systems[body.get("cL")].append((body["text type"], float(body["text radius"]), x, y, turn) + ((name[1] if name else "",) if ids else ()))
+    return list(systems.values())
 
 
 def scene(stars):

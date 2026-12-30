@@ -6,13 +6,18 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import com.fs.graphics.util.GLListManager;
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.RingBandAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.api.combat.ViewportAPI;
+import com.fs.starfarer.campaign.RingBand;
+import com.fs.starfarer.combat.CombatViewport;
 import org.apache.log4j.Logger;
 
 /**
@@ -35,7 +40,7 @@ final class RingLight {
     private final Map<RingBandAPI, Color> originals = new IdentityHashMap<>();
     private Set<RingBandAPI> lastWarmed = Set.of();
     private long lastTime;
-    private boolean cacheSuspended = false, broken = false;
+    private boolean cacheSuspended = false, wasSuspended = false, broken = false;
 
     /** @param gargantuas may be empty, which gives rings that were warm before their own light back */
     void warm(LocationAPI location, List<PlanetAPI> gargantuas) {
@@ -75,6 +80,7 @@ final class RingLight {
     void restore() {
         originals.forEach((ring, light) -> ring.setLightSource(ring.getLightSource(), light));
         originals.clear();
+        wasSuspended = cacheSuspended;
         if (cacheSuspended) {
             GLListManager.suspend = false;
             cacheSuspended = false;
@@ -97,6 +103,25 @@ final class RingLight {
         }
         lastWarmed = warmed;
         lastTime = now;
+    }
+
+    /**
+     * Draws rings a second time, for their shadows. Right after the game has drawn them and restore() was called. In a frame without the game's
+     * cache it has to stay off here too: otherwise the cache would keep the tint of this moment, which isn't warm.
+     *
+     * @param before called before each of them
+     */
+    void drawAgain(List<RingBandAPI> rings, ViewportAPI viewport, Consumer<RingBandAPI> before) {
+        boolean usual = GLListManager.suspend;
+        GLListManager.suspend = usual || wasSuspended;
+        try {
+            for (RingBandAPI ring : rings) {
+                before.accept(ring);
+                ((RingBand) ring).render(CampaignEngineLayers.RINGS, (CombatViewport) viewport);
+            }
+        } finally {
+            GLListManager.suspend = usual;
+        }
     }
 
     /** In close binaries, the accretion disk surrounds the point both stars orbit instead of the black hole. */

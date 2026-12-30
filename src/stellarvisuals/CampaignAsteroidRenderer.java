@@ -61,15 +61,17 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
     private final EnumSet<CampaignEngineLayers> layers =
             EnumSet.of(BEFORE_ASTEROIDS, AFTER_ASTEROIDS, BEFORE_DISGUISES, AFTER_DISGUISES);
     private final RingLight ringLight;
+    private final ShadowRenderer shadows;
     private final Map<String, ClusterLayout> layouts = new HashMap<>();
     private List<Hidden> hidden = new ArrayList<>();
     private double seconds = 0;
     private double days = 0;
     private boolean broken = false;
 
-    /** @param ringLight the one that lights the rings, so that rocks get the same light */
-    CampaignAsteroidRenderer(RingLight ringLight) {
+    /** @param ringLight the one that lights the rings, so that rocks get the same light. @param shadows the one that darkens rings, for the same reason */
+    CampaignAsteroidRenderer(RingLight ringLight, ShadowRenderer shadows) {
         this.ringLight = ringLight;
+        this.shadows = shadows;
     }
 
     @Override
@@ -291,7 +293,8 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
 
     /**
      * Rocks get the same light as what surrounds them. For clusters that is the light of the cluster itself, which can
-     * come from another star than the game uses for its asteroids. For belts it is that of the bands (see RingLight).
+     * come from another star than the game uses for its asteroids. For belts it is that of the bands (see RingLight). Only the place decides about
+     * shadows, so that hidden caches get as dark as the asteroids around them.
      */
     private Light light(SectorEntityToken entity) {
         CampaignTerrainAPI home = entity.getOrbitFocus() instanceof CampaignTerrainAPI terrain ? terrain : null;
@@ -320,6 +323,10 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         }
         if (canBeWarm && ringLight.isWarm(source)) {
             colour = RingLight.warmed(colour);
+        }
+        float left = shadows.lightLeft(entity.getLocation().x, entity.getLocation().y);
+        if (left < 1f) {
+            colour = new Color(Math.round(colour.getRed() * left), Math.round(colour.getGreen() * left), Math.round(colour.getBlue() * left), colour.getAlpha());
         }
 
         if (source == null || source.hasTag(Tags.AMBIENT_LS)) {

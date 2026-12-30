@@ -20,22 +20,27 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CampaignEngineLayers;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.PlanetSpecAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.StarSystemAPI;
+import com.fs.graphics.util.Fader;
 import com.fs.starfarer.campaign.CampaignPlanet;
+import com.fs.starfarer.campaign.StarSystem;
 import com.fs.starfarer.combat.entities.terrain.Planet;
 import com.fs.starfarer.loading.SpecStore;
 import com.fs.starfarer.loading.specs.PlanetSpec;
 import com.fs.starfarer.settings.StarfarerSettings;
 import org.json.JSONObject;
+import org.lazywizard.lazylib.JSONUtils.CommonDataJSONObject;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
  * Started by check_saves.py. Rebuilds the stars and planets of a save without the game, paints them with StarPainter, GiantPainter and CityPainter,
- * and compares what the game's own code would save about them. In the package of the mod, because it uses what is hidden from others.
+ * and compares what the game's own code would save about them. Also lets TidalRenderer turn two of them for one orbit. In the package of the mod, because it uses what is hidden from others.
  */
 public class SaveTest {
 
@@ -68,6 +73,7 @@ public class SaveTest {
         StarPainter stars = new StarPainter();
         GiantPainter giants = new GiantPainter();
         field(GiantPainter.class, "storms").set(giants, storms(planets));
+        field(GiantPainter.class, "locked").set(giants, true);
         Map<String, PlanetSpec> starCopies = paint(stars, systems, planets), giantCopies = paint(giants, systems, planets);
         int cities = 0;
         for (CampaignPlanet planet : planets.values()) { // more than ever get lights in the game
@@ -76,6 +82,8 @@ public class SaveTest {
                 check(planet.getGraphics().getSpec() == copy && planet.getSpec() != copy, "city lights not only on the copy: " + planet.getId());
             }
         }
+
+        turnWorlds(mod, planets);
 
         for (var planet : planets.entrySet()) {
             String after = saved(planet.getValue());
@@ -155,6 +163,184 @@ public class SaveTest {
 
     private static String look(PlanetSpec spec) {
         return spec.getTexture() + " " + spec.getTilt() + " " + spec.getPlanetColor() + " " + spec.getCloudTexture() + " " + spec.getCloudColor();
+    }
+
+    // ---------------------------------------------------------------- tidal lock
+
+    private static boolean heatShows = false;
+
+    /** TidalRenderer may turn planets only while they are drawn. The angles are saved, so they have to be the same as before right after. */
+    private static void turnWorlds(Path mod, Map<String, CampaignPlanet> planets) throws Exception {
+        CampaignPlanet locked = planets.get("duzahk1"), slow = planets.get("eventide");
+        if (locked == null || slow == null) {
+            say("Aka Mainyu or Eventide isn't in this save, their turning is not tested");
+            return;
+        }
+        List<PlanetAPI> all = new ArrayList<>(planets.values());
+        LocationAPI location = (LocationAPI) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {LocationAPI.class},
+                (self, method, values) -> switch (method.getName()) {
+                    case "getPlanets" -> all;
+                    case "isHyperspace" -> false;
+                    default -> null;
+                });
+        Global.setSector((SectorAPI) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {SectorAPI.class},
+                (self, method, values) -> method.getName().equals("getCurrentLocation") ? location : null));
+        CommonDataJSONObject settings = new CommonDataJSONObject("ours"); // what the player has set
+        settings.put("svfx_tidalLock", true);
+        lunalib.backend.ui.settings.LunaSettingsLoader.INSTANCE.setHasLoaded(true);
+        lunalib.backend.ui.settings.LunaSettingsLoader.setSettings(new HashMap<>(Map.of("stellar_visuals", settings)));
+        // The light of the game: it stands at the star, and its height swings with a Fader of the system
+        Vector2f star = new Vector2f();
+        SectorEntityToken light = (SectorEntityToken) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {SectorEntityToken.class},
+                (self, method, values) -> switch (method.getName()) {
+                    case "getLocation" -> star;
+                    case "hasTag" -> false;
+                    default -> null;
+                });
+        var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
+        Object system = unsafe.allocateInstance(StarSystem.class);
+        Fader height = new Fader(1f, 10f, 10f, true, true);
+        field(StarSystem.class, "lightHeight").set(system, height);
+        for (CampaignPlanet planet : List.of(locked, slow)) {
+            field(CampaignPlanet.class, "loc").set(planet, new Vector2f(1550f, 0f));
+            field(CampaignPlanet.class, "containingLocation").set(planet, system);
+            field(CampaignPlanet.class, "lightSource").set(planet, light);
+        }
+
+        TidalRenderer tides = new TidalRenderer();
+        tides.heat = visible -> heatShows = visible;
+        List<double[]> daySides = new ArrayList<>();
+        float cloudsBefore = Float.NaN, slowBefore = Float.NaN;
+        for (int i = 0; i <= 48; i++) { // one orbit, half a day apart
+            locked.getGraphics().advance(5f); // the game goes on turning it
+            slow.getGraphics().advance(5f);
+            tides.advance(5f);
+            double around = Math.toRadians(180 - 7.5 * i), up = 0.75 * (1.5 * Math.abs(1 - i / 20.0 % 2) - 0.5), length = Math.sqrt(1 + up * up);
+            locked.getLocation().set((float) -Math.cos(around) * 1550f, (float) -Math.sin(around) * 1550f);
+            field(Fader.class, "currBrightness").set(height, (float) Math.abs(1 - i / 20.0 % 2));
+            Map<String, String> before = angles(planets);
+            float[] own = {slow.getGraphics().getTilt(), slow.getGraphics().getPitch(), slow.getGraphics().getAngle(), slow.getGraphics().getCloudAngle()};
+
+            tides.render(CampaignEngineLayers.TERRAIN_2, null);
+            Map<String, String> during = angles(planets);
+            check(heatShows, "Aka Mainyu has no heat at step " + i);
+            during.keySet().removeIf(id -> during.get(id).equals(before.get(id)));
+            check(during.containsKey("duzahk1"), "Aka Mainyu isn't turned at step " + i);
+            check(i == 0 || during.containsKey("eventide"), "the clouds of Eventide are the game's at step " + i);
+            during.keySet().removeAll(List.of("duzahk1", "eventide"));
+            check(during.isEmpty(), "turns other planets: " + during.keySet());
+            Planet globe = locked.getGraphics(), other = slow.getGraphics();
+            daySides.add(onGlobe(globe, Math.cos(around) / length, Math.sin(around) / length, up / length));
+            float clouds = globe.getCloudAngle() - globe.getAngle();
+            check(i == 0 || near(clouds - cloudsBefore, 25f), "the wind on Aka Mainyu moved the clouds by " + (clouds - cloudsBefore));
+            check(i == 0 ? near(other.getCloudAngle(), own[3]) : near(other.getCloudAngle() - slowBefore, 20f), "the clouds of Eventide jump at step " + i);
+            check(other.getTilt() == own[0] && other.getPitch() == own[1] && other.getAngle() == own[2], "Eventide itself is turned");
+            cloudsBefore = clouds;
+            slowBefore = other.getCloudAngle();
+
+            if (i % 2 == 0) { // the other times the end of a frame is missing, then the next one has to begin with putting them back
+                tides.render(CampaignEngineLayers.TERRAIN_3, null);
+            } else {
+                Method putBack = TidalRenderer.class.getDeclaredMethod("putBack");
+                putBack.setAccessible(true);
+                tides.render(CampaignEngineLayers.TERRAIN_2, null);
+                putBack.invoke(tides);
+            }
+            check(angles(planets).equals(before), "the game's own angles are not back at step " + i);
+            check(!heatShows, "the heat still shows where the planet spins, at step " + i);
+        }
+        checkHeat(mod, locked, daySides.get(0));
+        double wander = 0;
+        for (double[] one : daySides) {
+            for (double[] two : daySides) {
+                wander = Math.max(wander, Math.toDegrees(Math.acos(Math.min(1, one[0] * two[0] + one[1] * two[1] + one[2] * two[2]))));
+            }
+        }
+        check(wander < 6, "the day side of Aka Mainyu moves"); // 3 to each side
+        say(String.format(java.util.Locale.ROOT, "Aka Mainyu turned once around its star, its day side stayed within %.1f degrees", wander / 2));
+
+        // Left alone if another mod has changed it, and without a star
+        Map<String, String> before = angles(planets);
+        float spin = locked.getSpec().getRotation();
+        locked.getSpec().setRotation(-1f);
+        check(!turns(tides, planets, before, "duzahk1"), "turns a planet that another mod has changed");
+        locked.getSpec().setRotation(spin);
+        field(CampaignPlanet.class, "lightSource").set(locked, null);
+        check(!turns(tides, planets, before, "duzahk1"), "turns a planet without a star");
+        field(CampaignPlanet.class, "lightSource").set(locked, light);
+        settings.put("svfx_tidalLock", false);
+        check(!turns(tides, planets, before, "duzahk1") && !turns(tides, planets, before, "eventide"), "goes on although the setting is off");
+        settings.put("svfx_tidalLock", true);
+        check(turns(tides, planets, before, "duzahk1"), "doesn't begin again");
+
+        // An error in the middle, after some planets are turned already
+        all.add((PlanetAPI) Proxy.newProxyInstance(SaveTest.class.getClassLoader(), new Class<?>[] {PlanetAPI.class}, (self, method, values) -> {
+            throw new IllegalStateException("on purpose, for the test");
+        }));
+        check(!turns(tides, planets, before, "duzahk1"), "an error leaves planets turned");
+        all.remove(all.size() - 1);
+        check(!turns(tides, planets, before, "duzahk1"), "goes on after an error");
+    }
+
+    /** The hot side has to face the star, and only our copy may have it. @param daySide the place of the globe that faces the star */
+    private static void checkHeat(Path mod, CampaignPlanet planet, double[] daySide) throws Exception {
+        PlanetSpec drawn = planet.getGraphics().getSpec();
+        check(drawn.getGlowTexture().equals(TidalLock.HEAT) && !drawn.isUseReverseLightForGlow(), "Aka Mainyu has no hot side: " + drawn.getGlowTexture());
+        check(!planet.getSpec().getGlowTexture().contains("svfx") && planet.getSpec().isUseReverseLightForGlow(), "the heat is in the planet's own values");
+        var picture = javax.imageio.ImageIO.read(mod.resolve(TidalLock.HEAT).toFile());
+        int w = picture.getWidth(), h = picture.getHeight();
+        double[] middle = new double[3];
+        double all = 0, night = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) { // org.lwjgl.util.glu.Sphere, after the 90 degrees by which the game turns it
+                double around = 2 * Math.PI * (x + 0.5) / w, down = Math.PI * (y + 0.5) / h, ring = Math.sin(down);
+                double[] place = {-Math.sin(around) * ring, Math.cos(down), -Math.cos(around) * ring};
+                double red = (picture.getRGB(x, y) >> 16 & 255) * ring;
+                all += red;
+                for (int i = 0; i < 3; i++) {
+                    middle[i] += red * place[i];
+                }
+                if (place[0] * daySide[0] + place[1] * daySide[1] + place[2] * daySide[2] < 0) {
+                    night += red;
+                }
+            }
+        }
+        double length = Math.sqrt(middle[0] * middle[0] + middle[1] * middle[1] + middle[2] * middle[2]);
+        double off = Math.toDegrees(Math.acos((middle[0] * daySide[0] + middle[1] * daySide[1] + middle[2] * daySide[2]) / length));
+        check(off < 15, "the hot side is " + off + " degrees beside the star");
+        check(night / all < 0.1, "the night side has " + night / all + " of the red");
+        say(String.format(java.util.Locale.ROOT, "the middle of the heat is %.1f degrees from the place below the star, %.1f of 100 parts are on the night side", off, 100 * night / all));
+    }
+
+    /** One frame. @return whether the planet was turned in it. Afterwards everything has to be as before */
+    private static boolean turns(TidalRenderer tides, Map<String, CampaignPlanet> planets, Map<String, String> before, String id) {
+        tides.render(CampaignEngineLayers.TERRAIN_2, null);
+        boolean turned = !angles(planets).get(id).equals(before.get(id));
+        check(!id.equals("duzahk1") || heatShows == turned, "heat on a planet that isn't turned to its star, or none on one that is");
+        tides.render(CampaignEngineLayers.TERRAIN_3, null);
+        check(angles(planets).equals(before) && !heatShows, "the game's own angles are not back, or the heat still shows");
+        return turned;
+    }
+
+    private static Map<String, String> angles(Map<String, CampaignPlanet> planets) {
+        Map<String, String> angles = new HashMap<>();
+        planets.forEach((id, planet) -> {
+            Planet globe = planet.getGraphics();
+            angles.put(id, globe.getTilt() + " " + globe.getPitch() + " " + globe.getAngle() + " " + globe.getCloudAngle());
+        });
+        return angles;
+    }
+
+    /** Which place of the globe a direction hits, with the turns of Planet.render3d: tilt around z, pitch around x, angle around y. */
+    private static double[] onGlobe(Planet globe, double x, double y, double z) {
+        double a = Math.toRadians(-globe.getTilt()), b = Math.toRadians(-globe.getPitch()), c = Math.toRadians(-globe.getAngle());
+        double x1 = x * Math.cos(a) - y * Math.sin(a), y1 = x * Math.sin(a) + y * Math.cos(a);
+        double y2 = y1 * Math.cos(b) - z * Math.sin(b), z2 = y1 * Math.sin(b) + z * Math.cos(b);
+        return new double[] {x1 * Math.cos(c) + z2 * Math.sin(c), y2, -x1 * Math.sin(c) + z2 * Math.cos(c)};
+    }
+
+    private static boolean near(float angle, float goal) {
+        return Math.abs(Math.IEEEremainder(angle - goal, 360)) < 0.05;
     }
 
     /** Two of the generated gas giants, so that this look is tested as well. The game chooses others. */

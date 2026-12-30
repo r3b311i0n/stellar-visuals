@@ -29,8 +29,9 @@ import org.lwjgl.opengl.PixelFormat;
  * or beamhit:surface:weapon:seconds:look[:option...] or beam:weapon:seconds:look[:option...] or muzzle:weapon:seconds:look[:option...] or rings:scene:look[:option...]
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
  * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...]
- * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...] or pulsar:radius:seconds:look[:option...],
- * see Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
+ * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...] or pulsar:radius:seconds:look[:option...]
+ * or orbit:world:seconds:look[:option...],
+ * see Orbits, Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -128,6 +129,7 @@ public class ShaderPreview {
             case "engines" -> Engines.tiles(arg);
             case "jump" -> Jumps.tiles(arg);
             case "flare", "sun", "pulsar" -> Flares.tiles(arg, null);
+            case "orbit" -> Flares.tiles(arg, Orbits.strip(arg.split(":")[1]));
             case "hit", "muzzle" -> Weapons.tiles(arg);
             default -> List.of(arg);
         };
@@ -152,6 +154,7 @@ public class ShaderPreview {
             case "hole" -> Holes.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "giant" -> Giants.draw(t[1], options(t, 2));
             case "city" -> Cities.draw(t[1], t[2], options(t, 3));
+            case "orbit" -> Orbits.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "pulsar" -> Pulsars.draw(Float.parseFloat(t[1]), Float.parseFloat(t[2]), t[3], options(t, 4));
             case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
@@ -1330,7 +1333,10 @@ public class ShaderPreview {
      *             battle (the type's own light), white (white star), tint180-160-150, turn90, pitch100, tilt-10, haze0 (strength of our haze),
      *             edge0.5 (strength of the edge band), cloud220-174-96-200 and rim140-100-45-140 (colours of clouds and edge), skyclouds1
      *             (another cloud picture instead of the haze), above90 (how far the clouds have turned), bare (no clouds, no
-     *             edge), live10 (our clouds have drifted for 10 seconds; MEASURE=300 in front also measures how long that takes)
+     *             edge), live10 (our clouds have drifted for 10 seconds; MEASURE=300 in front also measures how long that takes),
+     *             star255-240-220 (colour of the light), far1550 (distance of the star in units), air0.5 (thickness of the edge band),
+     *             night235-38-8-145 (the game's picture of clouds glows in that colour at night, as on Aka Mainyu),
+     *             heat205-165-255-150 (our picture of its heat instead, HEAT=file tries another one), cool (the heat is hidden, as in lists and battles)
      * GIANTS=folder shows drafts.
      */
     static class Giants {
@@ -1349,8 +1355,8 @@ public class ShaderPreview {
         static final Map<Path, Integer> textures = new HashMap<>();
 
         static void draw(String look, List<String> options) throws Exception {
-            float r = 0.42f * TILE, units = 350, height = 0.75f, from = 25, turn = 90, haze = 1, strength = 1;
-            Color tint = Color.WHITE, star = new Color(255, 223, 183);
+            float r = 0.42f * TILE, units = 350, height = 0.75f, from = 25, turn = 90, haze = 1, strength = 1, distance = 3000, air = Float.NaN;
+            Color tint = Color.WHITE, star = new Color(255, 223, 183), night = null, heat = null;
             Type type = TYPES.get(look);
             Path surface, clouds;
             if (type != null) {
@@ -1366,7 +1372,7 @@ public class ShaderPreview {
             }
             float tilt = type.tilt, pitch = type.pitch;
             Color cloud = type.cloud, rim = type.edge;
-            boolean battle = false, bare = false;
+            boolean battle = false, bare = false, cool = false;
             float live = -1, above = Float.NaN;
             for (String option : options) {
                 if (option.matches("live[0-9.]+")) live = Float.parseFloat(option.substring(4));
@@ -1385,7 +1391,13 @@ public class ShaderPreview {
                 else if (option.startsWith("sky")) clouds = clouds.resolveSibling("svfx_giant_" + option.substring(3) + ".png");
                 else if (option.equals("battle")) battle = true;
                 else if (option.equals("white")) star = Color.WHITE;
+                else if (option.startsWith("star")) star = color(option.substring(4));
+                else if (option.startsWith("far")) distance = Float.parseFloat(option.substring(3));
+                else if (option.startsWith("air")) air = Float.parseFloat(option.substring(3));
+                else if (option.startsWith("night")) night = color(option.substring(5));
+                else if (option.startsWith("heat")) heat = color(option.substring(4));
                 else if (option.equals("bare")) bare = true;
+                else if (option.equals("cool")) cool = true;
                 else if (option.startsWith("tint")) tint = color(option.substring(4));
                 else throw new IllegalArgumentException("Unknown option " + option);
             }
@@ -1393,7 +1405,7 @@ public class ShaderPreview {
             Rocks.sky(1f);
 
             // CampaignPlanet.render: the light stands at the star, 0.75 * distance * (1.5 * height - 0.5) above the plane
-            float far = 3000 * r / units;
+            float far = distance * r / units;
             float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
             if (battle) {
                 x = type.light[0] * r; // the constant is in planet radii
@@ -1413,14 +1425,19 @@ public class ShaderPreview {
             material(tint, 0.37f);
             sphere(r + 0.25f, tilt, pitch, turn);
             sphere(r + 0.5f, tilt, pitch, turn);
-            if (type.glows) {
+            if (type.glows || heat != null) { // without the light of the star
+                Color glow = heat != null ? heat : new Color(255, 255, 255, 200);
+                int warm = heat == null ? 0 : smooth(System.getenv("HEAT") != null ? Path.of(System.getenv("HEAT")) : mod.resolve(stellarvisuals.TidalLock.HEAT));
                 GL11.glDisable(GL11.GL_LIGHTING);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
-                GL11.glColor4f(1, 1, 1, 200 / 255f);
+                GL11.glColor4f(glow.getRed() / 255f, glow.getGreen() / 255f, glow.getBlue() / 255f, glow.getAlpha() / 255f);
+                if (cool) stellarvisuals.TidalLock.glow(warm, false);
                 sphere(r, tilt, pitch, turn);
+                if (cool) stellarvisuals.TidalLock.glow(warm, true);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glEnable(GL11.GL_LIGHTING);
             }
+            if (night != null) night(smooth(core.resolve(BANDS)), night, x, y, z, r, tilt, pitch, turn);
             if (!bare && Files.exists(clouds)) {
                 smooth(clouds);
                 material(cloud, cloud.getAlpha() / 255f * haze);
@@ -1431,7 +1448,10 @@ public class ShaderPreview {
                 x = y = 0;
                 z = 1;
             }
-            if (!bare) edge(rim, type.thickness, 62, r, units, x, y, z, star, strength, 1.5);
+            if (Float.isNaN(air)) air = type.thickness;
+            if (!bare) edge(rim, air, 62, r, units, x, y, z, star, strength, 1.5);
+            if (!bare && night != null) edge(night, air, 62, r, units, -x, -y, z, star, 0.2f * strength, 2);
+            if (!bare && heat != null) edge(heat, air, 62, r, units, -x, -y, z, star, 0.2f * strength, 2);
             if (!bare && type.glows) edge(new Color(255, 255, 255, 200), type.thickness, 62, r, units, -x, -y, z, star, 0.2f * strength, 2);
             moving.forEach(stellarvisuals.GiantFlow::end); // the next tile may want the still pictures
             moving.clear();
@@ -1584,11 +1604,14 @@ public class ShaderPreview {
      *             game swings from 1 to 0 and back), from20 (direction of the star), turn90, above90 (how far the clouds have turned), bare (no
      *             clouds, no air), size6 (another size of the colony), alive0.5, damage0.4, flat (only the picture of the lights), seed3 (other places),
      *             strong1.5, roads2 (try other values), white (white star), aurora (paint the glow of the world below the lights),
+     *             far4000 (distance of the star), keep (use our picture of the lights again for the next tiles of this world, for films),
      *             curtains1 (draw an aurora of our own instead), t12 (the moving aurora of Nachiketa and Raesvelg after 12 seconds, without it the still one)
      * MEASURE=1 in front prints how long planning and painting take. Runs the classes in the jar, so build first.
      */
     static class Cities {
         static final Map<String, Map<String, String>> worlds = new HashMap<>();
+        /** Pictures of our lights that were painted with "keep". */
+        static final Map<String, Integer> kept = new HashMap<>();
 
         static Map<String, String> world(String id) throws Exception {
             if (worlds.isEmpty()) {
@@ -1608,8 +1631,8 @@ public class ShaderPreview {
         static void draw(String id, String style, List<String> options) throws Exception {
             Map<String, String> w = world(id);
             float units = Float.parseFloat(w.get("radius")), r = units, height = 0.4f, from = 35, turn = 90, above = 200, size = Float.parseFloat(w.get("size")), alive = 1, damage = 0;
-            float curtains = 0, moved = -1;
-            boolean bare = false, flat = false, aurora = false;
+            float curtains = 0, moved = -1, distance = 3000;
+            boolean bare = false, flat = false, aurora = false, keep = options.contains("keep");
             long seed = stellarvisuals.CityLooks.seed(id);
             Color star = Giants.color(w.get("star"));
             stellarvisuals.CityLights.strength = stellarvisuals.CityLights.roads = 1f;
@@ -1628,11 +1651,12 @@ public class ShaderPreview {
                 else if (option.startsWith("seed")) seed += Long.parseLong(option.substring(4));
                 else if (option.equals("bare")) bare = true;
                 else if (option.equals("flat")) flat = true;
+                else if (option.startsWith("far")) distance = Float.parseFloat(option.substring(3));
                 else if (option.equals("aurora")) aurora = true;
                 else if (option.matches("t[0-9.]+")) moved = Float.parseFloat(option.substring(1));
                 else if (option.startsWith("curtains")) curtains = Float.parseFloat(option.substring(8));
                 else if (option.equals("white")) star = Color.WHITE;
-                else throw new IllegalArgumentException("Unknown option " + option);
+                else if (!option.equals("keep")) throw new IllegalArgumentException("Unknown option " + option);
             }
             Path surface = core.resolve(w.get("surface")), known = core.resolve(w.get("glow")); // the lights that the world has without us
             int lights = 0;
@@ -1640,6 +1664,10 @@ public class ShaderPreview {
             boolean night = Boolean.parseBoolean(w.get("night"));
             if (style.equals("vanilla") && !w.get("glow").isEmpty()) {
                 lights = Giants.smooth(known);
+            } else if (style.equals("ours") && keep && kept.containsKey(id)) {
+                lights = kept.get(id);
+                glow = stellarvisuals.CityLooks.light(stellarvisuals.CityLooks.of(id, w.get("type"), java.util.Set.of(w.get("conditions").split(" "))::contains), star);
+                night = true;
             } else if (style.equals("ours")) {
                 int loaded = Giants.smooth(surface), width = units < 90 ? 1024 : 2048;
                 long start = System.nanoTime();
@@ -1677,6 +1705,7 @@ public class ShaderPreview {
                 }
                 glow = stellarvisuals.CityLooks.light(look, star);
                 night = true;
+                if (keep) kept.put(id, lights);
             }
             Rocks.view(1f);
             if (flat) {
@@ -1691,12 +1720,12 @@ public class ShaderPreview {
                 }
                 GL11.glEnd();
                 GL11.glEnable(GL11.GL_BLEND);
-                if (style.equals("ours")) GL11.glDeleteTextures(lights);
+                if (style.equals("ours") && !keep) GL11.glDeleteTextures(lights);
                 return;
             }
             Rocks.sky(1f);
 
-            float far = 3000 * r / units, tilt = Float.parseFloat(w.get("tilt")), pitch = Float.parseFloat(w.get("pitch"));
+            float far = distance * r / units, tilt = Float.parseFloat(w.get("tilt")), pitch = Float.parseFloat(w.get("pitch"));
             float x = (float) Math.cos(Math.toRadians(from)) * far, y = (float) Math.sin(Math.toRadians(from)) * far, z = far * 0.75f * (1.5f * height - 0.5f);
             Giants.light(x, y, z, star);
             GL11.glEnable(GL11.GL_LIGHTING);
@@ -1731,7 +1760,155 @@ public class ShaderPreview {
                 Giants.edge(Giants.color(w.get("rim")), thickness, least, r, units, x, y, z, star, 1, 1.5);
                 if (lights != 0) Giants.edge(glow, thickness, least, r, units, -x, -y, z, star, 0.2f, 2);
             }
-            if (style.equals("ours")) GL11.glDeleteTextures(lights);
+            if (style.equals("ours") && !keep) GL11.glDeleteTextures(lights);
+            GL11.glColor4f(1, 1, 1, 1);
+        }
+    }
+
+    /**
+     * A planet on its way around its star, seen by somebody who flies along with it: orbit:world:seconds:look[:option...]
+     *   world   = duzahk1 (Aka Mainyu, which its text calls tidally locked), eventide (one day per year, says its text, and the game stops its spin), yav (a
+     *             generated giant with an ion storm) or yod2b (the size of a moon of Dassault-Mikoyan with an ion storm, but not its picture)
+     *   seconds = since it was at the place where a new game puts it. A day has 10. strip for six moments of one orbit, film8 for eight seconds,
+     *             film12x20 for 240 seconds in 12 (one orbit of Aka Mainyu)
+     *   look    = game (without us), ours (Aka Mainyu always turns the same side to the star, Eventide has slow clouds), before (our other effects only)
+     *   options = a number (pixels per unit), wind15 (degrees that the clouds of ours move over the surface in a second),
+     *             slow20 (the clouds move that much slower than everything else, for films of a whole orbit), bare (no clouds, no air), nomark (without
+     *             the dot that shows where the star is), nostorm (without the ion storm), notail (without the gas behind the planet), seed3 (another storm),
+     *             ground30-22-70 (colour below the heat). ION=file tries another shader for the storm, TAIL=file for its tail
+     * The magnetic field of Aka Mainyu's star and Eventide's mirrors are missing. Drawn by Giants and Cities. Build first, TidalLock is in the jar.
+     */
+    static class Orbits {
+        /** @param from direction from the star at the beginning, as in the scripts of the game's systems */
+        record Path(float radius, float distance, float days, float from, Color star) {}
+
+        static Path path(String world) {
+            return switch (world) {
+                case "duzahk1" -> new Path(230, 1550, 24, 0, new Color(255, 240, 220));
+                case "yav" -> new Path(285, 3641, 161, 0, new Color(196, 204, 255));
+                case "yod2b" -> new Path(75, 2800, 300, 0, new Color(255, 235, 205));
+                case "eventide" -> new Path(150, 4000, 200, 30, new Color(255, 235, 205));
+                default -> throw new IllegalArgumentException("Unknown world " + world);
+            };
+        }
+
+        static List<String> strip(String world) {
+            return java.util.stream.IntStream.range(0, 6).mapToObj(i -> number(path(world).days * 10 * i / 6)).toList();
+        }
+
+        static String number(double value) {
+            return String.format(java.util.Locale.ROOT, "%.4f", value);
+        }
+
+        static String text(Color c) {
+            return c.getRed() + "-" + c.getGreen() + "-" + c.getBlue() + "-" + c.getAlpha();
+        }
+
+        static void draw(String world, float time, String look, List<String> options) throws Exception {
+            Path path = path(world);
+            String ground = text(stellarvisuals.TidalLock.HOT_GROUND);
+            boolean yav = world.equals("yav"), moon = world.equals("yod2b");
+            float storm = yav ? 438 : moon ? 150 : 300, seed = 0.37f;
+            Color rim = yav ? new Color(156, 135, 91, 140) : new Color(138, 118, 255, 245);
+            float zoom = world.equals("duzahk1") ? 0.45f : 1f, slow = 1;
+            float wind = world.equals("eventide") ? stellarvisuals.TidalLock.SLOW_CLOUDS : stellarvisuals.TidalLock.WIND;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.matches("wind-?[0-9.]+")) wind = Float.parseFloat(option.substring(4));
+                else if (option.matches("slow[0-9.]+")) slow = Float.parseFloat(option.substring(4));
+                else if (option.startsWith("ground")) ground = option.substring(6);
+                else if (option.matches("seed[0-9.]+")) seed = Float.parseFloat(option.substring(4)) * 0.37f % 1;
+                else if (!List.of("bare", "nomark", "nostorm", "notail").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            // CircularOrbit.advance: clockwise. BaseLocation: the light sinks for 10 days and rises for 10. CampaignPlanet.render: where it stands
+            float days = time / 10, star = 180 + path.from - 360 * days / path.days, height = Math.abs(1 - days / 10 % 2);
+            float above = (float) Math.toDegrees(Math.atan(0.75 * (1.5 * height - 0.5))), r = path.radius * zoom, blown = time / slow;
+            List<String> all = new ArrayList<>(List.of("r" + number(r), "from" + number(star), "h" + number(height), "far" + path.distance));
+            if (options.contains("bare")) all.add("bare");
+            if (moon) {
+                all.addAll(List.of("R" + path.radius, "turn" + number(2 * time), "star255-235-205", "rim138-118-255-245", "air0.35"));
+                Giants.draw("cream", all);
+                storm(path, zoom, star, time, look, options, storm, rim, seed);
+            } else if (yav) { // a giant that the game's generator made. It turns as any other
+                all.addAll(List.of("R" + path.radius, "tilt12", "turn" + number(90 + 2 * time), "star196-204-255", "rim156-135-91-140", "air0.5", "night120-180-255-70"));
+                Giants.draw("cream", all);
+                storm(path, zoom, star, time, look, options, storm, rim, seed);
+            } else if (world.equals("eventide")) {
+                float turn = 90, clouds = look.equals("ours") ? wind : 9;
+                all.addAll(List.of("turn" + turn, "above" + number(200 + clouds * blown), "keep"));
+                Cities.draw(world, switch (look) {
+                    case "game" -> "vanilla";
+                    case "ours", "before" -> "ours";
+                    default -> throw new IllegalArgumentException("Unknown look " + look);
+                }, all);
+            } else {
+                // Tilt turns the planet on the screen, pitch around a level line, turn around its own axis, in this order from outside to inside
+                float tilt = 30, pitch = -5, turn = 90 - 3 * time;
+                switch (look) {
+                    case "game" -> wind = 18; // its clouds turn by 15 one way and the surface by 3 the other way
+                    case "before" -> wind = -0.75f;
+                    case "ours" -> {
+                        double around = Math.toRadians(star), up = Math.toRadians(above);
+                        var stand = stellarvisuals.TidalLock.facing(new float[] {(float) (Math.cos(around) * Math.cos(up)), (float) (Math.sin(around) * Math.cos(up)), (float) Math.sin(up)});
+                        tilt = stand.tilt();
+                        pitch = stand.pitch();
+                        turn = stand.angle();
+                    }
+                    default -> throw new IllegalArgumentException("Unknown look " + look);
+                }
+                // Duzahk.java and, for ours, what GiantLooks makes of it
+                all.addAll(List.of("R" + path.radius, "tilt" + number(tilt), "pitch" + number(pitch), "turn" + number(turn), "above" + number(turn + 110 + wind * blown),
+                        "star255-240-220", "cloud220-174-96-200", "rim138-118-255-245", "air0.5"));
+                all.add(look.equals("ours") ? "heat" + text(stellarvisuals.TidalLock.HEAT_COLOR) : "night235-38-8-145");
+                if (look.equals("game")) all.add("tint16-16-255");
+                else all.addAll(List.of("skyclouds2", "live" + number(blown)));
+                if (look.equals("before")) all.add("tint16-15-236");
+                if (look.equals("ours")) all.add("tint" + ground);
+                Giants.draw(look.equals("game") ? "gas_giant" : "amber", all);
+                storm(path, zoom, star, time, look, options, storm, rim, seed);
+            }
+            if (!options.contains("nomark")) mark(star, path.star);
+        }
+
+        /** The ion storm: ours, or the game's strip. @param storm how far it reaches from the planet. @param rim colour of the planet's edge */
+        static void storm(Path path, float zoom, float star, float time, String look, List<String> options, float storm, Color rim, float seed) throws Exception {
+            if (look.equals("ours") && !options.contains("bare") && !options.contains("nostorm")) {
+                var ring = new stellarvisuals.FlareRing(shader("flare", "ion", true));
+                float units = 1 / zoom, key = seed, first = zoom;
+                if (!options.contains("notail")) {
+                    var tail = new stellarvisuals.FlareRing(shader("flare", "tail", true));
+                    Pulsars.scaled(zoom, () -> {
+                        if (MEASURE > 0) {
+                            long start = finished();
+                            for (int i = 0; i < MEASURE; i++) tail.drawTail(0, 0, path.radius, path.radius + storm, rim, star, key, time, 1);
+                            System.out.printf("%.3f ms for each tail at %.2f pixels per unit%n", (finished() - start) / 1e6 / MEASURE, first);
+                        }
+                        tail.drawTail(0, 0, path.radius, path.radius + storm, rim, star, key, time, 1);
+                    });
+                }
+                Pulsars.scaled(zoom, () -> {
+                    if (MEASURE > 0) {
+                        long start = finished();
+                        for (int i = 0; i < MEASURE; i++) ring.drawStorm(0, 0, path.radius, path.radius + storm, rim, star, 100, null, key, time, units, 1);
+                        System.out.printf("%.3f ms for each ion storm at %.2f pixels per unit%n", (finished() - start) / 1e6 / MEASURE, first);
+                    }
+                    ring.drawStorm(0, 0, path.radius, path.radius + storm, rim, star, 100, null, key, time, units, 1);
+                });
+            } else if (!options.contains("bare") && !options.contains("nostorm")) { // StarCoronaAkaMainyuTerrainPlugin, on the side of the star only
+                Pulsars.scaled(zoom, () -> Flares.vanilla(path.radius + 50, path.radius + storm, new Color(rim.getRed(), rim.getGreen(), rim.getBlue(), 155), null, 1, 0, null, time, false,
+                        angle -> Math.max(0, 1 - com.fs.starfarer.api.util.Misc.getAngleDiff(star, angle) / 50)));
+            }
+        }
+
+        static void mark(float direction, Color color) {
+            float x = (float) Math.cos(Math.toRadians(direction)) * 0.47f * TILE, y = (float) Math.sin(Math.toRadians(direction)) * 0.47f * TILE;
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glColor4f(color.getRed() / 255f, color.getGreen() / 255f, color.getBlue() / 255f, 1);
+            GL11.glBegin(GL11.GL_TRIANGLE_FAN);
+            for (int i = 0; i < 24; i++) GL11.glVertex2d(x + Math.cos(i * Math.PI / 12) * 0.014 * TILE, y + Math.sin(i * Math.PI / 12) * 0.014 * TILE);
+            GL11.glEnd();
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glColor4f(1, 1, 1, 1);
         }
     }
@@ -2143,6 +2320,13 @@ public class ShaderPreview {
         /** The game's AuroraRenderer with the answers of StarCoronaTerrainPlugin and FlareManager, which need the running game. */
         static void vanilla(float inner, float outer, Color base, stellarvisuals.FieldRing.Storm flare, float longer, float flat,
                             com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil shadows, float time, boolean hidden) throws Exception {
+            vanilla(inner, outer, base, flare, longer, flat, shadows, time, hidden, angle -> 1f);
+        }
+
+        /** @param bright how strong the corona is in each direction, 0 to 1 */
+        static void vanilla(float inner, float outer, Color base, stellarvisuals.FieldRing.Storm flare, float longer, float flat,
+                            com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil shadows, float time, boolean hidden,
+                            java.util.function.Function<Float, Float> bright) throws Exception {
             var sprite = Fields.strip(hidden);
             var renderer = new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer(new com.fs.starfarer.api.impl.campaign.terrain.AuroraRenderer.AuroraRendererDelegate() {
                 float shape(float angle) {
@@ -2152,7 +2336,7 @@ public class ShaderPreview {
                 public float getAuroraInnerRadius() { return inner; }
                 public float getAuroraOuterRadius() { return outer; }
                 public org.lwjgl.util.vector.Vector2f getAuroraCenterLoc() { return new org.lwjgl.util.vector.Vector2f(); }
-                public float getAuroraAlphaMultForAngle(float angle) { return 1; }
+                public float getAuroraAlphaMultForAngle(float angle) { return bright.apply(angle); }
                 public float getAuroraShortenMult(float angle) { return 0.85f + 0.05f * shape(angle); }
                 public float getAuroraInnerOffsetMult(float angle) { return shape(angle); }
                 public float getAuroraThicknessMult(float angle) { return 1 + (longer - 1) * shape(angle); }

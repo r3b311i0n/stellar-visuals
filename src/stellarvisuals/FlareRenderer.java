@@ -3,15 +3,19 @@ package stellarvisuals;
 import com.fs.starfarer.api.campaign.CampaignTerrainAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
 import com.fs.starfarer.api.impl.campaign.terrain.FlareManager.Flare;
 import com.fs.starfarer.api.impl.campaign.terrain.RangeBlockerUtil;
+import com.fs.starfarer.api.impl.campaign.terrain.StarCoronaAkaMainyuTerrainPlugin;
 import com.fs.starfarer.api.impl.campaign.terrain.StarCoronaTerrainPlugin;
+import com.fs.starfarer.api.util.Misc;
 import org.lwjgl.util.vector.Vector2f;
 
 /**
- * Draws solar flares and the wide, faint coronas of normal stars, and a smooth haze in place of the rays that the game draws around neutron stars.
+ * Draws solar flares and the wide, faint coronas of normal stars, a smooth haze in place of the rays that the game draws around neutron stars, and
+ * the ion storms of hot gas giants like Aka Mainyu.
  * Where they are, when flares come and what they do to fleets stays the game's and is only read. The bright corona close to the star is drawn by
  * StarRenderer.
  */
@@ -21,6 +25,8 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
 
     private static final LazyShader<FlareRing> RING = new LazyShader<>(() -> load(NAME, "svfx_flare.vert", "svfx_flare.frag"), FlareRing::new);
     private static final LazyShader<StarShader> HAZE = new LazyShader<>(() -> load("Neutron stars", "svfx_star.vert", "svfx_haze.frag"), StarShader::new);
+    private static final LazyShader<FlareRing> ION = new LazyShader<>(() -> load("Ion storms", "svfx_flare.vert", "svfx_ion.frag"), FlareRing::new);
+    private static final LazyShader<FlareRing> TAIL = new LazyShader<>(() -> load("Tails of ion storms", "svfx_flare.vert", "svfx_tail.frag"), FlareRing::new);
 
     FlareRenderer() {
         super(NAME, "svfx_flareStrength");
@@ -29,6 +35,10 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
     @Override
     void choose(LocationAPI location, ViewportAPI viewport) {
         for (CampaignTerrainAPI terrain : location.getTerrainCopy()) {
+            if (terrain.getPlugin() != null && terrain.getPlugin().getClass() == StarCoronaAkaMainyuTerrainPlugin.class) {
+                chooseStorm((StarCoronaAkaMainyuTerrainPlugin) terrain.getPlugin(), viewport);
+                continue;
+            }
             // Only exactly this class: black holes, pulsars and other mods build on it and look different on purpose
             if (terrain.getPlugin() == null || terrain.getPlugin().getClass() != StarCoronaTerrainPlugin.class) {
                 continue;
@@ -56,6 +66,17 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
         }
     }
 
+    /** The storm of a planet, blown out towards its star. The game's have no flares, ours couldn't show any. */
+    private void chooseStorm(StarCoronaAkaMainyuTerrainPlugin storm, ViewportAPI viewport) {
+        SpriteAPI strip = storm.getAuroraTexture();
+        if (strip == null || storm.getParams() == null || !(storm.getParams().relatedEntity instanceof PlanetAPI planet) || storm.getParams().flareProbability > 0f
+                || planet.getLightSource() == null || planet.getSpec().getAtmosphereColor() == null || ION.get() == null) {
+            return;
+        }
+        float end = storm.getAuroraOuterRadius();
+        replace(storm, strip, viewport.isNearViewport(storm.getAuroraCenterLoc(), FlareRing.stormRadius(planet.getRadius(), end)));
+    }
+
     /** How far from the star a flare shows. It damages as far as computeRadiusWithFlare of the game says, from its first moment on. */
     private static float reach(StarCoronaTerrainPlugin corona, Flare flare) {
         float inner = corona.getAuroraInnerRadius(), outer = corona.getAuroraOuterRadius();
@@ -71,6 +92,21 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
     @Override
     void draw(StarCoronaTerrainPlugin corona, ViewportAPI viewport) {
         PlanetAPI star = (PlanetAPI) corona.getParams().relatedEntity;
+        RangeBlockerUtil planets = planets(corona);
+        FlareRing.Shadows shadows = planets == null ? null : planets::getCurrMaxAt;
+        if (corona instanceof StarCoronaAkaMainyuTerrainPlugin) {
+            SectorEntityToken light = star.getLightSource();
+            if (light != null) {
+                Vector2f middle = corona.getAuroraCenterLoc();
+                float direction = Misc.getAngleInDegrees(star.getLocation(), light.getLocation()), seed = StarLooks.seed(star.getId()), alpha = viewport.getAlphaMult() * strength;
+                if (TAIL.get() != null) { // it does no harm, so the storm is fine without it
+                    TAIL.get().drawTail(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getAtmosphereColor(), direction, seed, time, alpha);
+                }
+                ION.get().drawStorm(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getAtmosphereColor(), direction,
+                        StarCoronaAkaMainyuTerrainPlugin.ARC, shadows, seed, time, viewport.getViewMult(), alpha);
+            }
+            return;
+        }
         if (StarLooks.isNeutron(star)) {
             Vector2f middle = corona.getAuroraCenterLoc();
             HAZE.get().draw(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius() / star.getRadius(), false, star.getSpec().getCoronaColor(),
@@ -80,10 +116,9 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
         Flare flare = active(corona.getFlareManager());
         FlareRing.Flare gas = flare == null ? null : new FlareRing.Flare(flare.direction, flare.arc, flare.fader.getBrightness(),
                 flare.fader.isFadingOut(), reach(corona, flare), flare.colors == null || flare.colors.isEmpty() ? star.getSpec().getCoronaColor() : flare.colors.get(0));
-        RangeBlockerUtil planets = planets(corona);
         Vector2f center = corona.getAuroraCenterLoc();
         RING.get().draw(center.x, center.y, star.getRadius(), corona.getAuroraOuterRadius(), star.getSpec().getCoronaColor(), gas,
-                planets == null ? null : planets::getCurrMaxAt, StarLooks.seed(star.getId()), time, viewport.getViewMult(),
+                shadows, StarLooks.seed(star.getId()), time, viewport.getViewMult(),
                 viewport.getAlphaMult() * strength);
     }
 }

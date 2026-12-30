@@ -27,6 +27,8 @@ public class CloudSheets {
     private static final Logger LOG = Global.getLogger(CloudSheets.class);
     /** Whether our copy of the game's aurora shows the same as the original. */
     static boolean auroraReady = false;
+    /** Whether the heat of Aka Mainyu can be hidden wherever the planet spins. Otherwise it has to do without. */
+    static boolean heatReady = false;
     private static final String[] KEYS = {"nebula", "nebula_blue", "nebula_amber"};
 
     static void loadWithMipmaps() {
@@ -53,6 +55,7 @@ public class CloudSheets {
         }
         List<String> pictures = new ArrayList<>(GiantLooks.CLOUDS);
         pictures.add(GiantLooks.HAZE);
+        pictures.add(TidalLock.HEAT);
         for (GiantLooks.Look look : GiantLooks.Look.values()) {
             pictures.add(look.picture);
         }
@@ -70,7 +73,16 @@ public class CloudSheets {
                 }
             }
         }
+        ContextCapabilities can = GLContext.getCapabilities();
+        if (can.OpenGL33 || can.GL_ARB_texture_swizzle) {
+            showHeat(false);
+            heatReady = true;
+        }
         LOG.info(pictures.size() + " pictures of giants, " + smooth + " with mipmaps, loaded in " + (System.nanoTime() - start) / 1000000 + " ms");
+    }
+
+    static void showHeat(boolean visible) {
+        TidalLock.glow(Global.getSettings().getSprite(TidalLock.HEAT).getTextureId(), visible);
     }
 
     /** The surfaces of stars. The game has already loaded those that planets.json names. */

@@ -19,8 +19,10 @@ import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.PlanetSpecAPI;
 import com.fs.starfarer.api.campaign.SectorAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.combat.ViewportAPI;
 import com.fs.starfarer.api.graphics.SpriteAPI;
+import com.fs.starfarer.api.impl.campaign.terrain.StarCoronaAkaMainyuTerrainPlugin;
 import com.fs.starfarer.api.impl.campaign.terrain.StarCoronaTerrainPlugin;
 import org.lazywizard.lazylib.JSONUtils.CommonDataJSONObject;
 import org.lwjgl.BufferUtils;
@@ -30,7 +32,7 @@ import org.lwjgl.opengl.Pbuffer;
 import org.lwjgl.opengl.PixelFormat;
 import org.lwjgl.util.vector.Vector2f;
 
-/** Lets FlareRenderer replace the game's corona around neutron stars that only pretend to be some. Run it with check_haze.py. */
+/** Lets FlareRenderer replace the game's corona around neutron stars and the ion storms of planets that only pretend to be some. Run it with check_haze.py. */
 public class HazeTest {
 
     private static final int SIZE = 512;
@@ -42,12 +44,19 @@ public class HazeTest {
 
     /** Another mod's own kind of corona. */
     private static class Other extends StarCoronaTerrainPlugin {}
+    private static class OtherStorm extends StarCoronaAkaMainyuTerrainPlugin {}
 
     private static final Color BLUE = new Color(170, 190, 255, 60);
     private static StarCoronaTerrainPlugin corona;
     private static float width = WIDTH, alpha = 1f;
     private static boolean fails = false;
     private static int good = 0, bad = 0;
+    private static final Vector2f SUN = new Vector2f(-3000, 5196); // at 120 degrees
+    private static boolean lit = true;
+    /** The largest distance beyond the edge of the screen from which something was still drawn. */
+    private static float farthest = 0f;
+    /** The last frame. */
+    private static ByteBuffer pixels;
 
     public static void main(String[] args) throws Exception {
         PlanetSpecAPI neutron = spec("star_neutron", BLUE), yellow = spec("star_yellow", new Color(255, 255, 150, 60)), hole = spec("black_hole", new Color(255, 170, 255, 30));
@@ -67,6 +76,10 @@ public class HazeTest {
             case "getInt" -> 1;
             case "getBoolean" -> false;
             case "getColor" -> Color.WHITE;
+            case "getAngleInDegreesFast" -> {
+                Vector2f from = a.length > 1 ? (Vector2f) a[0] : new Vector2f(), to = (Vector2f) a[a.length - 1];
+                yield (float) Math.toDegrees(Math.atan2(to.y - from.y, to.x - from.x));
+            }
             default -> null;
         }));
         Global.setSector(pretend(SectorAPI.class, (n, a) -> n.equals("getCurrentLocation") ? here : missing(n)));
@@ -76,7 +89,7 @@ public class HazeTest {
                 yield alpha;
             }
             case "getViewMult" -> 1f;
-            case "isNearViewport" -> Math.abs(((Vector2f) a[0]).x) < SIZE / 2f + (float) a[1];
+            case "isNearViewport" -> (farthest = Math.max(farthest, (float) a[1])) > 0 && Math.abs(((Vector2f) a[0]).x) < SIZE / 2f + (float) a[1];
             default -> missing(n);
         });
         CommonDataJSONObject ours = new CommonDataJSONObject("ours"), theirs = new CommonDataJSONObject("theirs");
@@ -145,6 +158,8 @@ public class HazeTest {
         corona = corona(new StarCoronaTerrainPlugin(), star("h", spec("star_of_a_mod", BLUE), 0), 0f);
         frame(renderer, viewport, false, "a star of another mod");
 
+        storms(renderer, viewport, ours, allowed);
+
         corona = corona(new StarCoronaTerrainPlugin(), star("e", neutron, 0), 0f);
         fails = true;
         renderer.render(CampaignEngineLayers.TERRAIN_1, viewport);
@@ -155,6 +170,75 @@ public class HazeTest {
         frame(new FlareRenderer(), viewport, true, "a game that is loaded again");
         buffer.destroy();
         System.out.println("> " + good + " right, " + bad + " wrong");
+    }
+
+    /** Ion storms harm fleets within 50 degrees of the direction to the star, most at the planet and evenly less until the end. */
+    private static void storms(FlareRenderer renderer, ViewportAPI viewport, CommonDataJSONObject ours, Field allowed) throws Exception {
+        PlanetSpecAPI giant = spec("gas_giant", BLUE);
+        corona = corona(new StarCoronaAkaMainyuTerrainPlugin(), star("i", giant, 0), 0f);
+        double[] near = new double[4], sum = new double[2], count = new double[2];
+        double beside = 0, out = 0, behind = 0;
+        farthest = 0f;
+        for (int i = 0; i < 40; i++) { // the gas moves, so look at it for some minutes
+            for (int k = 0; k < 7; k++) {
+                renderer.render(CampaignEngineLayers.TERRAIN_7A, viewport);
+                renderer.advance(1f);
+            }
+            frame(renderer, viewport, true, "an ion storm");
+            for (int p = 0; p < SIZE * SIZE; p++) {
+                double x = p % SIZE + 0.5 - SIZE / 2.0, y = p / SIZE + 0.5 - SIZE / 2.0, r = Math.hypot(x, y);
+                double away = Math.abs(Math.IEEEremainder(Math.toDegrees(Math.atan2(y, x)) - 120, 360));
+                int light = (pixels.get(3 * p) & 255) + (pixels.get(3 * p + 1) & 255) + (pixels.get(3 * p + 2) & 255);
+                if (away < 50 && r >= RADIUS && r < END) {
+                    near[(int) (4 * (r - RADIUS) / (END - RADIUS))] += light / r;
+                }
+                out += away < 90 && r > END + 0.4 * (END - RADIUS) + 2 ? light : 0;
+                // The tail behind the planet does no harm. It has to be there, but far weaker than the zone that does
+                int part = away < 50 && r >= RADIUS && r < END ? 0 : away >= 66 && r >= RADIUS && r < END ? 1 : -1;
+                if (part >= 0) {
+                    sum[part] += light;
+                    count[part]++;
+                }
+                beside += away >= 66 && r * Math.sin(Math.toRadians(away)) > 2.6 * RADIUS + 1 ? light : 0;
+                behind += away > 170 && r > 1.8 * RADIUS ? light : 0;
+            }
+        }
+        check(beside == 0, "the tail is too wide");
+        double weak = sum[1] / count[1] / (sum[0] / count[0]);
+        check(weak > 0.03 && weak < 0.25, "the tail has " + weak + " of the light of the storm");
+        check(behind > 0, "there is no tail behind the planet");
+        check(farthest >= RADIUS + 3 * (END - RADIUS), "the tail vanishes together with the planet at the edge of the screen: " + farthest);
+        check(out == 0, "the storm reaches too far");
+        for (int i = 0; i < 3; i++) {
+            check(near[i] > near[i + 1] && near[i + 1] > 0, "the storm is not weaker farther out: " + java.util.Arrays.toString(near));
+        }
+        // The animation begins again after twice StarShader.TIME_PERIOD. Nobody may see that, but a tenth of a second changes a little
+        byte[][] around = new byte[3][SIZE * SIZE * 3];
+        double[] moments = {2 * StarShader.TIME_PERIOD - 0.1, 2 * StarShader.TIME_PERIOD, 2 * StarShader.TIME_PERIOD + 0.1};
+        for (int i = 0; i < 3; i++) {
+            renderer.time = moments[i];
+            frame(renderer, viewport, true, "an ion storm that begins again");
+            pixels.get(0, around[i]);
+        }
+        double usual = 0, jump = 0;
+        for (int i = 0; i < around[0].length; i++) {
+            jump += Math.abs((around[0][i] & 255) - (around[1][i] & 255));
+            usual += Math.abs((around[1][i] & 255) - (around[2][i] & 255));
+        }
+        check(usual > 0 && jump < 1.5 * usual, "the storm jumps when its animation begins again: " + jump + " instead of " + usual);
+        ours.put("svfx_flareStrength", 0.2);
+        frame(renderer, viewport, false, "an ion storm and a weaker setting");
+        ours.put("svfx_flareStrength", 1.0);
+        allowed.set(null, false);
+        frame(renderer, viewport, false, "an ion storm and no shaders");
+        allowed.set(null, true);
+        lit = false;
+        frame(renderer, viewport, false, "an ion storm without a star");
+        lit = true;
+        corona = corona(new StarCoronaAkaMainyuTerrainPlugin(), star("j", giant, 0), 0.5f);
+        frame(renderer, viewport, false, "an ion storm with flares");
+        corona = corona(new OtherStorm(), star("k", giant, 0), 0f);
+        frame(renderer, viewport, false, "another mod's kind of ion storm");
     }
 
     /** One frame. @return the average light at each distance from the middle, 0 to 255 */
@@ -168,7 +252,7 @@ public class HazeTest {
         renderer.render(CampaignEngineLayers.TERRAIN_7A, viewport);
         check(width == WIDTH, "the game's rays aren't put back with " + when);
         check(GL11.glGetError() == 0 && GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM) == 0, "OpenGL is left changed with " + when);
-        ByteBuffer pixels = BufferUtils.createByteBuffer(SIZE * SIZE * 3);
+        pixels = BufferUtils.createByteBuffer(SIZE * SIZE * 3);
         GL11.glReadPixels(0, 0, SIZE, SIZE, GL11.GL_RGB, GL11.GL_UNSIGNED_BYTE, pixels);
         float[] light = new float[SIZE];
         int[] count = new int[SIZE];
@@ -213,6 +297,7 @@ public class HazeTest {
             case "getSpec" -> spec;
             case "getLocation" -> place;
             case "getRadius" -> RADIUS;
+            case "getLightSource" -> lit ? pretend(SectorEntityToken.class, (m, b) -> m.equals("getLocation") ? SUN : missing(m)) : null;
             default -> missing(n);
         });
     }

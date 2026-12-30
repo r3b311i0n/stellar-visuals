@@ -97,4 +97,6 @@ if __name__ == "__main__":
     lines = [line[2:] for line in run.stdout.splitlines() if line.startswith("> ")]  # all others are the game's log
     print("\n".join(lines))
     if run.returncode or not lines or not lines[-1].endswith(" 0 wrong"):
+        errors = [line for line in (run.stdout + run.stderr).splitlines() if not line.startswith("> ") and re.search(r"ERROR|Exception|Error:|Caused by|at stellarvisuals", line)]
+        print("\n".join(line for line in errors[:20] if "on purpose" not in line))
         sys.exit("FAILED" if lines and lines[-1].endswith("wrong") else run.stdout[-3000:] + run.stderr[-3000:])

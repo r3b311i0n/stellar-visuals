@@ -1,3 +1,9 @@
+Version 0.23.0
+
+- Aka Mainyu always turns the same side to its star, with a burning day side
+- Eventide has slower clouds
+- Ion storms are whorls of gas in the planet's color, with a faint, harmless tail behind the planet
+
 Version 0.22.0
 
 - Black holes bend the light of the sky behind them (new setting: Bent Starlight)

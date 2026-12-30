@@ -51,7 +51,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private Set<String> storms;
     private float seconds = 0f;
     private int frames = 0;
-    private boolean varied = true, broken = false;
+    private boolean varied = true, locked = false, broken = false;
 
     /** Paints all systems at once, because after a jump the game draws the new system before it calls us. */
     void start() {
@@ -59,6 +59,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
             endFlows();
             storms = GiantLooks.findStorms();
             varied = ModSettings.isOn("svfx_giantsVaried");
+            locked = TidalRenderer.givesHeat();
             paintSystems(1);
             Map<GiantLooks.Look, Integer> counts = new EnumMap<>(GiantLooks.Look.class);
             painted.values().forEach(copy -> counts.merge(GiantLooks.Look.of(copy.getTexture()), 1, Integer::sum));
@@ -91,8 +92,9 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
         }
         try {
             // The settings are read every frame so changes in the settings menu show immediately
-            if (varied != ModSettings.isOn("svfx_giantsVaried")) {
-                varied = !varied;
+            if (varied != ModSettings.isOn("svfx_giantsVaried") || locked != TidalRenderer.givesHeat()) {
+                varied = ModSettings.isOn("svfx_giantsVaried");
+                locked = TidalRenderer.givesHeat();
                 painted.clear(); // so that every giant gets a new copy
                 frames = 0;
             }
@@ -146,12 +148,15 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
             if (styles == null) {
                 styles = GiantLooks.choose(location, storms, varied);
             }
-            painted.put(planet.getId(), dress(giant, styles.get(planet.getId())));
+            painted.put(planet.getId(), dress(giant, styles.get(planet.getId()), locked && TidalRenderer.isHot(planet)));
         }
     }
 
-    /** @return the changed copy that the planet is drawn with from now on */
-    static PlanetSpec dress(CampaignPlanet giant, GiantLooks.Style style) {
+    /**
+     * @param hot whether its day side burns, for a world that always turns the same side to its star
+     * @return the changed copy that the planet is drawn with from now on
+     */
+    static PlanetSpec dress(CampaignPlanet giant, GiantLooks.Style style, boolean hot) {
         return PlanetCopy.give(giant, copy -> {
             copy.setTexture(style.look().picture);
             copy.setPlanetColor(style.tint());
@@ -161,6 +166,12 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
             copy.setCloudRotation(copy.getRotation() * 1.25f); // they drift slowly over the surface
             if (CloudSheets.auroraReady && GiantLooks.OLD_AURORA.equals(copy.getGlowTexture())) {
                 copy.setGlowTexture(GiantLooks.AURORA); // looks the same, but PolarRenderer can hide it
+            }
+            if (hot) {
+                copy.setPlanetColor(TidalLock.HOT_GROUND);
+                copy.setGlowTexture(TidalLock.HEAT);
+                copy.setGlowColor(TidalLock.HEAT_COLOR);
+                copy.setUseReverseLightForGlow(false); // then the game draws it without any light, and the picture says where it is hot
             }
             if (style.flipped()) {
                 copy.setTilt(copy.getTilt() + 180f);

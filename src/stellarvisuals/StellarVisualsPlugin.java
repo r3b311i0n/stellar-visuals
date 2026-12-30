@@ -63,6 +63,8 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         tryToAdd(CityPainter.class, () -> new CityPainter(), "Colonies keep the game's own lights, the game's classes for planets have changed");
         // After the painters: it looks at the values they gave the planets
         add(PolarRenderer.class, PolarRenderer::new);
+        // Last: it puts the planets back after everybody else has seen how they were drawn
+        tryToAdd(TidalRenderer.class, () -> new TidalRenderer(), "Aka Mainyu and Eventide turn as in the game, whose classes for planets have changed");
         tryToAdd(CampaignTrailRenderer.class, () -> new CampaignTrailRenderer(), "Fleets keep the game's own trails, whose classes have changed");
     }
 

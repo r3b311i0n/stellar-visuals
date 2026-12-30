@@ -1,3 +1,8 @@
+Version 0.24.0
+
+- Gas flows between two stars that are close to each other, also in generated systems (new setting: Gas Streams)
+- The disc of a black hole that gets gas from a star turns the same way as the gas
+
 Version 0.23.0
 
 - Aka Mainyu always turns the same side to its star, with a burning day side

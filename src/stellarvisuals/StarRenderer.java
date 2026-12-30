@@ -20,6 +20,7 @@ import lunalib.lunaSettings.LunaSettings;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
+import org.lwjgl.util.vector.Vector2f;
 
 /**
  * Draws animated effects around the stars of the system the player is looking at.
@@ -60,6 +61,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private static final LazyShader<StarShader> GARGANTUA = shader("svfx_gargantua.frag", StarShader::new);
     private static final LazyShader<StarSurface> SURFACE = shader("svfx_surface.frag", StarSurface::new);
     private static final LazyShader<LensBatch> LENS = new LazyShader<>(() -> ShaderFiles.load("svfx_jump.vert", null, "svfx_lens.frag"), LensBatch::new);
+    private static final LazyShader<GasStream> STREAM = new LazyShader<>(() -> ShaderFiles.load("svfx_flare.vert", "svfx_common.frag", "svfx_stream.frag"), GasStream::new);
     /** The average colours of the pictures of stars, by their path. */
     private static final Map<String, float[]> AVERAGES = new HashMap<>();
 
@@ -68,7 +70,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private double time = 0;
     /** After the first one HoleGlow still gives black holes the glow back that planets.json has made weaker. */
     private int errors = 0;
-    private boolean lensBroken = false;
+    private boolean lensBroken = false, streamsBroken = false;
     private Set<String> gargantuas; // worked out once per game load
 
     private static <T> LazyShader<T> shader(String file, IntFunction<T> drawing) {
@@ -214,6 +216,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
     private void renderStars(LocationAPI location, boolean front, ViewportAPI viewport, List<PlanetAPI> drawnGargantuas) {
         float alpha = viewport.getAlphaMult() * ModSettings.strength("svfx_starBrightness");
         boolean boils = front && ModSettings.isOn("svfx_starSurfaces") && SURFACE.get() != null;
+        List<GasStream.Flow> streams = findStreams(location);
 
         for (PlanetAPI planet : location.getPlanets()) {
             StarLooks.Look look = pickLook(planet);
@@ -223,11 +226,54 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
             if (boils && look == StarLooks.Look.CORONA) {
                 boil(planet, viewport); // first, the bright edge lies on top
             }
-            renderStar(planet, look, front, viewport, alpha);
+            renderStar(planet, look, front, GasStream.isMirrored(planet.getId(), streams), viewport, alpha);
             if (look == StarLooks.Look.GARGANTUA && GARGANTUA.get() != null) {
                 drawnGargantuas.add(planet);
             }
         }
+        drawStreams(streams, front, viewport, alpha);
+    }
+
+    /** Between which stars of this system gas flows. Only black holes with our disc get any. */
+    private List<GasStream.Flow> findStreams(LocationAPI location) {
+        if (streamsBroken || !ModSettings.isOn("svfx_gasStreams") || STREAM.get() == null) {
+            return List.of();
+        }
+        try {
+            List<GasStream.Star> stars = new ArrayList<>();
+            for (PlanetAPI planet : location.getPlanets()) {
+                if (planet.isStar()) {
+                    String type = planet.getSpec().getPlanetType();
+                    StarLooks.Look look = pickLook(planet);
+                    GasStream.Kind kind = GasStream.Kind.of(type);
+                    stars.add(new GasStream.Star(planet.getId(), kind, GasStream.wind(type), planet.getLocation().x, planet.getLocation().y, planet.getRadius(),
+                            look == StarLooks.Look.GARGANTUA ? GasStream.GOLD : planet.getSpec().getCoronaColor(),
+                            (int) -Math.signum(planet.getCircularOrbitPeriod()), // the game turns clockwise if it is positive
+                            StarLooks.seed(planet.getId()), look != null && (kind != GasStream.Kind.HOLE || hasDisc(planet))));
+                }
+            }
+            return GasStream.flows(stars);
+        } catch (RuntimeException | LinkageError e) {
+            stopStreams(e);
+            return List.of();
+        }
+    }
+
+    private void drawStreams(List<GasStream.Flow> streams, boolean front, ViewportAPI viewport, float alpha) {
+        try {
+            for (GasStream.Flow stream : streams) {
+                if (alpha > 0f && GasStream.isInView(stream, (x, y, radius) -> viewport.isNearViewport(new Vector2f(x, y), radius))) {
+                    STREAM.get().draw(stream, front, time, alpha);
+                }
+            }
+        } catch (RuntimeException | LinkageError e) {
+            stopStreams(e);
+        }
+    }
+
+    private void stopStreams(Throwable e) {
+        streamsBroken = true;
+        LOG.error("No gas flows between stars until a game is loaded again", e);
     }
 
     /** Lets the surface that the game has just drawn boil. */
@@ -246,7 +292,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         return AVERAGES.computeIfAbsent(picture, path -> Global.getSettings().getSprite(path).getAverageColor().getRGBColorComponents(null));
     }
 
-    private void renderStar(PlanetAPI star, StarLooks.Look look, boolean front, ViewportAPI viewport, float alpha) {
+    private void renderStar(PlanetAPI star, StarLooks.Look look, boolean front, boolean mirrored, ViewportAPI viewport, float alpha) {
         LazyShader<StarShader> shader = CORONA;
         float extent = front ? RIM_EXTENT : CORONA_EXTENT;
         switch (look) {
@@ -270,7 +316,7 @@ public class StarRenderer implements LunaCampaignRenderingPlugin {
         if (alpha <= 0f || radius <= 0f || !viewport.isNearViewport(star.getLocation(), radius * extent) || shader.get() == null) {
             return;
         }
-        shader.get().draw(star.getLocation().x, star.getLocation().y, radius, extent, front,
+        shader.get().draw(star.getLocation().x, star.getLocation().y, radius, extent, front, mirrored && StarLooks.isBlackHole(star),
                 star.getSpec().getCoronaColor(), StarLooks.seed(star.getId()), time, alpha);
     }
 }

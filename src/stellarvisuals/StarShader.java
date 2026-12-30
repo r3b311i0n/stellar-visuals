@@ -33,8 +33,9 @@ final class StarShader {
      * @param radius star radius, world units
      * @param extent half the size of the drawn square, in star radii
      * @param front  true for the pass drawn over the star's disc, false for the one behind it
+     * @param mirrored whether it turns the other way round
      */
-    void draw(float x, float y, float radius, float extent, boolean front, Color tint, float seed, double time, float alpha) {
+    void draw(float x, float y, float radius, float extent, boolean front, boolean mirrored, Color tint, float seed, double time, float alpha) {
         float size = radius * extent;
 
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
@@ -50,7 +51,7 @@ final class StarShader {
             GL20.glUniform1f(uExtent, extent);
             GL20.glUniform1f(uFront, front ? 1f : 0f);
 
-            square(x, y, size, extent);
+            square(x, y, size, extent, mirrored ? -extent : extent);
         } finally {
             GL20.glUseProgram(0);
             GL11.glPopAttrib();
@@ -62,14 +63,18 @@ final class StarShader {
      * @param edge what the shader gets as the place of its sides
      */
     static void square(float x, float y, float size, float edge) {
+        square(x, y, size, edge, edge);
+    }
+
+    private static void square(float x, float y, float size, float edge, float top) {
         GL11.glBegin(GL11.GL_QUADS);
-        GL11.glTexCoord2f(-edge, -edge);
+        GL11.glTexCoord2f(-edge, -top);
         GL11.glVertex2f(x - size, y - size);
-        GL11.glTexCoord2f(-edge, edge);
+        GL11.glTexCoord2f(-edge, top);
         GL11.glVertex2f(x - size, y + size);
-        GL11.glTexCoord2f(edge, edge);
+        GL11.glTexCoord2f(edge, top);
         GL11.glVertex2f(x + size, y + size);
-        GL11.glTexCoord2f(edge, -edge);
+        GL11.glTexCoord2f(edge, -top);
         GL11.glVertex2f(x + size, y - size);
         GL11.glEnd();
     }

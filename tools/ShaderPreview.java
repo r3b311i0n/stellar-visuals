@@ -30,8 +30,8 @@ import org.lwjgl.opengl.PixelFormat;
  * or clouds:sheet:look[:option...] or storm:scene:seconds:look[:option...] or giant:look[:option...]
  * or hurt:hull:seconds:look[:option...] or shield:hull:seconds:look[:option...] or pop:missile:seconds:look[:option...]
  * or jump:scene:seconds:look[:option...] or hole:kind:seconds:look[:option...] or pulsar:radius:seconds:look[:option...]
- * or orbit:world:seconds:look[:option...],
- * see Orbits, Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
+ * or orbit:world:seconds:look[:option...] or gas:stars:seconds:look[:option...],
+ * see Gas, Orbits, Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Booms, Blasts, Pops, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -128,7 +128,7 @@ public class ShaderPreview {
             case "shield", "hole" -> moments(arg, null, i -> i / 30f);
             case "engines" -> Engines.tiles(arg);
             case "jump" -> Jumps.tiles(arg);
-            case "flare", "sun", "pulsar" -> Flares.tiles(arg, null);
+            case "flare", "sun", "pulsar", "gas" -> Flares.tiles(arg, null);
             case "orbit" -> Flares.tiles(arg, Orbits.strip(arg.split(":")[1]));
             case "hit", "muzzle" -> Weapons.tiles(arg);
             default -> List.of(arg);
@@ -157,6 +157,7 @@ public class ShaderPreview {
             case "orbit" -> Orbits.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "sun" -> Suns.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "pulsar" -> Pulsars.draw(Float.parseFloat(t[1]), Float.parseFloat(t[2]), t[3], options(t, 4));
+            case "gas" -> Gas.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "flare" -> Flares.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "field" -> Fields.draw(t[1], Float.parseFloat(t[2]), t[3], options(t, 4));
             case "storm" -> new Storms(t[1], Float.parseFloat(t[2]), t[3], options(t, 4)).draw();
@@ -2544,6 +2545,198 @@ public class ShaderPreview {
                 renderer.render(1f);
             }
             GL11.glColor4f(1, 1, 1, 1);
+        }
+    }
+
+    /**
+     * Stars close to each other with all that the game draws around them, and gas that flows between them: gas:stars:seconds:look[:option...]
+     *   stars = their types from planets.json with their radii, and how far apart they are: blue_giant-1188+black_hole-170@3170, or the place of
+     *           each: red_giant-1214@0,0+orange-688@3118,1802+orange-690@3118,-1802. python tools/check_streams.py prints those of the newest
+     *           save and of systems made up like the game's generator does
+     *   look  = game (nothing of ours), before (all but the gas), ours
+     *   options = a number (pixels per unit, the game allows 0.33 to 2. Without it all stars fit into the picture), gap or receiver (what lies in
+     *             the middle of the picture, with a number the gap if not given), turn30 (degrees), seed3 (other gas), gargantua, zones (circles
+     *             in which the stars harm fleets), away300 (the middle lies that far below it), x0.5 (strength), black (only the gas)
+     * Runs the classes in the jar, so build first. STREAM=file tries another shader than svfx_stream.frag.
+     */
+    static class Gas {
+        /** @param zone how far from its middle it harms fleets */
+        record Body(String type, float radius, float x, float y, Star look, Path picture, float zone) {
+            boolean hole() { return type.equals("black_hole"); }
+            boolean neutron() { return type.equals("star_neutron"); }
+
+            void at(Drawing drawing) throws Exception {
+                GL11.glPushMatrix();
+                GL11.glTranslatef(x, y, 0);
+                drawing.draw();
+                GL11.glPopMatrix();
+            }
+
+            void scaled(Drawing drawing) throws Exception {
+                at(() -> Pulsars.scaled(radius, drawing));
+            }
+        }
+
+        static Path picture(String type, boolean game) throws Exception {
+            Path root = game ? core : mod;
+            String json = Files.readString(root.resolve("data/config/planets.json"));
+            return root.resolve(find(json.substring(json.indexOf("\"" + type + "\":{")), "\"texture\":\"([^\"]+)\""));
+        }
+
+        static List<Body> bodies(String text, float turn, boolean game) throws Exception {
+            List<Body> bodies = new ArrayList<>();
+            for (String part : text.split("\\+")) {
+                String[] p = part.split("@"), size = p[0].split("-"), at = p.length > 1 ? p[1].split(",") : new String[] {"0"};
+                String type = size[0].startsWith("star_") || size[0].equals("black_hole") ? size[0] : "star_" + size[0];
+                float x = Float.parseFloat(at[0]), y = at.length > 1 ? Float.parseFloat(at[1]) : 0, radius = Float.parseFloat(size[1]);
+                double way = Math.toRadians(turn);
+                List<Path> roots = game ? List.of(core) : List.of(mod, core);
+                float corona = Math.max(Float.parseFloat(cell("campaign/procgen/star_gen_data.csv", type, "coronaMin")),
+                        radius * Float.parseFloat(cell("campaign/procgen/star_gen_data.csv", type, "coronaMult")));
+                bodies.add(new Body(type, radius, (float) (x * Math.cos(way) - y * Math.sin(way)), (float) (x * Math.sin(way) + y * Math.cos(way)),
+                        new Star(null, colour(type, "starCoronaColor", roots), colour(type, "atmosphereColor", roots)),
+                        type.equals("black_hole") ? null : picture(type, game), radius + (type.equals("star_neutron") ? 300 : corona)));
+            }
+            return bodies;
+        }
+
+        /** What the renderer in the game will tell GasStream about them. */
+        static List<stellarvisuals.GasStream.Flow> flows(List<Body> bodies, float seed, boolean gargantua) {
+            List<stellarvisuals.GasStream.Star> stars = new ArrayList<>();
+            for (Body b : bodies) {
+                stars.add(new stellarvisuals.GasStream.Star("star" + stars.size(), stellarvisuals.GasStream.Kind.of(b.type), stellarvisuals.GasStream.wind(b.type), b.x, b.y, b.radius,
+                        gargantua && b.hole() ? stellarvisuals.GasStream.GOLD : b.look.tint(), -1, (seed + 0.31f * stars.size()) % 1, true));
+            }
+            return stellarvisuals.GasStream.flows(stars);
+        }
+
+        static void draw(String text, float time, String look, List<String> options) throws Exception {
+            boolean game = look.equals("game");
+            if (!List.of("game", "before", "ours").contains(look)) throw new IllegalArgumentException("Unknown look " + look);
+            float zoom = 0, turn = 0, seed = 0.37f, strength = 1, away = 0;
+            for (String option : options) {
+                if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
+                else if (option.matches("turn-?[0-9.]+")) turn = Float.parseFloat(option.substring(4));
+                else if (option.matches("seed[0-9.]+")) seed = (0.37f + 0.39f * Float.parseFloat(option.substring(4))) % 1;
+                else if (option.matches("away-?[0-9.]+")) away = Float.parseFloat(option.substring(4));
+                else if (option.matches("x[0-9.]+")) strength = Float.parseFloat(option.substring(1));
+                else if (!List.of("gap", "receiver", "gargantua", "zones", "black").contains(option)) throw new IllegalArgumentException("Unknown option " + option);
+            }
+            List<Body> bodies = bodies(text, turn, game);
+            var flows = flows(bodies, seed, options.contains("gargantua"));
+            float left = Float.MAX_VALUE, right = -left, low = left, high = -left;
+            for (Body b : bodies) {
+                float size = b.radius * (b.hole() ? 4.2f : b.neutron() ? 2.7f : 1.15f); // with the disc
+                left = Math.min(left, b.x - size);
+                right = Math.max(right, b.x + size);
+                low = Math.min(low, b.y - size);
+                high = Math.max(high, b.y + size);
+            }
+            float x = (left + right) / 2, y = (low + high) / 2;
+            boolean close = zoom > 0 || options.contains("gap") || options.contains("receiver");
+            if (close && !flows.isEmpty()) {
+                var from = flows.get(0).from();
+                var to = flows.get(0).to();
+                float d = (float) Math.hypot(to.x() - from.x(), to.y() - from.y()), share = options.contains("receiver") ? 1 : (d + from.radius() - to.radius()) / 2 / d;
+                x = from.x() + (to.x() - from.x()) * share;
+                y = from.y() + (to.y() - from.y()) * share;
+            }
+            if (zoom == 0) zoom = TILE / 1.04f / Math.max(right - left, high - low);
+
+            Rocks.view(zoom);
+            boolean black = options.contains("black"), gold = options.contains("gargantua");
+            if (!black) Rocks.sky(zoom);
+            GL11.glTranslatef(-x, -y + away, 0);
+            sunPrograms();
+            if (!game && !black) {
+                for (Body b : bodies) {
+                    if (b.hole()) new stellarvisuals.LensBatch(shader("jump", "lens", false)).draw(b.x, b.y, b.radius, 1);
+                }
+                passes(bodies, look.equals("ours") ? flows : List.of(), gold, time, false);
+            }
+            var stream = look.equals("ours") ? new stellarvisuals.GasStream(shader("flare", "stream", true)) : null;
+            float units = 1 / zoom, alpha = strength;
+            if (stream != null) {
+                String state = Storms.state();
+                if (MEASURE > 0) {
+                    long start = finished();
+                    for (int i = 0; i < MEASURE; i++) for (var flow : flows) stream.draw(flow, false, time, 0.01f);
+                    System.out.printf("%.3f ms for the gas at %.2f pixels per unit%n", (finished() - start) / 1e6 / MEASURE, zoom);
+                }
+                for (var flow : flows) stream.draw(flow, false, time, alpha);
+                if (!state.equals(Storms.state())) throw new IllegalStateException("GL state changed from " + state + " to " + Storms.state());
+            }
+            for (Body b : bodies) {
+                if (b.hole()) {
+                    b.scaled(ShaderPreview::black);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                } else { // Planet.render3d, see Suns
+                    GL11.glEnable(GL11.GL_CULL_FACE);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    Giants.smooth(b.picture);
+                    if (black) GL11.glColor4f(0.1f, 0.1f, 0.1f, 1); else GL11.glColor4f(1, 1, 1, 1);
+                    b.at(() -> Giants.sphere(b.radius, 0, 0, 90 + 3 * time));
+                    GL11.glColor4f(1, 1, 1, 1);
+                    GL11.glDisable(GL11.GL_CULL_FACE);
+                }
+                if (!black) b.scaled(() -> band(b.look));
+            }
+            if (!game && !black) {
+                var surface = new stellarvisuals.StarSurface(shader("star", "surface", true));
+                for (Body b : bodies) {
+                    if (!b.hole() && !b.neutron()) surface.draw(b.x, b.y, b.radius, 0, 0, 90 + 3 * time, Suns.average(b.picture), 0.37f, time, units, 1);
+                }
+                passes(bodies, look.equals("ours") ? flows : List.of(), gold, time, true);
+            }
+            if (stream != null) {
+                for (var flow : flows) stream.draw(flow, true, time, alpha);
+            }
+            GL11.glEnable(GL11.GL_BLEND);
+            if (!black) strips(bodies, game, time, units);
+            if (options.contains("zones")) {
+                for (Body b : bodies) {
+                    GL20.glUseProgram(0);
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    GL11.glColor4f(0.2f, 1, 0.3f, 1);
+                    b.at(() -> {
+                        GL11.glBegin(GL11.GL_LINE_LOOP);
+                        for (int i = 0; i < 180; i++) GL11.glVertex2d(b.zone * Math.cos(i * Math.PI / 90), b.zone * Math.sin(i * Math.PI / 90));
+                        GL11.glEnd();
+                    });
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                }
+            }
+            GL11.glColor4f(1, 1, 1, 1);
+        }
+
+        /** Our effects around the stars, behind or in front of them. */
+        static void passes(List<Body> bodies, List<stellarvisuals.GasStream.Flow> flows, boolean gold, float time, boolean front) throws Exception {
+            for (Body b : bodies) {
+                float up = b.hole() && stellarvisuals.GasStream.isMirrored("star" + bodies.indexOf(b), flows) ? -1 : 1;
+                String name = b.hole() ? gold ? "gargantua" : "blackhole" : b.neutron() ? "neutron" : "corona";
+                b.scaled(() -> {
+                    GL11.glScalef(1, up, 1);
+                    effect(shader("star", name, true), b.look, time, extent(name, front), front);
+                });
+            }
+        }
+
+        /** The wide, faint coronas, the event horizons, the beams of pulsars and the halos on top of everything. */
+        static void strips(List<Body> bodies, boolean game, float time, float units) throws Exception {
+            for (Body b : bodies) {
+                Color c = b.look.tint();
+                if (b.hole() || game) { // EventHorizonPlugin makes the strip three times as weak
+                    b.at(() -> Flares.vanilla(b.radius + 50, b.zone, new Color(c.getRed(), c.getGreen(), c.getBlue(), b.hole() ? 8 : 25), null, 1, 0, null, time, false));
+                } else if (b.neutron()) {
+                    b.scaled(() -> effect(shader("star", "haze", true), b.look, time, b.zone / b.radius, false));
+                } else {
+                    new stellarvisuals.FlareRing(shader("flare", "flare", true)).draw(b.x, b.y, b.radius, b.zone, c, null, null, 0.37f, time, units, 1);
+                }
+                if (b.neutron()) b.at(() -> Pulsars.beams(b.radius, b.radius * 101, 70 - 1.5f * time, time, new Color(c.getRed(), c.getGreen(), c.getBlue(), 200)));
+            }
+            GL11.glEnable(GL11.GL_BLEND);
+            for (Body b : bodies) b.scaled(() -> ShaderPreview.halo(b.look));
         }
     }
 

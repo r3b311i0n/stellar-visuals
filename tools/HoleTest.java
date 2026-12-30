@@ -28,7 +28,7 @@ import org.lwjgl.opengl.Pbuffer;
 import org.lwjgl.opengl.PixelFormat;
 import org.lwjgl.util.vector.Vector2f;
 
-/** Lets StarRenderer bend a sky of random dots around stars that only pretend to be some. Run it with check_holes.py, which also names the folder of the mod. */
+/** Lets StarRenderer bend a sky of random dots and draw gas around stars that only pretend to be some. Run it with check_holes.py, which also names the folder of the mod. */
 public class HoleTest {
 
     private static final int SIZE = 512;
@@ -41,19 +41,20 @@ public class HoleTest {
 
     private static final Map<String, Object> options = new HashMap<>();
     private static List<PlanetAPI> planets = List.of();
-    private static boolean hyperspace = false;
+    private static boolean hyperspace = false, broken = false;
     private static float alpha = 1f;
     private static int good = 0, bad = 0;
 
     public static void main(String[] args) throws Exception {
-        PlanetSpecAPI hole = spec("black_hole", new Color(255, 170, 255, 30)), yellow = spec("star_yellow", new Color(255, 255, 150, 60));
+        PlanetSpecAPI hole = spec("black_hole", new Color(255, 170, 255, 30)), yellow = spec("star_yellow", new Color(255, 255, 150, 60)),
+                blue = spec("star_blue_giant", new Color(120, 180, 255, 60));
         LocationAPI here = pretend(LocationAPI.class, (n, a) -> switch (n) {
             case "getPlanets" -> planets;
             case "isHyperspace" -> hyperspace;
             default -> missing(n);
         });
         Global.setSettings(pretend(SettingsAPI.class, (n, a) -> switch (n) {
-            case "getAllPlanetSpecs" -> List.of(hole, yellow);
+            case "getAllPlanetSpecs" -> List.of(hole, yellow, blue);
             case "loadText" -> text(Path.of(System.getProperty("mod"), (String) a[0]));
             case "getCurrentState" -> GameState.CAMPAIGN;
             default -> null;
@@ -133,8 +134,114 @@ public class HoleTest {
         planets = List.of(middle);
         none(renderer, viewport, "the time after an error");
         check(draw(new StarRenderer(), viewport, 0, 0)[0] > 1000, "after loading a game again it is still off");
+        gas(viewport, ours, allowed, blue, hole, yellow);
         buffer.destroy();
         System.out.println("> " + good + " right, " + bad + " wrong");
+    }
+
+    /** Gas between a star at the left and a denser one at the right. The stars throw errors at whatever could change something in the game. */
+    private static void gas(ViewportAPI viewport, CommonDataJSONObject ours, Field allowed, PlanetSpecAPI blue, PlanetSpecAPI hole, PlanetSpecAPI yellow) throws Exception {
+        ours.put("svfx_starSurfaces", false); // needs planets of the game
+        PlanetAPI giver = star("g", blue, -110, 0, 60, 90), black = star("h", hole, 90, 0, 18, 90), small = star("s", yellow, 90, 0, 30, 90);
+        for (PlanetAPI receiver : List.of(black, small)) {
+            String to = receiver == black ? "a black hole" : "a normal star";
+            planets = List.of(giver, receiver);
+            StarRenderer renderer = new StarRenderer();
+            ours.put("svfx_gasStreams", false);
+            byte[] without = stars(renderer, viewport);
+            ours.put("svfx_gasStreams", true);
+            byte[] with = stars(renderer, viewport);
+            // Only left of the disc of the hole, which changes too
+            check(light(with, without, -40, 5, 5, 60) > 5 * SIZE, "no gas flows to " + to);
+            check(Math.abs(light(with, without, -40, 5, -60, -25)) < SIZE, "gas on the wrong side on its way to " + to);
+            ours.remove("svfx_gasStreams");
+            check(java.util.Arrays.equals(with, stars(renderer, viewport)), "a missing setting doesn't count as on");
+            if (receiver == black) { // where the gas is not, the disc has to be the mirror image
+                check(difference(with, without, true) < 0.2f * difference(with, without, false), "the disc of the hole isn't mirrored");
+            }
+            planets = List.of(giver, star(receiver == black ? "h" : "s", receiver.getSpec(), 90, 0, receiver.getRadius(), -90));
+            check(light(stars(renderer, viewport), without, -40, 5, -60, -5) > 5 * SIZE, "gas doesn't follow stars that go around the other way, to " + to);
+
+            planets = List.of(giver, receiver);
+            allowed.set(null, false);
+            check(dark(stars(renderer, viewport)), "gas without shaders");
+            allowed.set(null, true);
+            ours.put("svfx_starsEnabled", false);
+            check(!java.util.Arrays.equals(with, stars(renderer, viewport)), "gas although animated stars are off");
+            ours.put("svfx_starsEnabled", true);
+            hyperspace = true;
+            check(dark(stars(renderer, viewport)), "gas in hyperspace");
+            hyperspace = false;
+        }
+
+        // A star that another mod has changed gives nothing, and black holes without gas keep their disc
+        planets = List.of(star("g", spec("star_blue_giant", new Color(90, 200, 90, 255)), -110, 0, 60, 90), black);
+        StarRenderer renderer = new StarRenderer();
+        byte[] foreign = stars(renderer, viewport);
+        planets = List.of(black);
+        check(java.util.Arrays.equals(foreign, stars(renderer, viewport)), "gas from a star of another mod, or a disc that turns around without gas");
+
+        // An error ends only the gas, and the stars stay
+        ours.put("svfx_gasStreams", false);
+        planets = List.of(giver, black);
+        byte[] without = stars(renderer, viewport);
+        ours.put("svfx_gasStreams", true);
+        broken = true;
+        check(java.util.Arrays.equals(without, stars(renderer, viewport)), "an error in the gas changes the stars");
+        broken = false;
+        check(java.util.Arrays.equals(without, stars(renderer, viewport)), "the gas comes back in the middle of a game after an error");
+        check(!java.util.Arrays.equals(without, stars(new StarRenderer(), viewport)), "after loading a game again there is still no gas");
+    }
+
+    /** What is drawn behind and in front of the stars, on black. */
+    private static byte[] stars(StarRenderer renderer, ViewportAPI viewport) {
+        GL11.glClearColor(0, 0, 0, 1);
+        GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        GL11.glDisable(GL11.GL_BLEND);
+        for (CampaignEngineLayers layer : List.of(CampaignEngineLayers.TERRAIN_2, CampaignEngineLayers.TERRAIN_3)) {
+            renderer.render(layer, viewport);
+            check(GL11.glGetError() == 0 && GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM) == 0 && !GL11.glIsEnabled(GL11.GL_BLEND), "gas leaves OpenGL changed");
+        }
+        return pixels();
+    }
+
+    private static boolean dark(byte[] picture) {
+        for (byte b : picture) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int at(byte[] picture, int x, int y) {
+        int i = 3 * ((y + SIZE / 2) * SIZE + x + SIZE / 2);
+        return (picture[i] & 255) + (picture[i + 1] & 255) + (picture[i + 2] & 255);
+    }
+
+    /** How much light the first picture has more, between these places. */
+    private static float light(byte[] a, byte[] b, int left, int right, int low, int high) {
+        float sum = 0;
+        for (int y = low; y < high; y++) {
+            for (int x = left; x < right; x++) {
+                sum += at(a, x, y) - at(b, x, y);
+            }
+        }
+        return sum;
+    }
+
+    /** Between the lower half of the disc at (90, 0) and the same or the mirrored one in the other picture. */
+    private static float difference(byte[] a, byte[] b, boolean mirrored) {
+        float sum = 0;
+        for (int y = -34; y < 0; y++) {
+            for (int x = 90; x < 112; x++) { // the lower right part, away from the gas and the other star
+                double r = Math.hypot(x + 0.5 - 90, y + 0.5);
+                if (r > 21 && r < 36) {
+                    sum += Math.abs(at(a, x, y) - at(b, x, mirrored ? -1 - y : y));
+                }
+            }
+        }
+        return sum;
     }
 
     private static void none(StarRenderer renderer, ViewportAPI viewport, String when) {
@@ -186,13 +293,18 @@ public class HoleTest {
     }
 
     private static PlanetAPI star(String id, PlanetSpecAPI spec, float x, float y) {
+        return star(id, spec, x, y, RADIUS, 0f);
+    }
+
+    private static PlanetAPI star(String id, PlanetSpecAPI spec, float x, float y, float radius, float period) {
         Vector2f place = new Vector2f(x, y);
         return pretend(PlanetAPI.class, (n, a) -> switch (n) {
             case "getId" -> id;
             case "getSpec" -> spec;
             case "isStar" -> true;
             case "getLocation" -> place;
-            case "getRadius" -> RADIUS;
+            case "getRadius" -> radius;
+            case "getCircularOrbitPeriod" -> broken ? missing(n) : (Object) period;
             default -> missing(n);
         });
     }

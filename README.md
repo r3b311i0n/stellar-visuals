@@ -18,6 +18,7 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 - Moving coronas and arcs of gas at the edge of stars
 - Solar flares that erupt, curl and tear apart
 - Ion storms at hot gas giants such as Aka Mainyu that rise from the planet and roll up in whorls, with a faint, harmless tail behind it
+- Gas that flows between two stars close to each other, wide and torn from blue giants, a narrow stream from all others
 - Black holes with a swirling disc that bend the sky behind them, and 1 to 3 rare golden "Gargantuas" per game
 - Neutron stars with a glowing crust and a smooth haze
 

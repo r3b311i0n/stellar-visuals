@@ -109,7 +109,7 @@ public class FlareRenderer extends StripRenderer<StarCoronaTerrainPlugin> {
         }
         if (StarLooks.isNeutron(star)) {
             Vector2f middle = corona.getAuroraCenterLoc();
-            HAZE.get().draw(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius() / star.getRadius(), false, star.getSpec().getCoronaColor(),
+            HAZE.get().draw(middle.x, middle.y, star.getRadius(), corona.getAuroraOuterRadius() / star.getRadius(), false, false, star.getSpec().getCoronaColor(),
                     0f, 0, viewport.getAlphaMult() * strength);
             return;
         }

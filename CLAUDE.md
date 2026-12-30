@@ -55,6 +55,20 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Preview: `hole:purple:5:ours:sky-US_background142`, with `straight` for our disc before a sky that isn't bent, `game` for the game without us, `gargantua`, `two`, `at-480,300`, `film5:ours:flies20@2.5:past250`. `LENS=file` tries another shader. Try dark and colourful skies.
 - Cost on the test computer at 1440x1440: 0.14 to 0.18 ms for each hole in view.
 
+## Gas between close stars
+`GasStream` decides between which stars gas flows, along which curve, and draws it with `svfx_stream.frag`. `StarRenderer` tells it about the stars and only reads from them. `GasStream` is shared with the preview tool and must not import game classes.
+- The user's condition (2026-12-30): **nothing hardcoded, it has to work with generated stars.** Everything comes from kind, size and place, never from names or IDs of systems. The ID only gives the seed.
+- The denser star receives (black hole, neutron star, white star, then the smaller one), the largest other one gives. Each does so once at most. Ties never go by the present position, or the gas would change its mind while they move. Only up to a gap of 2400 units, and only between stars that we draw on (`StarLooks.pick`, black holes only with our disc).
+- Chosen by the user on 2026-12-30: a narrow stream with torn shreds and a hot spot where it arrives, of three drafts (the others were a wide veil and a spiral). **The giver decides how torn it is** (`wind`): blue giants and supergiants lose wide, clumpy gas as in Cygnus X-1.
+- **Half as thick as in the last draft** (`THICKNESS`). The user found that one too thick at Aether zoomed out. Judge the width at the game's farthest zoom (0.33), not close up. Seen in the game and called good on 2026-12-30.
+- Neutron stars and white stars that receive gas get a small, faint disc. On normal stars the gas lands with a glow on their surface, drawn over the star on `TERRAIN_3`, all else behind it.
+- Around white and normal stars the gas has to fade soon after it arrives (`left` in the shader), or a thin, clean arc is left.
+- Stars go around each other clockwise (a positive orbit time in the game), our discs of black holes turn counter-clockwise. So the disc of a hole that receives gas is mirrored (`isMirrored`), but only while there is gas.
+- It does no harm, so it has to stay fainter than stars and flares. In most close pairs coronas fill the gap anyway.
+- After every change, at the same time (50 seconds): `python tools/check_streams.py` (rules and curves for 5000 made up systems and the newest save, prints its pairs as scenes), `python tools/check_holes.py` (settings, errors, mirrored disc) and `python tools/check_flash.py gas:blue_giant-1188+black_hole-170@3170:ours gas:yellow-878+neutron-220@2069:ours` (at 0% of 25%).
+- Preview: `gas:blue_giant-1188+black_hole-170@3170:5:ours` (type, radius and place of each star), with `before` for our mod without gas, `game` for the game's, `gap` or `receiver` for a closer view, `gargantua`, `zones` for where fleets are harmed, `black`. `STREAM=file` tries another shader.
+- Cost on the test computer at 1440x1440: 0.2 ms for a whole pair, up to 0.9 ms close up.
+
 ## Black holes without the animated disc
 `planets.json` weakens the game's purple halo and edge band, or they would drown our disc. `HoleGlow` draws the missing part wherever the disc isn't drawn: in star systems with the setting off, without shaders or if a shader failed, and always for the small copies that mark gravity wells in hyperspace (`JumpPoint.render`). There a Gargantua is gold while it is gold in its system, everything else purple. Change its two weak colours together with `planets.json`.
 - The well's alpha comes from `getAlphaMultFromAbyssalDepth()` and the sensor fader. Leave neither out, or undiscovered black holes show.

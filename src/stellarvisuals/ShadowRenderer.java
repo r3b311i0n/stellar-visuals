@@ -20,7 +20,8 @@ import org.lwjgl.util.vector.Vector2f;
 
 /**
  * Lets planets and moons cast shadows on their rings and on each other. A planet and all that orbits it are a family, and shadows only fall
- * within one. Rings around stars get none, as the user wanted. Only reads.
+ * within one. Rings around stars get none, as the user wanted. Without our asteroids there are no shadows at all, because the game's own would
+ * stay lit in them. Only reads.
  */
 public class ShadowRenderer implements LunaCampaignRenderingPlugin {
 
@@ -101,7 +102,8 @@ public class ShadowRenderer implements LunaCampaignRenderingPlugin {
         }
     }
 
-    private void stop(Throwable e) {
+    /** Also if our asteroids fail. */
+    void stop(Throwable e) {
         broken = true;
         worlds = List.of();
         rings = List.of(); // asteroids are lit again, too
@@ -177,7 +179,7 @@ public class ShadowRenderer implements LunaCampaignRenderingPlugin {
         }
         // The setting is read every frame so changes in the settings menu show immediately
         strength = Math.max(0f, Math.min(1f, ModSettings.strength("svfx_shadowStrength", Shadow.DARK)));
-        if (strength <= 0f || SHADOW.get() == null) {
+        if (strength <= 0f || !CampaignAsteroidRenderer.isOn() || SHADOW.get() == null) {
             return;
         }
         List<Shadow.Sun> stars = stars(location);

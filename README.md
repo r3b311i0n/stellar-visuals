@@ -292,7 +292,7 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 | Speed up the map near stars | Turn off **Living Star Surfaces** first, then **Animated Stars** (also ends the bent sky around black holes), and set **Solar Flare Strength** to 0 |
 | Speed up the map near giants | Turn off **Drifting Clouds** |
 | Choose how black holes look | **Black Hole Style**: Mixed, Gargantua or Purple |
-| Have lighter or no shadows on rings and moons | **Shadow Strength**: 1 is pitch black, 0 turns them off |
+| Have lighter or no shadows on rings and moons | **Shadow Strength**: 1 is pitch black, 0 turns them off. They also need **New Asteroids on the Map** |
 | Try comets, which are experimental and off by default | **Comet Chance**: how many of 100 star systems show one at any moment. 6.7 is about 1 in 15 |
 | Have the game's full glow at hits of guns | Set **Size of the Old Hit Glow** to 1 |
 | Have GraphicsLib's smoke at weapons back | Set **Smoke at Disabled Weapons** to 0 |

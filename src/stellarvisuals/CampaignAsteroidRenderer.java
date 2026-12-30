@@ -102,7 +102,16 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
             broken = true;
             restore();
             LOG.error("Asteroids on the map have the game's look until a game is loaded again", e);
+            shadows.stop(e);
         }
+    }
+
+    /**
+     * Whether our rocks take the place of the game's asteroids, which can't get dark in shadows. Only while the game is drawing. The setting is
+     * read every frame so changes in the settings menu show immediately.
+     */
+    static boolean isOn() {
+        return ModSettings.isOn("svfx_asteroidsCampaign") && RockShader.isUsable();
     }
 
     private void draw(CampaignEngineLayers layer, List<Hidden> rocks, ViewportAPI viewport) {
@@ -112,8 +121,7 @@ public class CampaignAsteroidRenderer implements LunaCampaignRenderingPlugin {
         }
 
         LocationAPI location = Global.getSector().getCurrentLocation();
-        // The setting is read every frame so changes in the settings menu show immediately.
-        if (location == null || !ModSettings.isOn("svfx_asteroidsCampaign") || !RockShader.isUsable()) {
+        if (location == null || !isOn()) {
             return;
         }
         if (layer == BEFORE_ASTEROIDS) {

@@ -1,6 +1,6 @@
 Version 0.26.0
 
-- Planets cast shadows on their own rings and asteroid belts, and moons go dark while they pass behind their planet (new setting: Shadow Strength)
+- Planets cast shadows on their own rings and asteroid belts, and moons go dark while they pass behind their planet (new setting: Shadow Strength, which needs New Asteroids on the Map)
 
 Version 0.25.0
 

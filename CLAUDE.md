@@ -112,7 +112,8 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - Rings are drawn again by the game's own `RingBand.render`, only through `RingLight.drawAgain`, or belts around Gargantuas keep a cold tint. Belts of the star that cross the rings of a planet are drawn again in their own light (`Shadow.next`).
 - Asteroids get their light from `ShadowRenderer.lightLeft`. **Only the place may decide there**, or hidden caches stand out from the asteroids around them.
 - The shader takes only sunlight away from worlds, the night side and city lights stay.
-- Known limits: with New Asteroids on the Map switched off, the game's own asteroids stay lit in the shadow. A moon with an Orbital Fusion Lamp gets dark too.
+- No shadows at all, moons included, while our asteroids aren't drawn (`CampaignAsteroidRenderer.isOn`, or after an error in them): the game's own would stay lit in the shadow (user, 2026-12-31).
+- Known limit: a moon with an Orbital Fusion Lamp gets dark too.
 - The formula stands in `Shadow.hidden` and in the shader, change both together.
 - After every change: `python tools/check_shadows.py` (5 seconds, also after a game update), then `python tools/check_flash.py` with a `shade:` scene (at 0%).
 - Preview: `shade:orange-650@-6825,-1556/gas_giant-350@0,0/barren-60@616,67,16/rings=ice3@850+dust2@975:0:ours:0.33` (stars, planet, moons with days for one orbit, rings), with `before` for our mod without shadows, `game` for the game's, `look500,100`, `dark0.6`, `bright` for a colourful sky. `SHADOW=file` tries another shader.

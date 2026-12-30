@@ -268,6 +268,22 @@ public class ShadowTest {
         bands = List.of(ring(host, 700, full, Color.WHITE));
         check(compare(shadows, suns, bodies, 1f, 1f)[0] < 3.5f, "a strength of 1 isn't black");
         ours.remove("svfx_shadowStrength");
+        // Without our asteroids, those of the game would stay lit in the shadow
+        ours.put("svfx_asteroidsCampaign", false);
+        none(shadows, "the game's own asteroids");
+        planets = List.of(sun, host, inside, outside);
+        List<RingBand> ringed = bands;
+        bands = List.of();
+        byte[][] moonsLit = frame(shadows, true);
+        bands = ringed;
+        check(largest(moonsLit[2], moonsLit[1], (x, y) -> true) == 0 && shadows.lightLeft(700, 240) == 1f, "moons or asteroids are dark although our asteroids are off");
+        ours.put("svfx_asteroidsCampaign", true);
+        check(largest(frame(shadows, false)) > 100, "no shadows after our asteroids are on again");
+        ShadowRenderer others = new ShadowRenderer(new RingLight());
+        check(largest(frame(others, false)) > 100, "no shadows before the asteroids fail");
+        new CampaignAsteroidRenderer(new RingLight(), others).render(CampaignEngineLayers.TERRAIN_4, viewport); // the pretended system has none
+        none(others, "asteroids that failed");
+        ours.remove("svfx_asteroidsCampaign");
         allowed.set(null, false);
         none(shadows, "no shaders");
         allowed.set(null, true);

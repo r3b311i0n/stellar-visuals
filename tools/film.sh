@@ -4,7 +4,7 @@
 # TILE=720 tools/film.sh out.mp4 flare:yellow:film8x5:ours:life20 (8 seconds of film for 40 of the game, the whole life of a flare)
 # TILE=360 tools/film.sh out.mp4 orbit:duzahk1:film12x20:ours:slow20 (one orbit of Aka Mainyu. Films this long need small tiles, or Java runs out of memory)
 # LABELS="the game|ours" writes a line above each.
-# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt:, boom:, pop:, beam:, shield:, jump:, hole:, flare:, sun:, pulsar:, gas: and orbit: scenes can be filmed. Needs ffmpeg on the PATH.
+# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt:, boom:, pop:, beam:, shield:, jump:, hole:, flare:, sun:, pulsar:, gas:, comet: and orbit: scenes can be filmed. Needs ffmpeg on the PATH.
 out=$1
 shift
 here=$(dirname "$0")

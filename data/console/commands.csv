@@ -1,0 +1,3 @@
+command,class,tags,syntax,help
+svfx_comet,stellarvisuals.CometCommand,"campaign,stellarvisuals",svfx_comet [off],"Lets a comet of Stellar Visuals pass close to your fleet, for looking at it. It is only scenery and is never saved.
+Use 'svfx_comet off' to take it away again."

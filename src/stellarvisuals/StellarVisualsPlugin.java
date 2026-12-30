@@ -43,6 +43,7 @@ public class StellarVisualsPlugin extends BaseModPlugin {
         add(StarRenderer.class, StarRenderer::new);
         StarRenderer stars = (StarRenderer) LunaCampaignRenderer.getRendererOfClass(StarRenderer.class);
         add(CampaignAsteroidRenderer.class, () -> new CampaignAsteroidRenderer(stars.ringLight));
+        add(CometRenderer.class, CometRenderer::new); // after the stars: the sky that black holes bend must be without it
         add(StormRenderer.class, StormRenderer::new);
         add(JumpRenderer.class, JumpRenderer::new);
         if (!Global.getSector().getListenerManager().hasListenerOfClass(JumpScreen.class)) {

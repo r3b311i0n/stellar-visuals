@@ -56,6 +56,8 @@ def main():
         inside = set(pack.namelist())
         for name in ("mod_info.json", "stellar_visuals.version", "data/config/version/version_files.csv", "LICENSE", "LICENSE-ART.txt", "NOTICE.txt", *info["jars"]):
             check(FOLDER + name in inside, name + " is missing")
+        with pack.open(FOLDER + "jars/StellarVisuals.jar") as jar, zipfile.ZipFile(jar) as classes:
+            check("stellarvisuals/CometCommand.class" in classes.namelist(), "the jar was built without Console Commands and lacks svfx_comet")
         for name in inside:
             if name.endswith((".json", ".csv", ".java", ".frag", ".vert")):  # everything they name has to be there too
                 for used in re.findall(rb'(?:graphics|data)/svfx/[\w/.-]+\.(?:png|jpg)|graphics/svfx/[\w/.-]+\.(?:png|jpg)|data/shaders/svfx_\w+\.(?:frag|vert)', pack.read(name)):

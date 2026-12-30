@@ -4,10 +4,10 @@
 	"modVersion":
 	{
 		"major":0,
-		"minor":24,
+		"minor":25,
 		"patch":0
 	},
 	"starsectorVersion":"0.98.5a-RC10",
-	"directDownloadURL":"https://github.com/r3b311i0n/stellar-visuals/releases/download/v0.24.0/Stellar-Visuals-0.24.0.zip",
+	"directDownloadURL":"https://github.com/r3b311i0n/stellar-visuals/releases/download/v0.25.0/Stellar-Visuals-0.25.0.zip",
 	"changelogURL":"https://raw.githubusercontent.com/r3b311i0n/stellar-visuals/master/changelog.txt"
 }

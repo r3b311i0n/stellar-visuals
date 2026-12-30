@@ -37,8 +37,8 @@ def made_up(types, chance):
     return [(kind, radius, way * math.cos(a), way * math.sin(a), -1) for (kind, radius), way, a in zip(stars, ways, angles)]
 
 
-def stars_of(save):
-    """The stars of each system in a save, as above."""
+def stars_of(save, kinds="star_|black_hole", ids=False):
+    """The stars of each system in a save, as above. With kinds="" its planets too, with ids the ID at the end of each."""
     path, begun, systems = [], [], collections.defaultdict(list)
 
     def start(tag, attributes):
@@ -55,13 +55,14 @@ def stars_of(save):
     def end(tag):
         if tag == "Plnt" and begun and begun[-1][0] == len(path):
             star = begun.pop()[1]
-            if re.match("star_|black_hole", star.get("type", "")):
+            if "type" in star and re.match(kinds, star["type"]):
                 x, y = map(float, star["loc"].split("|"))
-                systems[star.get("system")].append((star["type"], float(star["radius"]), x, y, star.get("turn", 0)))
+                name = re.search(r'"f4":"([^"]+)"', star.get("j0", ""))
+                systems[star.get("system")].append((star["type"], float(star["radius"]), x, y, star.get("turn", 0)) + ((name[1] if name else "",) if ids else ()))
         path.pop()
 
     def data(text):
-        if begun and len(path) == begun[-1][0] + 1 and path[-1] in ("type", "radius", "loc"):
+        if begun and len(path) == begun[-1][0] + 1 and path[-1] in ("type", "radius", "loc", "j0"):
             begun[-1][1][path[-1]] = begun[-1][1].get(path[-1], "") + text
 
     parser = xml.parsers.expat.ParserCreate()

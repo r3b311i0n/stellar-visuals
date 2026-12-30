@@ -9,12 +9,14 @@ $core    = Join-Path $gameDir 'starsector-core'
 $jdkBin  = Join-Path $gameDir 'jre\bin'
 
 # Library folders carry version numbers, so find each jar by name and use the newest.
-function Find-LibJar([string]$name) {
+function Find-LibJar([string]$name, [switch]$optional) {
     $jar = Get-ChildItem -Path (Join-Path $modsDir "*\jars\$name") |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $jar) { throw "$name not found under $modsDir" }
-    $jar.FullName
+    if ($jar) { $jar.FullName } elseif (-not $optional) { throw "$name not found under $modsDir" }
 }
+
+# Only for the class behind the console command. Nobody needs that mod, neither for playing nor for building.
+$console = Find-LibJar 'lw_Console.jar' -optional
 
 $classpath = @(
     (Join-Path $core 'starfarer.api.jar')
@@ -29,7 +31,8 @@ $classpath = @(
     (Find-LibJar 'MagicLib.jar')
     (Find-LibJar 'Graphics.jar')
     (Find-LibJar 'LunaLib.jar')
-) -join ';'
+    $console
+) -ne $null -join ';'
 
 $classes = Join-Path $modDir 'build\classes'
 if (Test-Path $classes) { Remove-Item $classes -Recurse -Force }
@@ -38,6 +41,10 @@ $jarDir = Join-Path $modDir 'jars'
 New-Item -ItemType Directory -Force $jarDir | Out-Null
 
 $sources = @(Get-ChildItem (Join-Path $modDir 'src') -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+if (-not $console) {
+    $sources = @($sources | Where-Object { (Split-Path $_ -Leaf) -ne 'CometCommand.java' })
+    Write-Warning 'Console Commands is not installed. The jar will lack the console command svfx_comet, so do not release it.'
+}
 
 # Graphics.jar also contains .java files. Without -sourcepath, javac would compile those and we'd ship GraphicsLib classes.
 & (Join-Path $jdkBin 'javac.exe') --release 17 -encoding UTF-8 -Xlint:deprecation -sourcepath (Join-Path $modDir 'src') -implicit:none -cp $classpath -d $classes $sources

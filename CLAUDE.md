@@ -24,7 +24,7 @@ A Starsector mod that improves visual effects: weapons, engines, stars, explosio
 ```
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
-Compiles `src/` to `jars/StellarVisuals.jar`. Close the game first. Data and shader changes need no build.
+Compiles `src/` to `jars/StellarVisuals.jar`. Close the game first. Console Commands is only needed for `CometCommand`, everything else builds without it. Data and shader changes need no build.
 
 To see star shaders without starting the game (takes about 3 seconds, arguments explained in `tools/ShaderPreview.java`):
 ```
@@ -68,6 +68,23 @@ The same script draws the asteroids (`rocks:campaign`, `rocks:combat`, `rocks:me
 - After every change, at the same time (50 seconds): `python tools/check_streams.py` (rules and curves for 5000 made up systems and the newest save, prints its pairs as scenes), `python tools/check_holes.py` (settings, errors, mirrored disc) and `python tools/check_flash.py gas:blue_giant-1188+black_hole-170@3170:ours gas:yellow-878+neutron-220@2069:ours` (at 0% of 25%).
 - Preview: `gas:blue_giant-1188+black_hole-170@3170:5:ours` (type, radius and place of each star), with `before` for our mod without gas, `game` for the game's, `gap` or `receiver` for a closer view, `gargantua`, `zones` for where fleets are harmed, `black`. `STREAM=file` tries another shader.
 - Cost on the test computer at 1440x1440: 0.2 ms for a whole pair, up to 0.9 ms close up.
+
+## Comets
+`Comet` holds the orbit, the shape of the tails and the drawing (`svfx_comet.frag`), `CometRenderer` decides which system has one, `CometCommand` is the console command. `Comet` is shared with the preview tool and must not import game classes.
+- **Off by default** (the user, 2026-12-30, after seeing them in the game: "They look weird but I can't think of a way to make them look good right now"). Don't switch them on or name them as a feature before the user likes a new look.
+- Chosen by the user on 2026-12-30 of three drafts: "mostly dust". A dull, curved tail of dust and only a hint of blue gas. The others had equally strong tails, or small rocks in the dust.
+- **It has to look like a part of the background**, because nobody can interact with it (the user, after a bright first draft). So it is painted on with normal blending like asteroid belts, never added as light, in dull colours, and no brighter than a belt. The test stops above 175 of 255 at the brightest point, the head.
+- Drawn on `TERRAIN_1`, right after the sky. The clouds of nebulas come on the next layer and show where fleets are hidden, so nothing may cover them.
+- **Nothing is saved.** Place and tails follow from the star's ID and the game's clock alone. The orbit must never depend on where planets are today (`far` adds up the radii of their orbits), or comets would change.
+- The setting Comet Chance goes from 0 (the default, also `USUAL` in `CometRenderer`) to 100. 6.7 means that at any moment about 1 in 15 systems shows one, which is what the user wanted when they were on. A usual orbit shows its tails for about a sixth of the time. If a comet around every star isn't enough for the chance, orbits get shorter. `SUITABLE` is the measured share of systems that can have one: only normal stars we draw on, no brown dwarfs, several stars only if they are close together, no abyssal or hidden systems.
+- The closest point stays 1.3 times as far out as the corona harms fleets (`ROOM`), or it would look like a danger zone.
+- Dust is followed grain by grain, fine dust flies straight away from the star, coarse dust lags behind. Close to the head all of it lies on one line as thin as a hair. Spreading it there folds the mesh and shows a hard edge, so it fades in over 100 units (`THIN`), and the shader draws a soft neck instead.
+- `soft` in the shader: cut off at a limit, dense gas becomes a flat, solid band.
+- **Console Commands must stay optional** (the user): no dependency, and nothing of ours may use `CometCommand`. Without that mod the build leaves the class out and warns. Never release such a jar, `make_release.py` checks it.
+- `svfx_comet` works around any star, also with a chance of 0, and never puts the comet into a corona. `svfx_comet off` takes it away.
+- After every change: `python tools/check_comets.py` (10 seconds, also after a game update), then `python tools/check_flash.py comet:yellow-827/US_jungle-140@3507,-3174:ours:head:look0,60` (12 seconds, at 0% of 25%).
+- Preview: `comet:yellow-827/US_jungle-140@3507,-3174:0:ours:day-6:0.33:look900,2700:belt3700` (star, planets and their places), with `head` to follow the comet, `day20` for days after the closest point, `belt3700` for an asteroid belt beside it, `before` for our mod without a comet. `python tools/check_comets.py scenes 6` prints systems of the newest save. `COMET=file` tries another shader.
+- Cost on the test computer at 1440x1440: 0.2 ms at the farthest zoom, 0.5 ms close up.
 
 ## Black holes without the animated disc
 `planets.json` weakens the game's purple halo and edge band, or they would drown our disc. `HoleGlow` draws the missing part wherever the disc isn't drawn: in star systems with the setting off, without shaders or if a shader failed, and always for the small copies that mark gravity wells in hyperspace (`JumpPoint.render`). There a Gargantua is gold while it is gold in its system, everything else purple. Change its two weak colours together with `planets.json`.

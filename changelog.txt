@@ -1,3 +1,8 @@
+Version 0.25.0
+
+- Experimental, off by default: comets with tails of dust and gas that pass through some star systems (new setting: Comet Chance). They are only scenery
+- With the mod Console Commands, which is optional, svfx_comet lets a comet pass close to your fleet
+
 Version 0.24.0
 
 - Gas flows between two stars that are close to each other, also in generated systems (new setting: Gas Streams)

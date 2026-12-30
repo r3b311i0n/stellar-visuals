@@ -9,6 +9,7 @@ Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ..
        python tools/check_flash.py field:star:ours:storm0-30-1 field:air:ours:storm     (magnetic fields, as in field: scenes)
        python tools/check_flash.py gas:blue_giant-1188+black_hole-170@3170:ours     (gas between close stars, as in gas: scenes)
        python tools/check_flash.py orbit:duzahk1:ours:nomark orbit:yav:ours:nomark orbit:yod2b:ours:nomark     (ion storms, as in orbit: scenes)
+       python tools/check_flash.py comet:yellow-827/US_jungle-140@3507,-3174:ours:head     (comets, as in comet: scenes)
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
@@ -110,7 +111,7 @@ def measure(job):
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:", "pulsar:", "field:", "orbit:", "gas:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
+    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:", "pulsar:", "field:", "orbit:", "gas:", "comet:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
     with ThreadPoolExecutor(6) as pool:
         giants = dict(zip(scenes, pool.map(is_giant, scenes)))
     jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]

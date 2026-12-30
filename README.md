@@ -278,6 +278,8 @@ Made for Starsector **0.98.5a-RC10**. It needs these mods, all switched on in th
 - LunaLib
 - Unknown Skies
 
+Console Commands is optional: with it, `svfx_comet` lets a comet pass close to your fleet, and `svfx_comet off` takes it away.
+
 Download the zip of the [latest release](https://github.com/r3b311i0n/stellar-visuals/releases/latest), unpack it, and put the `Stellar Visuals` folder into the `mods` folder of your Starsector installation and switch it on in the launcher. If an effect fails to load, for example because the graphics card can't draw it, the game's own look takes its place, and the reason is in `starsector.log`.
 
 ## Settings
@@ -289,6 +291,7 @@ Open LunaLib's settings menu in the game and choose Stellar Visuals. Each group 
 | Speed up the map near stars | Turn off **Living Star Surfaces** first, then **Animated Stars** (also ends the bent sky around black holes), and set **Solar Flare Strength** to 0 |
 | Speed up the map near giants | Turn off **Drifting Clouds** |
 | Choose how black holes look | **Black Hole Style**: Mixed, Gargantua or Purple |
+| Try comets, which are experimental and off by default | **Comet Chance**: how many of 100 star systems show one at any moment. 6.7 is about 1 in 15 |
 | Have the game's full glow at hits of guns | Set **Size of the Old Hit Glow** to 1 |
 | Have GraphicsLib's smoke at weapons back | Set **Smoke at Disabled Weapons** to 0 |
 | Have the static at jumps back | Turn off **Fly Through the Wormhole** |

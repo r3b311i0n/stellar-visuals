@@ -110,6 +110,8 @@ clip star-kinds 320 film "Red giant|White star|Brown dwarf" sun:red:film4:ours:r
 clip solar-flares 480 film "$BOTH" flare:yellow:film6x6:game:life18 flare:yellow:film6x6:ours:life18
 HOLE=0.2:size0.25:flies10@2:past0:sky-US_background142
 clip black-holes 320 film "$WITHOUT|With, most black holes|With, a rare Gargantua" hole:purple:film4:game:$HOLE hole:purple:film4:ours:$HOLE hole:gargantua:film4:ours:$HOLE
+clip gas-streams 480 film "$BOTH" gas:blue_giant-1188+black_hole-170@3170:film4:game:gap:0.15 gas:blue_giant-1188+black_hole-170@3170:film4:ours:gap:0.15
+clip ion-storms 480 film "$BOTH" orbit:duzahk1:film4:game:nomark:0.38 orbit:duzahk1:film4:ours:nomark:0.38
 clip neutron-stars 480 0:4 "$BOTH" pulsar:200:{}:game:0.4 pulsar:200:{}:ours:0.4
 
 # Planets
@@ -117,6 +119,8 @@ still giants 5 240 down "$WITHOUT|With Stellar Visuals" giant:gas_giant giant:US
 	giant:cream giant:rust giant:blue giant:azure giant:fluorescent giant:gold giant:storm giant:grey giant:pale giant:brown
 clip giant-clouds 480 0:4:20 "Drifting clouds, 20 times as fast" giant:storm:live{}
 still city-lights 2 480 across "$BOTH" city:jangala:vanilla:turn180:h0.2 city:jangala:ours:turn180:h0.2 city:chicomoztoc:vanilla:turn180:h0.2 city:chicomoztoc:ours:turn180:h0.2
+FAMILY=yellow-775@-5878,-5127/gas_giant-300@0,0/cryovolcanic-100@-57,638,20/rings=ice2@920+dust2@920
+clip shadows 480 film "$BOTH" shade:$FAMILY:film6x10:game:0.36:look300,260 shade:$FAMILY:film6x10:ours:0.36:look300,260
 clip magnetic-fields 480 0:4:2 "$BOTH" field:air:{}:vanilla:0.8:storm field:air:{}:ours:0.8:storm:aurora
 clip magnetic-ropes 480 9.5:5 "$BOTH" field:star:{}:vanilla:0.8:storm0-30-1 field:star:{}:ours:0.8:storm0-30-1
 clip auroras 480 0:4:2 "$BOTH" field:air:{}:vanilla:1.4:from200:h0.2:pitch40 field:air:{}:ours:1.4:from200:h0.2:pitch40:aurora

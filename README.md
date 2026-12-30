@@ -100,6 +100,14 @@ The plain white ball has a blue-white crust with fine, glowing cracks. Instead o
 
 ![A neutron star without and with Stellar Visuals](docs/images/neutron-stars.webp)
 
+### Gas between close stars
+
+*New. The game shows nothing between two stars.*
+
+If two stars are close to each other, the denser one pulls gas off the other. Blue giants lose wide, torn clouds, all others a narrow stream. This works in generated systems too, because only the kind, size and place of the stars decide. The gas is harmless.
+
+![Gas flows from a blue giant to a black hole, without and with Stellar Visuals](docs/images/gas-streams.webp)
+
 ### Gas and ice giants
 
 *Drawn today by the game (first and third from the left) and by Unknown Skies (the other three).*
@@ -111,6 +119,22 @@ Today there is one picture for each type. Now each giant gets one of several loo
 Their clouds drift with the wind. That is slow in the game, so this clip runs 20 times as fast:
 
 ![Drifting clouds of a gas giant](docs/images/giant-clouds.webp)
+
+### Aka Mainyu and ion storms
+
+*Drawn today by the game.*
+
+The description of Aka Mainyu calls it tidally locked, but in the game it spins like any other planet. Now it always turns the same, burning side to its star. Its ion storm rises from the planet and rolls up in whorls, as do those of other hot gas giants. The faint tail behind the planet is harmless, and where a storm harms your fleet has not changed.
+
+![Aka Mainyu and its ion storm without and with Stellar Visuals](docs/images/ion-storms.webp)
+
+### Shadows
+
+*New. In the game, rings are lit evenly and moons stay bright behind their planet.*
+
+Planets cast a shadow on their own rings and asteroid belts, and moons go dark while they pass through it. How long and how soft a shadow is follows from the size of the star. Hidden caches get exactly as dark as the asteroids around them. The clip is sped up ten times.
+
+![A moon passes through the shadow of a ringed planet, without and with Stellar Visuals](docs/images/shadows.webp)
 
 ### Magnetic fields and auroras
 

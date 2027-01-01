@@ -35,6 +35,7 @@ public final class GiantFlow {
      * @throws IllegalStateException if this graphics card can't draw into the picture, which then stays as it is
      */
     public GiantFlow(int program, int picture, int wind, boolean clouds) {
+        prepare();
         this.program = program;
         this.picture = picture;
         this.wind = wind;
@@ -133,11 +134,19 @@ public final class GiantFlow {
         GL11.glColorMask(true, true, true, true);
     }
 
-    /** From now on, everything is drawn into the texture. */
-    static void attach(int texture) {
+    /**
+     * Comes before anything is changed, or nothing could put it back.
+     *
+     * @throws IllegalStateException if this computer can't draw into pictures, as on a Mac
+     */
+    static void prepare() {
         if (frame == 0) {
             frame = GL30.glGenFramebuffers();
         }
+    }
+
+    /** From now on, everything is drawn into the texture. */
+    static void attach(int texture) {
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, frame);
         GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
     }

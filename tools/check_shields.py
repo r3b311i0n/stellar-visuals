@@ -4,12 +4,11 @@ Usage: python tools/check_shields.py     SHIELD=file in front tests another shad
 2. Light compared with the game's shield, for the middle, the body and the edge. Ships have to stay as easy to see.
 3. Both ends of the arc: that is where a ship is protected, so our light has to end where the game's does, also while the shield opens.
 4. Flicker at zoom 2, with the rules of check_flash.py (WCAG 2.3.1): high flux, and two fast guns at one place, also compared with the game."""
-import glob, os, subprocess, sys, tempfile
+import os, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from PIL import Image
 import check_flash as flash
-from check_saves import CORE, GAME, MOD, class_path
+from java_tests import MOD, run_test
 
 TILE = 480
 RADIUS = TILE / 2.25  # of a shield without a zoom, in pixels
@@ -21,23 +20,6 @@ OFF_BY = 1.5  # degrees
 FLICKER = 0.25
 FILMS = ("shield:eagle:film3:ours:flux0.95", "shield:lasher:film3:ours:flux0.95", "shield:eagle:film3:ours:flux0.95:rapid", "shield:lasher:film3:ours:flux0.95:rapid",
          "shield:eagle:film3:vanilla:rapid")
-
-
-def run_test():
-    java = os.path.join(GAME, "jre", "bin")
-    with tempfile.TemporaryDirectory() as folder:
-        jars = os.pathsep.join([*class_path(), os.path.join(CORE, "fs.sound_obf.jar")])  # the class for shields names one of its classes
-        run = subprocess.run([os.path.join(java, "javac"), "-nowarn", "-encoding", "UTF-8", "-cp", jars, "-d", folder, os.path.join(MOD, "tools", "ShieldTest.java")],
-                             capture_output=True, text=True)
-        if run.returncode:
-            sys.exit(run.stdout + run.stderr)
-        run = subprocess.run([os.path.join(java, "java"), "-Xmx512m", "-Dcom.fs.starfarer.settings.paths.logs=" + folder, "-XX:+UnlockDiagnosticVMOptions",
-                              "-XX:-BytecodeVerificationRemote", "-Djava.library.path=" + os.path.join(CORE, "native", "windows"), "-cp", os.pathsep.join([folder, jars]),
-                              "stellarvisuals.ShieldTest", os.path.join(MOD, "jars", "StellarVisuals.jar"), MOD], cwd=folder, capture_output=True, text=True, errors="replace")
-    lines = [line[2:] for line in run.stdout.splitlines() if line.startswith("> ")]  # all others are the log
-    if run.returncode or not lines or not lines[-1].endswith(" 0 wrong"):
-        return False, "\n".join(lines or [run.stdout[-3000:] + run.stderr[-3000:]])
-    return True, "ShieldTest: " + lines[-1]
 
 
 def pictures(*scenes):
@@ -106,7 +88,7 @@ def flicker(scene):
 if __name__ == "__main__":
     good = True
     with ThreadPoolExecutor(6) as pool:
-        for done in [pool.submit(run_test), pool.submit(light), pool.submit(ends), *(pool.submit(flicker, film) for film in FILMS)]:
+        for done in [pool.submit(run_test, "ShieldTest", os.path.join(MOD, "jars", "StellarVisuals.jar"), MOD), pool.submit(light), pool.submit(ends), *(pool.submit(flicker, film) for film in FILMS)]:
             fine, text = done.result()
             good &= fine
             print(text, flush=True)

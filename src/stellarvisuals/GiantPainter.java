@@ -20,7 +20,6 @@ import com.fs.starfarer.loading.specs.PlanetSpec;
 import lunalib.lunaUtil.campaign.LunaCampaignRenderingPlugin;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
-import org.lwjgl.opengl.GLContext;
 import org.lwjgl.util.vector.Vector3f;
 
 /**
@@ -236,7 +235,7 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
     private static GiantFlow begin(String picture) {
         try {
             if (program < 0) {
-                program = GLContext.getCapabilities().OpenGL30 ? ShaderFiles.load("svfx_giant.vert", null, "svfx_giant.frag") : 0;
+                program = ShaderFiles.load("svfx_giant.vert", null, "svfx_giant.frag");
             }
             if (program != 0) {
                 SettingsAPI settings = Global.getSettings();
@@ -245,7 +244,6 @@ public class GiantPainter implements LunaCampaignRenderingPlugin {
                 FLOWS.put(picture, flow);
                 return flow;
             }
-            LOG.warn("The clouds of giants stand still, the graphics card can't draw into a picture");
         } catch (IllegalStateException e) {
             LOG.warn("The clouds of giants stand still", e);
         }

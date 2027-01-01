@@ -77,8 +77,8 @@ public final class FxBatch {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         for (int i = 0; i < arcs.capacity; i++) {
-            float x = arcs.x[i], y = arcs.y[i], radius = arcs.radius[i], width = arcs.width[i], far = radius + width;
-            if (arcs.owner(i) != null && radius > 0f && x + far > left && x - far < right && y + far > bottom && y - far < top) {
+            float x = arcs.x[i], y = arcs.y[i], radius = arcs.radius[i], width = arcs.width[i];
+            if (arcs.owner(i) != null && radius > 0f && !isOutside(x, y, radius + width)) {
                 int steps = corners(arcs, i);
                 arc(arcs, i, steps, radius - width, radius, 0f, 0.5f, 0f);
                 arc(arcs, i, steps, radius, radius + 0.4f * width, 0.5f, 1f, 0f);

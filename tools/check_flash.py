@@ -1,4 +1,4 @@
-"""Measures how much effects flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene.
+"""Measures how much effects flash, on finished pictures of the preview. Build first. Takes 4 to 15 seconds per scene.
 Usage: python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
        python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5     (jumps, as in jump: scenes)
        python tools/check_flash.py hole:purple:ours:flies40@1.5 hole:purple:straight:flies40@1.5     (the sky behind black holes, as in hole: scenes)
@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCREEN, FPS = 270, 30  # a quarter of the screen's size, which only blurs single pixels
+SCREEN, FPS, SECONDS = 270, 30, 3  # a quarter of the screen's size, which only blurs single pixels
 
 
 def preview(size, out, *scenes):
@@ -27,23 +27,22 @@ def preview(size, out, *scenes):
                          capture_output=True, text=True)
     if run.returncode:
         sys.exit(run.stdout + run.stderr)
-    return run.stdout
 
 
 def films(scene, zoom, seeds):
     """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
     kind, what, look, *options = scene
-    size, seconds = SCREEN * zoom, 3
+    size = SCREEN * zoom
     if kind == "field":  # its pattern comes from the seed, 0 to 1
         seeds = [f"0.{seed}5" for seed in seeds]
     if kind == "hole":
         options.append("size0.25")  # the sky doesn't follow the zoom
     with tempfile.TemporaryDirectory() as folder:
         out = os.path.join(folder, "f.raw")
-        preview(size, out, *(":".join([f"{kind}:{what}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
+        preview(size, out, *(":".join([f"{kind}:{what}:film{SECONDS}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
         with open(out, "rb") as file:
             for _ in seeds:
-                yield (np.frombuffer(file.read(size * size * 3), np.uint8).reshape(size, size, 3) for _ in range(seconds * FPS))
+                yield (np.frombuffer(file.read(size * size * 3), np.uint8).reshape(size, size, 3) for _ in range(SECONDS * FPS))
 
 
 VALUES = np.arange(256) / 255

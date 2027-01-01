@@ -8,7 +8,6 @@ import com.fs.starfarer.api.graphics.SpriteAPI;
 import org.apache.log4j.Logger;
 import org.dark.shaders.util.ShaderLib;
 import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GLContext;
 
 /**
  * The small, empty pictures that carry the lights of colonies while CityPainter needs them, and the auroras that move in them. All static,
@@ -72,7 +71,7 @@ final class CitySlots {
             return false;
         }
         if (program < 0) {
-            program = GLContext.getCapabilities().OpenGL30 ? ShaderFiles.load("svfx_giant.vert", null, "svfx_aurora.frag") : 0;
+            program = ShaderFiles.load("svfx_giant.vert", null, "svfx_aurora.frag");
         }
         return program != 0;
     }

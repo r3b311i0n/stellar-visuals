@@ -32,6 +32,7 @@ import org.lwjgl.opengl.PixelFormat;
  * or orbit:world:seconds:look[:option...] or gas:stars:seconds:look[:option...] or comet:system:seconds:look[:option...]
  * or shade:family:seconds:look[:option...],
  * see Shades, Comets, Gas, Orbits, Pulsars, Holes, Giants, Rings, Rocks, Clouds, Storms, Engines, Trails, Weapons, Hurts, Shields and Jumps at the end.
+ * An output that ends in .raw gets the plain pixels instead: one picture after the other, three bytes for each pixel, the lowest row first.
  * The disc and halo only approximate how the game draws a star; the effects themselves are the real shaders.
  */
 public class ShaderPreview {
@@ -983,7 +984,7 @@ public class ShaderPreview {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 if (option.startsWith("turn")) turn = Float.parseFloat(option.substring(4));
                 if (option.equals("warm")) light = WARM;
-                if (option.startsWith("light")) light = Fights.rgb(option.substring(5).replace('-', ','));
+                if (option.startsWith("light")) light = Giants.color(option.substring(5));
             }
             Rocks.view(zoom);
             float half = TILE / 2f / zoom;
@@ -3930,8 +3931,10 @@ public class ShaderPreview {
         }
 
         /** At its mean size, see DamagingExplosion.init and the hit glow in Missile.notifyDealtDamage. */
-        static void gameBlast(String json, String spec, float radius, Color colour, float time, Random random) throws Exception {
-            float seconds = Fights.number(spec, "particleDuration", 1f);
+        static void gameBlast(String json, float time, Random random) throws Exception {
+            String spec = blast(json);
+            float radius = Fights.number(spec, "radius", 0f), seconds = Fights.number(spec, "particleDuration", 1f);
+            Color colour = Fights.colour(spec, "explosionColor", Fights.colour(spec, "particleColor", Color.WHITE));
             for (int i = 0; i < Fights.number(spec, "particleCount", 0f); i++) {
                 double direction = 2 * Math.PI * random.nextFloat();
                 float distance = 0.75f * radius * random.nextFloat() * (1f + 3f * random.nextFloat() * time);
@@ -3961,9 +3964,7 @@ public class ShaderPreview {
         /** The game's blast, and what the hit itself leaves on the hull or the shield. */
         static void torpedo(String surface, String weapon, float time, String look, List<String> options) throws Exception {
             String json = projectile(weapon), id = find(json("weapons/" + weapon + ".wpn"), "\"id\":\\s*\"(\\w+)\"");
-            String spec = blast(json);
-            float radius = Fights.number(spec, "radius", 0f), damage = value(id, "damage/shot"), zoom = zoom(options, 1f);
-            Color colour = Fights.colour(spec, "explosionColor", Fights.colour(spec, "particleColor", Color.WHITE));
+            float damage = value(id, "damage/shot"), zoom = zoom(options, 1f);
             boolean onShield = surface.equals("shield"), front = options.contains("front");
             float direction = (float) Math.toRadians(20), arc = (float) Math.toRadians(front ? 60 : 180), middle = direction - (front ? arc - 0.3f : 0f);
             float x = onShield ? SHIELD * (float) Math.cos(direction) : HIT_X, y = onShield ? SHIELD_Y + SHIELD * (float) Math.sin(direction) : HIT_Y;
@@ -3991,7 +3992,7 @@ public class ShaderPreview {
             if (!look.equals("only")) {
                 GL11.glPushMatrix();
                 GL11.glTranslatef(x, y, 0f);
-                gameBlast(json, spec, radius, colour, time, random);
+                gameBlast(json, time, random);
                 GL11.glPopMatrix();
             }
             if (!vanilla) {

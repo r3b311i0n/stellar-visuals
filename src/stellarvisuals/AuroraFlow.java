@@ -32,6 +32,7 @@ public final class AuroraFlow {
      * @throws IllegalStateException if this graphics card can't draw into the picture
      */
     public AuroraFlow(int program, int picture, int width, ByteBuffer pixels, Color color, CityLooks.Look look, float start) {
+        GiantFlow.prepare();
         this.program = program;
         this.picture = picture;
         this.color = color;

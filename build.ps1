@@ -35,7 +35,9 @@ $classpath = @(
 ) -ne $null -join ';'
 
 $classes = Join-Path $modDir 'build\classes'
-if (Test-Path $classes) { Remove-Item $classes -Recurse -Force }
+foreach ($old in $classes, (Join-Path $modDir 'build\preview')) { # tools/preview.sh compiles again for each new jar
+    if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+}
 New-Item -ItemType Directory -Force $classes | Out-Null
 $jarDir = Join-Path $modDir 'jars'
 New-Item -ItemType Directory -Force $jarDir | Out-Null

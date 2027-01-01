@@ -1,8 +1,9 @@
 package stellarvisuals;
 
 /**
- * A fixed number of particles, in plain arrays so that nothing is created during a battle. When it is full, the oldest
- * particle makes room. The preview uses this class too, so it must not know the game.
+ * A fixed number of particles, in plain arrays so that nothing is created during a battle. Ask for room before adding any, see
+ * room and due: a missing particle is less noticeable than an old one that vanishes. The preview uses this class too, so it must
+ * not know the game.
  */
 public final class FxPool {
 
@@ -69,21 +70,14 @@ public final class FxPool {
     }
 
     /**
-     * Takes a free place, or that of the oldest particle, and clears it. The caller fills in the rest.
+     * Takes a free place and clears it. The caller fills in the rest. Only while there is room.
      *
      * @param delay seconds until it appears; it already drifts along
      * @return its index in the arrays
      */
     public int add(int picture, float atX, float atY, float drifX, float drifY, float delay, float seconds) {
-        if (alive == capacity) {
-            int oldest = order[0];
-            System.arraycopy(order, 1, order, 0, capacity - 1);
-            order[capacity - 1] = oldest;
-        } else {
-            alive++;
-            peak = Math.max(peak, alive);
-        }
-        int i = order[alive - 1];
+        int i = order[alive++];
+        peak = Math.max(peak, alive);
         tile[i] = picture;
         x[i] = atX;
         y[i] = atY;
@@ -190,8 +184,7 @@ public final class FxPool {
     }
 
     /**
-     * For places that give off particles all the time: how many are due now. Never more than there is room for: a missing one is
-     * less noticeable than an old one that vanishes.
+     * For places that give off particles all the time: how many are due now. Never more than there is room for.
      *
      * @param rest   parts of a particle that have added up so far, for each kind
      * @param amount how many there would be with plenty of room

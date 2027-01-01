@@ -28,7 +28,20 @@
 # Black holes with their sky: tools/preview.sh out.png hole:purple:5:game hole:purple:5:straight hole:purple:5:ours hole:gargantua:2:ours:flies:sky-US_background134n:0.5 (tools/film.sh makes films of them)
 # Without anything of ours: tools/preview.sh out.png game:blackhole:5:4.6 sun:yellow:5:game flare:yellow:16:game storm:cloud:0.06:game (vanilla in the last three keeps our star or our clouds)
 # TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes flames and hits weaker, GLOW=1 leaves the game's glow at hits of shots at its full size. Clusters, flames, trails, hits and storms use the classes from the last build, or those in CLASSES=folder.
+# Compiling takes longer than drawing, so the compiled tool stays in build/preview until the tool or the jar changes. build.ps1 clears that folder.
 mod=$(cd "$(dirname "$0")/.." && pwd -W)
 core=$(cd "$mod/../../starsector-core" && pwd -W)
-exec "$core/../jre/bin/java.exe" -Xmx"${HEAP:-512m}" -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Drings="$RINGS" -Dclouds="$CLOUDS" -Dgiants="$GIANTS" -Dflare="$FLARE" -Dfield="$FIELD" -Dsurface="$SURFACE" -Dshield="$SHIELD" -Dstars="$STARS" -Djump="$JUMP" -Dlens="$LENS" -Dion="$ION" -Dtail="$TAIL" -Dstream="$STREAM" -Dcomet="$COMET" -Dshadow="$SHADOW" -Dmeasure="${MEASURE:-0}" -Dmod="$mod" -Dcore="$core" \
-	-Djava.library.path="$core/native/windows" -cp "${CLASSES:+$CLASSES;}$core/lwjgl.jar;$core/lwjgl_util.jar;$core/starfarer.api.jar;$core/starfarer_obf.jar;$core/fs.common_obf.jar;$core/log4j-1.2.9.jar;$core/json.jar;$mod/jars/StellarVisuals.jar" "$mod/tools/ShaderPreview.java" "$@"
+libraries="$core/lwjgl.jar;$core/lwjgl_util.jar;$core/starfarer.api.jar;$core/starfarer_obf.jar;$core/fs.common_obf.jar;$core/log4j-1.2.9.jar;$core/json.jar;$mod/jars/StellarVisuals.jar"
+main="$mod/tools/ShaderPreview.java"
+if [ -z "$CLASSES" ]; then
+	kept="$mod/build/preview/$(cat "$main" "$mod/jars/StellarVisuals.jar" | cksum | tr ' ' -)" # javac copies constants out of the jar
+	if [ ! -d "$kept" ]; then
+		mkdir -p "$mod/build/preview"
+		new=$(mktemp -d "$mod/build/preview/new.XXXXXX")
+		"$core/../jre/bin/javac.exe" -nowarn -encoding UTF-8 -cp "$libraries" -d "$new" "$main" || exit 1
+		mv -T "$new" "$kept" 2> /dev/null || kept=$new # another preview that started at the same time was faster
+	fi
+	main=ShaderPreview
+fi
+exec "$core/../jre/bin/java.exe" -Xmx512m -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Drings="$RINGS" -Dclouds="$CLOUDS" -Dgiants="$GIANTS" -Dflare="$FLARE" -Dfield="$FIELD" -Dsurface="$SURFACE" -Dshield="$SHIELD" -Dstars="$STARS" -Djump="$JUMP" -Dlens="$LENS" -Dion="$ION" -Dtail="$TAIL" -Dstream="$STREAM" -Dcomet="$COMET" -Dshadow="$SHADOW" -Dmeasure="${MEASURE:-0}" -Dmod="$mod" -Dcore="$core" \
+	-Djava.library.path="$core/native/windows" -cp "${CLASSES:-$kept};$libraries" "$main" "$@"

@@ -1,3 +1,8 @@
+Version 0.27.0
+
+- Explosions are again those of the game and GraphicsLib: ships, fighters, torpedoes, mines, and missiles that are shot down. The settings New Explosions and Explosion Strength are gone
+- Fixed: with Kaleidoscope, Aka Mainyu could glow on its night side instead of the side that faces its star
+
 Version 0.26.0
 
 - Planets cast shadows on their own rings and asteroid belts, and moons go dark while they pass behind their planet (new setting: Shadow Strength, which needs New Asteroids on the Map)

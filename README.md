@@ -266,9 +266,8 @@ GraphicsLib covers disabled weapons, and much of the ship, with dark smoke. Now 
 - **Gameplay.** No damage, range, speed, hitbox, AI or economy value is changed.
 - **Your save.** The mod adds nothing of its own to it. You can turn the mod off and go on playing.
 - **Secrets.** Effects never reveal hidden fleets, colonies or black holes that you haven't found.
-- **Explosions.** Ships, missiles, torpedoes and mines blow up as the game and GraphicsLib draw it.
 - **Omega, Threat and Dweller** ships and weapons keep their special looks.
-- **Other mods.** Stars, planets, shields and engines that another mod gave a look of its own keep it. The one exception is Unknown Skies, which this mod builds on.
+- **Other mods.** Stars, planets, shields and engines that another mod gave a look of its own keep it. There are two exceptions: Unknown Skies, which this mod builds on, and Aka Mainyu, which has its burning side even if Kaleidoscope gave it another picture.
 - **Sounds.**
 
 ## Installation

@@ -78,7 +78,7 @@ public class BeamTest {
         g = gun();
         g.colour = null;
         wanted(g, false, "a beam without a colour");
-        for (String tag : BlastWatch.ALIEN) {
+        for (String tag : Aliens.TAGS) {
             g = gun();
             g.tag = tag;
             wanted(g, false, "a weapon of " + tag);

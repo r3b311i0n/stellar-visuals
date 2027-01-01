@@ -129,7 +129,7 @@ final class ShieldRenderer extends BaseCombatLayeredRenderingPlugin {
     }
 
     private boolean canDraw(ShipAPI ship) {
-        if (BlastWatch.isAlien(ship.getHullSpec()::hasTag)) {
+        if (Aliens.isAlien(ship.getHullSpec()::hasTag)) {
             return false;
         }
         if (pictures == null && !picturesUnknown) {

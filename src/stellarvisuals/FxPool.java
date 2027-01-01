@@ -26,10 +26,8 @@ public final class FxPool {
     final float[] alpha;
     /** Share of the brightness that comes and goes. */
     final float[] flicker;
-    /** Colour at the start and at the end. Fire: the colour of medium heat and only the first three, see svfx_fire.frag. */
+    /** Colour at the start and at the end. */
     final float[] red, green, blue, endRed, endGreen, endBlue;
-    /** Fire only: 1 is white-hot. */
-    final float[] heat;
     final int[] tile;
 
     /** The places in use, oldest first, and behind them the free ones. */
@@ -63,7 +61,6 @@ public final class FxPool {
         endRed = new float[capacity];
         endGreen = new float[capacity];
         endBlue = new float[capacity];
-        heat = new float[capacity];
         tile = new int[capacity];
         order = new int[capacity];
         for (int i = 0; i < capacity; i++) {
@@ -101,7 +98,6 @@ public final class FxPool {
         life[i] = seconds;
         alpha[i] = 1f;
         flicker[i] = 0f;
-        heat[i] = 1f;
         colour(i, 1f, 1f, 1f);
         return i;
     }
@@ -187,10 +183,10 @@ public final class FxPool {
         return result;
     }
 
-    /** New effects use fewer particles by this factor. It is 1 while there is plenty of room. */
-    float room(float whenFull) {
+    /** New effects use fewer particles by this factor. It is 1 while there is plenty of room, and 0 if it is full. */
+    float room() {
         float used = alive / (float) capacity;
-        return used <= CROWDED ? 1f : 1f - (1f - whenFull) * (used - CROWDED) / (1f - CROWDED);
+        return used <= CROWDED ? 1f : 1f - (used - CROWDED) / (1f - CROWDED);
     }
 
     /**
@@ -202,7 +198,7 @@ public final class FxPool {
      * @param luck   around 1, so that they don't come in step
      */
     int due(float[] rest, int kind, float amount, float luck) {
-        rest[kind] += amount * room(0f) * luck;
+        rest[kind] += amount * room() * luck;
         int whole = (int) rest[kind];
         rest[kind] -= whole;
         return Math.min(whole, capacity - alive);

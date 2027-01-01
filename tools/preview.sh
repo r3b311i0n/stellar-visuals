@@ -2,9 +2,6 @@
 # Renders the star shaders off-screen. Usage: tools/preview.sh output.png effect:star:time[:zoom] ...
 # Example: tools/preview.sh out.png corona:yellow:10 corona:red:10:1.4
 # Asteroids: tools/preview.sh out.png rocks:campaign rocks:combat rocks:breakup:2 (all scenes are listed in ShaderPreview.java)
-# Exploding ships: tools/preview.sh out.png boom:onslaught:strip:vanilla boom:onslaught:strip:ours boom:lasher:1:ours:bright
-# Torpedoes and mines: tools/preview.sh out.png blast:reaper_torp:strip:ours
-# Missiles that are shot down: tools/preview.sh out.png pop:harpoon_mrm:strip:vanilla pop:harpoon_mrm:strip:ours pop:flare_seeker:strip:ours pop:volley:0.7:ours:bright (tools/film.sh makes films of them)
 # Engine flames: tools/preview.sh out.png engines:eagle:strip:vanilla engines:eagle:strip:ours engines:wolf:full:ours:close:3
 # Trails of fleets: tools/preview.sh out.png trails:straight:vanilla trails:straight:ours trails:fleet:ours:nebula:2
 # Weapon hits: tools/preview.sh out.png hit:armour:types:strip:vanilla hit:armour:types:strip:ours hit:hull:hellbore:0.2:ours:bright hit:shield:hellbore:0.1:ours:front hit:armour:heavyblaster:strip:ours:moves
@@ -30,8 +27,8 @@
 # Jumps: tools/preview.sh out.png jump:transverse:strip:vanilla jump:transverse:strip:ours jump:point:1:ours:large:0.5 jump:gate:3:ours jump:arrive:0.6:ours jump:screen:1.6:ours (tools/film.sh makes films of them)
 # Black holes with their sky: tools/preview.sh out.png hole:purple:5:game hole:purple:5:straight hole:purple:5:ours hole:gargantua:2:ours:flies:sky-US_background134n:0.5 (tools/film.sh makes films of them)
 # Without anything of ours: tools/preview.sh out.png game:blackhole:5:4.6 sun:yellow:5:game flare:yellow:16:game storm:cloud:0.06:game (vanilla in the last three keeps our star or our clouds)
-# TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes explosions, flames and hits weaker, GLOW=1 leaves the game's glow at hits of shots at its full size. Clusters, explosions, blasts, flames, trails, hits and storms use the classes from the last build, or those in CLASSES=folder.
+# TILE=1100 in front makes the tiles larger, COLS=6 puts six in a row, STRENGTH=0.5 makes flames and hits weaker, GLOW=1 leaves the game's glow at hits of shots at its full size. Clusters, flames, trails, hits and storms use the classes from the last build, or those in CLASSES=folder.
 mod=$(cd "$(dirname "$0")/.." && pwd -W)
 core=$(cd "$mod/../../starsector-core" && pwd -W)
-exec "$core/../jre/bin/java.exe" -Xmx512m -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Drings="$RINGS" -Dclouds="$CLOUDS" -Dgiants="$GIANTS" -Dflare="$FLARE" -Dfield="$FIELD" -Dsurface="$SURFACE" -Dshield="$SHIELD" -Dstars="$STARS" -Djump="$JUMP" -Dlens="$LENS" -Dion="$ION" -Dtail="$TAIL" -Dstream="$STREAM" -Dcomet="$COMET" -Dshadow="$SHADOW" -Dmeasure="${MEASURE:-0}" -Dmod="$mod" -Dcore="$core" \
+exec "$core/../jre/bin/java.exe" -Xmx"${HEAP:-512m}" -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -Dtile="${TILE:-480}" -Dcols="${COLS:-4}" -Dstrength="${STRENGTH:-1}" -Dglow="$GLOW" -Drings="$RINGS" -Dclouds="$CLOUDS" -Dgiants="$GIANTS" -Dflare="$FLARE" -Dfield="$FIELD" -Dsurface="$SURFACE" -Dshield="$SHIELD" -Dstars="$STARS" -Djump="$JUMP" -Dlens="$LENS" -Dion="$ION" -Dtail="$TAIL" -Dstream="$STREAM" -Dcomet="$COMET" -Dshadow="$SHADOW" -Dmeasure="${MEASURE:-0}" -Dmod="$mod" -Dcore="$core" \
 	-Djava.library.path="$core/native/windows" -cp "${CLASSES:+$CLASSES;}$core/lwjgl.jar;$core/lwjgl_util.jar;$core/starfarer.api.jar;$core/starfarer_obf.jar;$core/fs.common_obf.jar;$core/log4j-1.2.9.jar;$core/json.jar;$mod/jars/StellarVisuals.jar" "$mod/tools/ShaderPreview.java" "$@"

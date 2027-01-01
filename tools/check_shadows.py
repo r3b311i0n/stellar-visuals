@@ -6,7 +6,7 @@ Usage: python tools/check_shadows.py [folder of a save]     the families of the 
 ShadowTest.java asks Shadow about each family, and lets ShadowRenderer draw for real on the game's own rings.
 How much they flicker: tools/check_flash.py with a shade: scene"""
 import collections, glob, json, math, os, re, sys, tempfile
-from check_missiles import run_test
+from java_tests import run_test
 from check_saves import GAME, MOD
 from check_streams import entities
 

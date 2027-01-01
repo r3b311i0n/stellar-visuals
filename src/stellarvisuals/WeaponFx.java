@@ -179,7 +179,7 @@ public final class WeaponFx {
     }
 
     /**
-     * A torpedo or a bomb hits metal. Its fire is drawn elsewhere, see ExplosionFx.blast. This is what is left when that fades.
+     * A torpedo or a bomb hits metal. The game draws its blast. This is what is left when that fades.
      *
      * @param damage that got through
      * @param room   how much hull there is at this place, because a wound shouldn't be larger than what it is in
@@ -431,7 +431,7 @@ public final class WeaponFx {
      * one that suddenly vanishes.
      */
     private int count(float expected, FxPool pool) {
-        return Math.min(pool.capacity - pool.alive(), count(expected * pool.room(0f)));
+        return Math.min(pool.capacity - pool.alive(), count(expected * pool.room()));
     }
 
     private float between(float low, float high) {

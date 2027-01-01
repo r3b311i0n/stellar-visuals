@@ -3,11 +3,9 @@ package stellarvisuals;
 import com.fs.starfarer.api.Global;
 import org.dark.shaders.util.ShaderLib;
 
-/** The shaders for FlameBatch, TrailBatch, ShieldBatch and the fire of FxBatch, and the pictures for effects. */
+/** The shaders for FlameBatch, TrailBatch and ShieldBatch, and the pictures for effects. */
 enum FlameShader {
-    ENGINE("svfx_engine"), TRAIL("svfx_trail"), SHIELD("svfx_shield"),
-    /** Turn puffs of gas into fire, for FxBatch.drawFire and drawBlaze. */
-    FIRE("svfx_fire"), BLAZE("svfx_blaze");
+    ENGINE("svfx_engine"), TRAIL("svfx_trail"), SHIELD("svfx_shield");
 
     private final String file;
     private boolean loadAttempted = false;
@@ -24,7 +22,7 @@ enum FlameShader {
         }
         if (!loadAttempted) {
             loadAttempted = true;
-            program = ShaderFiles.load(file + ".vert", null, file + ".frag"); // the picture is on unit 0, the default. FxBatch says where its second one is
+            program = ShaderFiles.load(file + ".vert", null, file + ".frag"); // the picture is on unit 0, the default
         }
         return program;
     }

@@ -109,17 +109,12 @@
 		"svfx_fx":{
 			"light":"graphics/svfx/fx/svfx_fx_light.png",
 			"smoke":"graphics/svfx/fx/svfx_fx_smoke.png",
-			"fire":"graphics/svfx/fx/svfx_fx_fire.png",
-			"blaze":"graphics/svfx/fx/svfx_fx_blaze.png",
-			"pieces":"graphics/svfx/fx/svfx_fx_pieces.png",
-			"boil":"graphics/svfx/fx/svfx_fx_boil.png",
 			"noise":"graphics/svfx/fx/svfx_fx_noise.png",
 			"shield":"graphics/svfx/fx/svfx_fx_shield.png",
 		},
 	},
 	"plugins":{
 		"svfx_asteroids":"stellarvisuals.CombatAsteroids",
-		"svfx_explosions":"stellarvisuals.ShipExplosions",
 		"svfx_engines":"stellarvisuals.EngineFlames",
 		"svfx_weapons":"stellarvisuals.CombatWeapons",
 		"svfx_shields":"stellarvisuals.CombatShields",

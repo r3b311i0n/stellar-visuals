@@ -4,7 +4,7 @@ Usage: python tools/check_streams.py [folder of a save]     the stars of the new
        python tools/check_streams.py scenes 6     only prints scenes for tools/preview.sh: those of the save, and 6 made up ones
 Knows no system by name. StreamTest.java asks GasStream about each of them."""
 import collections, csv, glob, math, os, random, re, sys, tempfile, xml.parsers.expat
-from check_missiles import run_test
+from java_tests import run_test
 from check_saves import CORE, GAME
 
 SYSTEMS = 5000

@@ -5,7 +5,7 @@ Usage: python tools/check_beams.py     Run it after each game update too.
 How much beams flash: python tools/check_flash.py beam:guardian:ours:target beam:many:ours"""
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from check_missiles import method, run_test
+from java_tests import method, run_test
 
 WEAPON = "com.fs.starfarer.combat.entities.ship.oOOO.void"
 

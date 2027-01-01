@@ -42,7 +42,7 @@ final class HitGlow {
             // Each gun fires a copy of its own, made when the game started
             for (WeaponSpecAPI weapon : Global.getSettings().getActuallyAllWeaponSpecs()) {
                 if (weapon instanceof ProjectileWeaponSpecAPI gun && gun.getProjectileSpec() instanceof ProjectileSpecAPI shot) {
-                    boolean isAlien = BlastWatch.isAlien(weapon::hasTag);
+                    boolean isAlien = Aliens.isAlien(weapon::hasTag);
                     if (isAlien) {
                         alien.add(shot.getId());
                     }

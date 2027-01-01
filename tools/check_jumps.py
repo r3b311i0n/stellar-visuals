@@ -4,7 +4,7 @@ JumpTest.java lets the game's own script for jumps move fleets that only pretend
 transverse jumps with the game's own ability, by the player and by others, sped up, broken off, paused and unseen.
 How much jumps flash: python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5"""
 import csv, os, subprocess, sys, tempfile
-from check_missiles import JAVA, MOD
+from java_tests import JAVA, MOD
 from check_saves import CORE, class_path
 
 SOUND = """package com.fs.starfarer.String;

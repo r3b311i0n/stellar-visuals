@@ -1,16 +1,12 @@
-"""Generates the pictures for fire, smoke and light in combat, in graphics/svfx/fx/.
+"""Generates the pictures for smoke and light in combat, in graphics/svfx/fx/.
 
-Usage: python tools/make_effects.py [--draft] [light] [smoke] [fire] [blaze] [pieces] [boil] [noise] [shield]     (no names = all)
+Usage: python tools/make_effects.py [--draft] [light] [smoke] [noise] [shield]     (no names = all)
 --draft works at half the resolution: about 8x faster, for tuning only.
 
-The first three are sheets of 1024x1024 px, the largest size the game makes mipmaps for. Smaller mipmaps mix neighbouring
+The first two are sheets of 1024x1024 px, the largest size the game makes mipmaps for. Smaller mipmaps mix neighbouring
 tiles, so every tile keeps an empty margin. FxTiles.java knows where each tile is.
   svfx_fx_light  white, shape in alpha. For additive drawing
   svfx_fx_smoke  2x2 puffs, lit from above, thickness in alpha. For normal drawing
-  svfx_fx_fire   4x4 puffs, white, heat in alpha. For the fire of blasts and fighters
-  svfx_fx_blaze  2 large and 8 small puffs, heat in white, thickness in alpha. For exploding ships, with or without shader
-  svfx_fx_pieces 4x4 torn pieces of hull in colour. For normal drawing
-  svfx_fx_boil   512x512 px, repeats in both directions. Billows that roll over the fire of ships
   svfx_fx_noise  256x256 px, repeats in both directions. For engine flames and trails: red = fine, green and blue = coarse
   svfx_fx_shield 256x256 px, repeats in both directions. For shields: red = fine, green = broad and blue = narrower waves without any detail
 """
@@ -37,7 +33,7 @@ def grid(size):
     return x, y
 
 
-# ---------------------------------------------------------------- puffs of fire and smoke
+# ---------------------------------------------------------------- puffs of smoke
 
 TURN = np.array([[0.36, 0.48, -0.80], [-0.80, 0.60, 0.0], [0.48, 0.64, 0.60]], np.float32)  # hides the noise grid
 
@@ -87,25 +83,6 @@ def puff(size, seed, lumps, solid, soft):
     return total, height / safe, bulging / safe
 
 
-def fire_tile(job):
-    size, seed = job
-    thick, height, bulge = puff(size, seed, 4.2, 9.0, 0.22)
-    # Hot where the gas bulges out towards the viewer, cool in the creases and at the rim. All puffs use the full range.
-    heat = bulge + 0.30 * np.clip(height, 0, 1)
-    low, high = np.quantile(heat[thick > 0.6], (0.02, 0.985))
-    return thick * (0.10 + 0.90 * np.clip((heat - low) / (high - low), 0, 1))
-
-
-def blaze_tile(job):
-    """Fire of exploding ships. Heat and thickness are apart, so that creases can be dark without being transparent."""
-    size, seed, lumps = job
-    thick, height, bulge = puff(size, seed, lumps, 11.0, 0.16)
-    heat = bulge + 0.35 * np.clip(height, 0, 1)
-    low, high = np.quantile(heat[thick > 0.6], (0.02, 0.985))
-    heat = np.clip((heat - low) / (high - low), 0, 1) * (0.3 + 0.7 * smoothstep(0.05, 0.6, thick))  # thin gas cools first
-    return heat, np.clip(thick, 0, 1)
-
-
 def smoke_tile(job):
     size, seed = job
     thick, height, bulge = puff(size, seed, 4.6, 5.0, 0.34)
@@ -131,21 +108,6 @@ def glow(size):
     return (0.55 * np.exp(-(r / 0.30) ** 2) + 0.45 * np.exp(-r / 0.24)) * falloff(r) ** 0.5
 
 
-def halo(size):
-    """The wide light around an exploding ship. Much broader than the glow, which is only bright in the middle."""
-    x, y = grid(size)
-    r = np.hypot(x, y) / EDGE
-    return (0.72 * np.exp(-(r / 0.54) ** 2) + 0.28 * np.exp(-r / 0.34)) * falloff(r * EDGE) ** 0.4
-
-
-def flare(size):
-    """The thin line a camera would show across a very bright light. Drawn much wider than high."""
-    x, y = grid(size)
-    along = np.clip(1 - np.abs(x) / EDGE, 0, 1)
-    width = 0.05 + 0.30 * along ** 3
-    return along ** 1.8 * (0.75 * np.exp(-(y / (0.35 * width)) ** 2) + 0.25 * np.exp(-(y / width) ** 2)) * (1 - smoothstep(0.7, 1, np.abs(y) / EDGE))
-
-
 def spark(size):
     """A streak that flies to the right: hot head, long tail."""
     x, y = grid(size)
@@ -163,23 +125,6 @@ def ember(size):
     return (np.exp(-(r / 0.13) ** 2) + 0.30 * np.exp(-r / 0.16)) * falloff(r) ** 0.5
 
 
-def embers(size, seed=5, count=11):
-    """A handful of embers in one picture, so that one quad shows many."""
-    x, y = grid(size)
-    rng = np.random.default_rng(seed)
-    out = np.zeros_like(x)
-    spots = []
-    while len(spots) < count:
-        at = rng.uniform(-1, 1, 2) * EDGE * 0.92
-        if np.hypot(*at) < EDGE * 0.92 and all(np.hypot(*(at - s)) > 0.16 for s in spots):
-            spots.append(at)
-    for at in spots:
-        r = np.hypot(x - at[0], y - at[1])
-        big = 0.012 + 0.022 * rng.random() ** 2
-        out += rng.uniform(0.35, 1) * (np.exp(-(r / big) ** 2) + 0.20 * np.exp(-r / (big * 1.5)))
-    return out * (1 - smoothstep(0.92, 1.0, np.hypot(x, y) / EDGE))
-
-
 def flash(size):
     """A burst of light with many soft, uneven rays."""
     x, y = grid(size)
@@ -189,16 +134,6 @@ def flash(size):
     rays = 0.6 * value_noise(ring * 5.5, 3) + 0.4 * value_noise(ring * 15, 4)
     reach = 0.16 + 0.42 * rays ** 2.4
     return np.clip(0.95 * np.exp(-(r / 0.17) ** 2) + 0.75 * np.exp(-r / reach), 0, 1) * falloff(r) ** 0.6
-
-
-def ring(size):
-    """A thin shock front: sharp outside, trailing off towards the centre."""
-    x, y = grid(size)
-    r = np.hypot(x, y) / EDGE
-    front = 0.955
-    outside = np.exp(-np.clip(r - front, 0, None) / 0.008)
-    inside = 0.72 * np.exp(-np.clip(front - r, 0, None) / 0.014) + 0.28 * np.exp(-np.clip(front - r, 0, None) / 0.085)
-    return np.where(r > front, outside, inside) * (1 - smoothstep(0.985, 1.0, r))
 
 
 def cone(size):
@@ -212,8 +147,8 @@ def cone(size):
 
 
 # name: (picture, column, row, width in cells of 256 px). Same as in FxTiles.java
-LIGHT = {"glow": (glow, 0, 0, 1), "spark": (spark, 1, 0, 1), "ember": (ember, 2, 0, 1), "embers": (embers, 3, 0, 1),
-         "cone": (cone, 0, 1, 1), "halo": (halo, 1, 1, 1), "flare": (flare, 2, 1, 1), "flash": (flash, 0, 2, 2), "ring": (ring, 2, 2, 2)}
+LIGHT = {"glow": (glow, 0, 0, 1), "spark": (spark, 1, 0, 1), "ember": (ember, 2, 0, 1),
+         "cone": (cone, 0, 1, 1), "flash": (flash, 0, 2, 2)}
 
 
 # ---------------------------------------------------------------- sheets
@@ -240,116 +175,6 @@ def smoke(size, pool):
     tiles = list(pool.map(smoke_tile, [(size // 2, 400 + 100 * i) for i in range(4)]))
     shade, alpha = (np.block([[tiles[0][k], tiles[1][k]], [tiles[2][k], tiles[3][k]]]) for k in (0, 1))
     save("smoke", shade, alpha)
-
-
-def fire(size, pool):
-    tiles = list(pool.map(fire_tile, [(size // 4, 1000 + 100 * i) for i in range(16)]))
-    alpha = np.block([tiles[i:i + 4] for i in range(0, 16, 4)])
-    save("fire", np.ones_like(alpha), alpha)
-
-
-def blaze(size, pool):
-    """Two large puffs with many fine billows in the upper half, eight small ones below."""
-    jobs = [(size // 2, 3000 + 100 * i, 8.0) for i in range(2)] + [(size // 4, 3500 + 100 * i, 4.6) for i in range(8)]
-    tiles = list(pool.map(blaze_tile, jobs))
-    grey, alpha = (np.block([[tiles[0][k], tiles[1][k]], [np.block([[t[k] for t in tiles[2:6]], [t[k] for t in tiles[6:10]]])]]) for k in (0, 1))
-    save("blaze", grey, alpha)
-
-
-def piece(size, seed, large):
-    """A torn piece of hull, seen from above: plates, ribs that stick out of the torn side, glowing where it broke off."""
-    rng = np.random.default_rng(seed)
-    x, y = grid(size)
-    turn, squeeze = rng.uniform(0, 2 * np.pi), rng.uniform(0.45, 0.80) if large else rng.uniform(0.25, 0.70)
-    u, v = x * np.cos(turn) + y * np.sin(turn), (y * np.cos(turn) - x * np.sin(turn)) / squeeze
-    p = np.stack([x, y, np.zeros_like(x)], -1) + OFFSET
-    torn = rng.choice([-1, 1])  # the other end is still as it was built
-    rough = (fbm(p * 6, seed, 4) - 0.5) * (0.10 + 0.55 * smoothstep(-0.1, 0.5, torn * u))
-    inside = np.minimum(0.70 - np.abs(u), 0.62 - np.abs(v) - 0.20 * rng.random() * (torn * u + 1))
-    for k in range(3 if large else 2):  # corners cut off, so that no two have the same outline
-        a = rng.uniform(0, 2 * np.pi)
-        inside = np.minimum(inside, rng.uniform(0.40, 0.72) - (u * np.cos(a) + v * np.sin(a)))
-    if large:  # steps in the outline, as ships have them
-        for k in range(3):
-            cu, cv, w, h = rng.uniform(-0.6, 0.6), rng.choice([-1, 1]) * rng.uniform(0.45, 0.65), rng.uniform(0.10, 0.25), rng.uniform(0.10, 0.22)
-            inside = np.minimum(inside, np.maximum(np.abs(u - cu) - w, np.abs(v - cv) - h))
-    inside = inside + rough
-    ribs = np.zeros_like(x)
-    for k in range(5 if large else 2):
-        at, reach = rng.uniform(-0.42, 0.42), rng.uniform(0.50, 0.76)
-        ribs = np.maximum(ribs, (np.abs(v - at) < 0.016) & (torn * u > 0) & (torn * u < reach))
-    alpha = np.maximum(smoothstep(0.0, 0.035, inside), 0.95 * ribs * (np.hypot(x, y) < EDGE))
-
-    def plates(columns, rows, number):
-        cell = np.stack([np.floor((u + 2) * columns), np.floor((v + 2) * rows), np.zeros_like(x)], -1)
-        tone = value_noise(cell + 0.5 + OFFSET, number)
-        return tone, np.abs((u + 2) * columns % 1 - 0.5) > 0.46, np.abs((v + 2) * rows % 1 - 0.5) > 0.46
-
-    wide, seam_a, seam_b = plates(3.0, 2.6, seed + 3)
-    fine, seam_c, seam_d = plates(9.0, 7.0, seed + 4)
-    metal = 0.17 + 0.16 * wide + 0.10 * (fine - 0.5)
-    metal = np.where(seam_c | seam_d, metal * 0.80, metal)
-    metal = np.where(seam_a | seam_b, metal * 0.45, metal)
-    for k in range(7 if large else 2):  # hatches, vents and turrets
-        cu, cv, w, h, tone = rng.uniform(-0.5, 0.5), rng.uniform(-0.4, 0.4), rng.uniform(0.04, 0.12), rng.uniform(0.04, 0.10), rng.uniform(0.6, 1.7)
-        box = np.maximum(np.abs(u - cu) / w, np.abs(v - cv) / h)
-        metal = np.where(box < 1, metal * tone, metal)
-        metal = np.where((box >= 1) & (box < 1.22), metal * 0.55, metal)
-    metal *= 0.70 + 0.45 * smoothstep(0, 0.30, inside)
-    metal = np.where(inside < 0.01, 0.10, metal)  # ribs
-    rim = np.exp(-np.clip(inside, 0, None) / 0.045)
-    hot = rim * (0.15 + 1.25 * smoothstep(-0.25, 0.45, torn * u)) * (0.45 + 0.9 * value_noise(p * 5, seed + 5))
-    hot += 0.8 * smoothstep(0.62, 0.80, value_noise(p * 7, seed + 6)) * smoothstep(-0.1, 0.5, torn * u)  # burns through
-    hot = np.where(inside < 0.01, 0.6 * hot, hot)
-    colour = metal[..., None] * np.array([0.98, 0.98, 1.0]) + np.clip(hot, 0, 1.35)[..., None] * np.array([1.0, 0.56, 0.18])
-    return np.clip(np.concatenate([colour, alpha[..., None]], -1), 0, 1)
-
-
-def pieces(size, pool):
-    """Eight large ones in the upper half, eight small ones below."""
-    tiles = [piece(size // 2, 7000 + i, i < 8) for i in range(16)]
-    sheet = np.concatenate([np.concatenate(tiles[i:i + 4], 1) for i in range(0, 16, 4)], 0)
-    path = OUT / "svfx_fx_pieces.png"
-    Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").resize((SIZE, SIZE), Image.LANCZOS).save(path, optimize=True)
-    print(f"{path.name}  {path.stat().st_size // 1024} KiB")
-
-
-def cells(size, count, seed):
-    """Distance to the nearest of count x count scattered points, counted in their spacing. Repeats at the edges."""
-    spots = np.random.default_rng(seed).uniform(0.08, 0.92, (count, count, 2)).astype(np.float32)
-    c = (np.arange(size, dtype=np.float32) + 0.5) / size * count
-    x, y = np.meshgrid(c, c)
-    return x, y, spots
-
-
-def nearest(x, y, spots):
-    count = spots.shape[0]
-    column, row = np.floor(x).astype(int), np.floor(y).astype(int)
-    best = np.full_like(x, 9.0)
-    for i in (-1, 0, 1):
-        for j in (-1, 0, 1):
-            at = spots[(row + j) % count, (column + i) % count]
-            best = np.minimum(best, np.hypot(column + i + at[..., 0] - x, row + j + at[..., 1] - y))
-    return best
-
-
-def boil(size, pool):
-    """What rolls over the fire of ships: red = round lumps with creases between them, green and blue = coarse noise."""
-    half = 512
-    sway = [cloud(half, 31 + i, 2, 1.9) - 0.5 for i in range(2)]
-    total, amp, norm = 0.0, 1.0, 0.0
-    for octave, count in enumerate((5, 11, 23, 47)):
-        x, y, spots = cells(half, count, 40 + octave)
-        d = nearest(x + sway[0] * 0.06 * count, y + sway[1] * 0.06 * count, spots)
-        total = total + amp * (1 - np.minimum(d, 1) ** 2)
-        norm += amp
-        amp *= 0.55
-    lumps = total / norm
-    low, high = np.quantile(lumps, (0.02, 0.985))
-    channels = [np.clip((lumps - low) / (high - low), 0, 1), cloud(half, 51, 2, 2.2), cloud(half, 52, 2, 2.2)]
-    path = OUT / "svfx_fx_boil.png"
-    Image.fromarray((np.stack(channels, -1) * 255 + 0.5).astype(np.uint8), "RGB").save(path, optimize=True)
-    print(f"{path.name}  {path.stat().st_size // 1024} KiB")
 
 
 def cloud(size, seed, lowest, falloff, highest=None):
@@ -379,8 +204,7 @@ def shield(size, pool):
     print(f"{path.name}  {path.stat().st_size // 1024} KiB")
 
 
-SHEETS = {"light": light, "smoke": smoke, "fire": fire, "blaze": blaze, "pieces": pieces, "boil": boil, "noise": noise,
-          "shield": shield}
+SHEETS = {"light": light, "smoke": smoke, "noise": noise, "shield": shield}
 
 
 def main():

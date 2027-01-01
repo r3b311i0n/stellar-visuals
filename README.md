@@ -42,9 +42,6 @@ A [Starsector](https://fractalsoftworks.com/) utility mod that redraws stars, pl
 - Brighter, finer trails behind fleets
 
 **Combat**
-- Ship explosions with boiling fire, soot, embers and burning pieces, each with a different shape and sized by the ship
-- Fire and a thin ring at the blasts of torpedoes and mines
-- Small bursts of fire for missiles that are shot down, glowing gas for decoy flares
 - Flickering engine flames for ships, fighters and missiles, most modded ones included
 - Sparks, smoke and glowing metal where weapons hit
 - New muzzle flashes, and light where beams leave their weapon
@@ -216,26 +213,6 @@ Each trail has a bright core in a glow of fine strands. Colors and lengths are t
 
 ![Fleet trails without and with Stellar Visuals](docs/images/fleet-trails.webp)
 
-### Ship explosions
-
-*Drawn today by the game, with a white glow from GraphicsLib.*
-
-Instead of one large white glow you see a short flash, a thin ring, then a ball of boiling fire that cools from white-gold to orange, breaks up into smoke and embers and throws off burning pieces. No two explosions have the same shape. The size of the ship decides the size of the fire. Ships larger than the game's own, such as super-capitals from mods, end in one huge explosion for the whole ship.
-
-![An exploding Onslaught without and with Stellar Visuals](docs/images/ship-explosion.webp)
-
-### Torpedoes and missiles
-
-*Drawn today by the game.*
-
-Blasts of torpedoes and mines also have fire and a thin ring that ends where the damage ends. Flak keeps its look.
-
-![The blast of a Reaper without and with Stellar Visuals](docs/images/torpedo.webp)
-
-Missiles that are shot down end in a quick burst of fire in place of the game's soft puff, which hung around much longer. Decoy flares become a little glowing gas, so you can tell them from warheads.
-
-![Missiles that are shot down without and with Stellar Visuals](docs/images/missiles.webp)
-
 ### Engines
 
 *Drawn today by the game.*
@@ -289,6 +266,7 @@ GraphicsLib covers disabled weapons, and much of the ship, with dark smoke. Now 
 - **Gameplay.** No damage, range, speed, hitbox, AI or economy value is changed.
 - **Your save.** The mod adds nothing of its own to it. You can turn the mod off and go on playing.
 - **Secrets.** Effects never reveal hidden fleets, colonies or black holes that you haven't found.
+- **Explosions.** Ships, missiles, torpedoes and mines blow up as the game and GraphicsLib draw it.
 - **Omega, Threat and Dweller** ships and weapons keep their special looks.
 - **Other mods.** Stars, planets, shields and engines that another mod gave a look of its own keep it. The one exception is Unknown Skies, which this mod builds on.
 - **Sounds.**

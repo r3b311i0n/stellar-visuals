@@ -39,6 +39,8 @@ final class HitListener implements DamageTakenModifier, DamageListener {
 
     /** Not worth a spark. */
     private static final float TINY = 5f;
+    /** Missiles whose blast has a smaller radius than this count as shells. */
+    private static final float SMALL_BLAST = 60f;
     /** Most effects per ship and frame. */
     private static final int MOST = 4;
 
@@ -67,7 +69,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
     /**
      * @param beam   null if it is a projectile. For a beam only the damage counts, BeamHits looks up the rest
      * @param damage of a beam per second
-     * @param blast  whether it is a torpedo, which ends in a blast that BlastWatch draws. Smaller ones count as shells
+     * @param blast  whether it is a torpedo, which ends in a large blast that the game draws
      * @param flight which way it came
      */
     private record Shot(BeamAPI beam, float damage, boolean blast, Vector2f flight, Vector2f point, WeaponFx.Kind kind, float brightness, Color colour) {
@@ -101,10 +103,10 @@ final class HitListener implements DamageTakenModifier, DamageListener {
         }
         if (param instanceof BeamAPI beam) {
             WeaponAPI weapon = beam.getWeapon();
-            boolean skip = BlastWatch.isAlien(weapon == null ? null : weapon.getSpec(), beam.getSource()) || HitGlow.isInvisible(beam.getFringeColor());
+            boolean skip = Aliens.isAlien(weapon == null ? null : weapon.getSpec(), beam.getSource()) || HitGlow.isInvisible(beam.getFringeColor());
             return skip ? null : new Shot(beam, damage.getBaseDamage());
         }
-        if (!(param instanceof DamagingProjectileAPI projectile) || projectile.getExplosionSpecIfExplosion() != null || BlastWatch.isAlien(projectile)) {
+        if (!(param instanceof DamagingProjectileAPI projectile) || projectile.getExplosionSpecIfExplosion() != null || Aliens.isAlien(projectile)) {
             return null; // scripts, lightning, and blasts, which reach only ships that weren't hit themselves
         }
         Color colour = colour(projectile);
@@ -112,7 +114,7 @@ final class HitListener implements DamageTakenModifier, DamageListener {
             return null;
         }
         boolean blast = projectile instanceof MissileAPI missile && hasVisibleBlast(missile)
-                && missile.getSpec().getExplosionSpec().getRadius() > BlastWatch.SMALL;
+                && missile.getSpec().getExplosionSpec().getRadius() > SMALL_BLAST;
         WeaponFx.Kind kind = switch (damage.getType()) {
             case KINETIC -> WeaponFx.Kind.KINETIC;
             case HIGH_EXPLOSIVE -> WeaponFx.Kind.EXPLOSIVE;

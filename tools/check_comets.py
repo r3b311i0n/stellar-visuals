@@ -5,7 +5,7 @@ Usage: python tools/check_comets.py [folder of a save]     the systems of the ne
 CometTest.java asks CometRenderer about each system and lets it draw for real, around stars that only pretend to be some.
 How much they flicker: tools/check_flash.py with a comet: scene"""
 import csv, glob, os, random, sys, tempfile
-from check_missiles import run_test
+from java_tests import run_test
 from check_saves import CORE, GAME, MOD
 from check_streams import stars_of
 

@@ -138,9 +138,6 @@ clip jump-screen 480 film "$BOTH" jump:screen:film4:game:inward:from1 jump:scree
 still fleet-trails 2 480 across "$BOTH" trails:fleet:vanilla:0.6 trails:fleet:ours:0.6
 
 # Combat
-clip ship-explosion 480 film "$BOTH" boom:onslaught:film4:today boom:onslaught:film4:ours
-clip torpedo 480 -0.1:2 "$BOTH" blast:reaper_torp:{}:vanilla blast:reaper_torp:{}:ours
-clip missiles 480 film "$BOTH" pop:volley:film2:vanilla pop:volley:film2:ours
 clip engines 480 0:2 "$BOTH" engines:eagle:full:vanilla:1.5:{}s engines:eagle:full:ours:1.5:{}s
 clip hits 480 0:1.5 "$BOTH" hit:armour:hellbore:{}:vanilla:1.6 hit:armour:hellbore:{}:ours:1.6
 still muzzle-flash 2 480 across "$BOTH" muzzle:hellbore:0.05:vanilla muzzle:hellbore:0.05:ours

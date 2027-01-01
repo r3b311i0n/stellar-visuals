@@ -3,7 +3,7 @@ there whenever the haze isn't. Build first, takes 3 seconds. Run it after each g
 Usage: python tools/check_haze.py
 HazeTest.java lets FlareRenderer draw for real, with the game's own class for coronas and stars that only pretend to be some."""
 import sys
-from check_missiles import run_test
+from java_tests import run_test
 
 if __name__ == "__main__":
     fine, text = run_test("HazeTest")

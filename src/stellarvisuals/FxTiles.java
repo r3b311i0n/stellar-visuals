@@ -12,19 +12,11 @@ final class FxTiles {
     static final int GLOW = tile(0, 0, 1);
     static final int SPARK = tile(1, 0, 1);
     static final int EMBER = tile(2, 0, 1);
-    /** A handful of embers in one picture. */
-    static final int EMBERS = tile(3, 0, 1);
     /** Points to the right too, and starts at the left edge. */
     static final int CONE = tile(0, 1, 1);
-    /** Like the glow, but broad. */
-    static final int HALO = tile(1, 1, 1);
-    /** A thin line across, meant to be stretched. */
-    static final int FLARE = tile(2, 1, 1);
     static final int FLASH = tile(0, 2, 2);
-    static final int RING = tile(2, 2, 2);
 
     private static final int SMOKE_PUFFS = 4;
-    static final int FIRE_PUFFS = 16;
 
     private FxTiles() {
     }
@@ -37,21 +29,6 @@ final class FxTiles {
     static int smoke(Random random) {
         int number = random.nextInt(SMOKE_PUFFS);
         return tile(number % 2 * 2, number / 2 * 2, 2);
-    }
-
-    /** From svfx_fx_fire.png. */
-    static int fire(int number) {
-        return tile(number % 4, number / 4, 1);
-    }
-
-    /** From svfx_fx_blaze.png. Two large ones with many fine billows, and eight small ones. */
-    static int blaze(int number, boolean large) {
-        return large ? tile(number % 2 * 2, 0, 2) : tile(number % 4, 2 + number / 4 % 2, 1);
-    }
-
-    /** From svfx_fx_pieces.png. Eight of each kind. */
-    static int piece(int number, boolean large) {
-        return fire(large ? number : 8 + number);
     }
 
     static float left(int tile) {

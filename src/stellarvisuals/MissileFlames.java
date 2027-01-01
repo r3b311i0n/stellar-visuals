@@ -38,6 +38,9 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
     /** Black, because in the abyss the game shifts all colours towards solid black, which has to stay invisible too. */
     private static final Color HIDDEN = new Color(0, 0, 0, 0);
 
+    /** Sparks of a ship system. They look different on purpose. */
+    private static final String MOTE = "MOTE";
+
     private final CombatEngineAPI engine;
     private final float strength;
     private final Random random = new Random();
@@ -96,7 +99,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
     }
 
     private static boolean canDraw(MissileAPI missile) {
-        if (missile.getSpec() == null || missile.isFlare() || MissileWatch.MOTE.equals(missile.getSpec().getTypeString())) {
+        if (missile.getSpec() == null || missile.isFlare() || MOTE.equals(missile.getSpec().getTypeString())) {
             return false;
         }
         // Flown by a script, like the Dragonfire. DEMScript switches its flame off in a way that can't be read
@@ -104,7 +107,7 @@ final class MissileFlames extends BaseCombatLayeredRenderingPlugin {
                 && "CUSTOM".equals(missile.getSpec().getBehaviorSpec().getBehavorString())) {
             return false;
         }
-        return !BlastWatch.isAlien(missile);
+        return !Aliens.isAlien(missile);
     }
 
     @Override

@@ -74,7 +74,7 @@ final class MuzzleWatch {
         }
         ShipAPI ship = weapon.getShip();
         MuzzleFlashSpec flash = spec.getMuzzleFlashSpec();
-        if (ship == null || ship.isNoMuzzleFlash() || flash == null || HitGlow.isInvisible(flash.getParticleColor()) || BlastWatch.isAlien(projectile)) {
+        if (ship == null || ship.isNoMuzzleFlash() || flash == null || HitGlow.isInvisible(flash.getParticleColor()) || Aliens.isAlien(projectile)) {
             return;
         }
         lastWeapon = weapon;

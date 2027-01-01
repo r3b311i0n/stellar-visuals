@@ -105,7 +105,7 @@ final class BeamWatch {
         return ship != null && !ship.isPiece() && !ship.isNoMuzzleFlash() && !weapon.isDecorative() // lamps and dishes are beams, too
                 && weapon.getSpec() instanceof BeamWeaponSpecAPI spec && spec.getDamagePerSecond() >= WEAK && beam.getWidth() >= NARROW && !spec.isDarkCore()
                 && !HitGlow.isInvisible(colour) && Math.max(colour.getRed(), Math.max(colour.getGreen(), colour.getBlue())) >= DARK
-                && !BlastWatch.isAlien(spec, ship) && isGames(spec.getEffectClassName())
+                && !Aliens.isAlien(spec, ship) && isGames(spec.getEffectClassName())
                 && (weapon.getEffectPlugin() == null || isGames(weapon.getEffectPlugin().getClass().getName()));
     }
 

@@ -1,8 +1,5 @@
-"""Measures how much exploding ships flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene, giants
-a minute.
-Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ...     (hull:look[:option...], as in boom: scenes)
-       python tools/check_flash.py pop:volley:ours     (missiles that are shot down, as in pop: scenes)
-       python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
+"""Measures how much effects flash, on finished pictures of the preview. Build first. Takes about 20 seconds per scene.
+Usage: python tools/check_flash.py beam:guardian:ours:target beam:many:ours     (beam weapons, as in beam: scenes)
        python tools/check_flash.py jump:transverse:ours:huge:from4 jump:screen:ours:huge:from1.5     (jumps, as in jump: scenes)
        python tools/check_flash.py hole:purple:ours:flies40@1.5 hole:purple:straight:flies40@1.5     (the sky behind black holes, as in hole: scenes)
        python tools/check_flash.py pulsar:200:ours     (neutron stars of radius 200, as in pulsar: scenes)
@@ -14,10 +11,8 @@ Usage: python tools/check_flash.py onslaught:ours onslaught:today lasher:ours ..
 
 A flash is a pair of changes of at least a tenth of the brightest white, up and down, where the darker side is below 0.8 (WCAG 2.3.1).
 More than three within a second on more than a quarter of any window of 341x256 at 1024x768 is too much.
-Each scene is measured at zoom 1 and at 2, the closest the game allows, with six different explosions. The window may lie anywhere in the
-fire, because ships don't always explode in the middle of the screen. The fire of giants (ships larger than those of the game) is up to
-3000 units wide and flashes most at its rim, so there a much larger area is measured, and for longer. STRENGTH=1.5 in front measures the
-player's setting."""
+Each scene is measured at zoom 1 and at 2, the closest the game allows, with six different seeds. The window may lie
+anywhere in the picture. STRENGTH=1.5 in front measures the player's setting."""
 import os, subprocess, sys, tempfile
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -35,25 +30,17 @@ def preview(size, out, *scenes):
     return run.stdout
 
 
-def is_giant(scene):
-    kind, hull, look, *options = scene
-    if kind != "boom":
-        return False
-    with tempfile.TemporaryDirectory() as folder:
-        return "a giant" in preview(64, os.path.join(folder, "f.png"), ":".join([f"boom:{hull}:0.1:ours", *options]))
-
-
-def films(scene, giant, zoom, seeds):
+def films(scene, zoom, seeds):
     """One film for each seed, all from one run, because starting Java takes long. Yields the pictures of each."""
-    kind, hull, look, *options = scene
-    size, seconds = (900 if giant else SCREEN) * zoom, 4 if giant else 3
+    kind, what, look, *options = scene
+    size, seconds = SCREEN * zoom, 3
     if kind == "field":  # its pattern comes from the seed, 0 to 1
         seeds = [f"0.{seed}5" for seed in seeds]
     if kind == "hole":
         options.append("size0.25")  # the sky doesn't follow the zoom
     with tempfile.TemporaryDirectory() as folder:
         out = os.path.join(folder, "f.raw")
-        preview(size, out, *(":".join([f"{kind}:{hull}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
+        preview(size, out, *(":".join([f"{kind}:{what}:film{seconds}:{look}", *options, f"seed{seed}", str(zoom / 4)]) for seed in seeds))
         with open(out, "rb") as file:
             for _ in seeds:
                 yield (np.frombuffer(file.read(size * size * 3), np.uint8).reshape(size, size, 3) for _ in range(seconds * FPS))
@@ -103,24 +90,22 @@ def worst_window(mask):
 
 
 def measure(job):
-    scene, giant, zoom, seeds = job
+    scene, zoom, seeds = job
     found = []
-    for film in films(scene, giant, zoom, seeds):
+    for film in films(scene, zoom, seeds):
         most, white = count(film)
         found.append((worst_window(most > 3), worst_window(most > 2), white))
     return np.max(found, 0)
 
 
 if __name__ == "__main__":
-    scenes = [tuple((a if a.startswith(("pop:", "beam:", "jump:", "hole:", "pulsar:", "field:", "orbit:", "gas:", "comet:", "shade:")) else "boom:" + a).split(":")) for a in sys.argv[1:] or ["onslaught:ours"]]
-    with ThreadPoolExecutor(6) as pool:
-        giants = dict(zip(scenes, pool.map(is_giant, scenes)))
-    jobs = [(s, giants[s], zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ([(seed,) for seed in range(6)] if giants[s] else [(0, 1, 2), (3, 4, 5)])]
+    scenes = [tuple(a.split(":")) for a in sys.argv[1:]] or sys.exit(__doc__)
+    jobs = [(s, zoom, seeds) for s in scenes for zoom in (1, 2) for seeds in ((0, 1, 2), (3, 4, 5))]
     bad = False
-    with ThreadPoolExecutor(3 if any(giants.values()) else 6) as pool:
+    with ThreadPoolExecutor(6) as pool:
         results = list(pool.map(measure, jobs))
     for scene, zoom in [(s, zoom) for s in scenes for zoom in (1, 2)]:
-        many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] == scene and job[2] == zoom], 0)
+        many, three, white = np.max([r for r, job in zip(results, jobs) if job[0] == scene and job[1] == zoom], 0)
         bad |= bool(many > 0.25)
         print(f"{':'.join(scene):36} zoom {zoom}: more than 3 flashes a second on {many:4.0%} of the worst window, 3 on {three:4.0%}, "
               f"at most {white:4.0%} of the screen white{'  <-- too much' if many > 0.25 else ''}")

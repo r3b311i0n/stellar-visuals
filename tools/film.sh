@@ -1,10 +1,10 @@
 #!/bin/sh
-# Films damaged and exploding ships, because smoke and fire have to be judged in motion. Usage: tools/film.sh output.mp4 scene [scene...], up to four side by side
+# Films effects, because smoke, gas and light have to be judged in motion. Usage: tools/film.sh output.mp4 scene [scene...], up to four side by side
 # Example: TILE=480 tools/film.sh out.mp4 hurt:eagle:film6:vanilla:moves hurt:eagle:film6:ours:moves
 # TILE=720 tools/film.sh out.mp4 flare:yellow:film8x5:ours:life20 (8 seconds of film for 40 of the game, the whole life of a flare)
 # TILE=360 tools/film.sh out.mp4 orbit:duzahk1:film12x20:ours:slow20 (one orbit of Aka Mainyu. Films this long need small tiles, or Java runs out of memory)
 # LABELS="the game|ours" writes a line above each.
-# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt:, boom:, pop:, beam:, shield:, jump:, hole:, flare:, sun:, pulsar:, gas:, comet:, shade: and orbit: scenes can be filmed. Needs ffmpeg on the PATH.
+# "film6" stands for six seconds with 30 pictures each, whole seconds only. Only hurt:, beam:, shield:, jump:, hole:, flare:, sun:, pulsar:, gas:, comet:, shade: and orbit: scenes can be filmed. Needs ffmpeg on the PATH.
 out=$1
 shift
 here=$(dirname "$0")
@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 n=0
 inputs=
 for scene in "$@"; do
-	COLS=10 sh "$here/preview.sh" "$(cygpath -m "$work")/$n.png" "$scene" > "$work/$n.log" 2>&1 &
+	HEAP=${HEAP:-1200m} COLS=10 sh "$here/preview.sh" "$(cygpath -m "$work")/$n.png" "$scene" > "$work/$n.log" 2>&1 &
 	inputs="$inputs $n"
 	n=$((n + 1))
 done

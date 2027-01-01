@@ -96,7 +96,7 @@ final class SmokeRenderer extends BaseCombatLayeredRenderingPlugin {
         if (ship.isFighter() || ship.isShuttlePod() || ship.isStation() || !Hull.isMetal(ship)) { // stations smoke at their modules
             return false;
         }
-        return !BlastWatch.isAlien(ship.getHullSpec()::hasTag);
+        return !Aliens.isAlien(ship.getHullSpec()::hasTag);
     }
 
     /** @return null if it has no proper outline */

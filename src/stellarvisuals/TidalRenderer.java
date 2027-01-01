@@ -126,8 +126,8 @@ public class TidalRenderer implements LunaCampaignRenderingPlugin {
                 continue;
             }
             float[] sun = world.locked ? PlanetAxis.sun(planet) : null;
-            if (world.locked && sun == null) {
-                continue; // no star to turn to
+            if (world.locked && (sun == null || !GiantLooks.isOurs(planet))) {
+                continue; // no star to turn to, or another mod's surface: without our hot side the game's glow would always be on the night side
             }
             Planet globe = drawn.getGraphics();
             Own own = new Own(globe, globe.getTilt(), globe.getPitch(), globe.getAngle(), globe.getCloudAngle());

@@ -265,6 +265,12 @@ public class SaveTest {
         locked.getSpec().setRotation(-1f);
         check(!turns(tides, planets, before, "duzahk1"), "turns a planet that another mod has changed");
         locked.getSpec().setRotation(spin);
+        String surface = locked.getSpec().getTexture();
+        locked.getSpec().setTexture("graphics/another_mod/gas08.png");
+        check(!GiantLooks.isOurs(locked) && !turns(tides, planets, before, "duzahk1"), "turns a planet with the surface of another mod, which has no hot side");
+        locked.getSpec().setTexture("graphics/kaleidoscope/planets/gas08.png");
+        check(GiantLooks.isOurs(locked) && turns(tides, planets, before, "duzahk1"), "Kaleidoscope's picture keeps it from getting a hot side");
+        locked.getSpec().setTexture(surface);
         field(CampaignPlanet.class, "lightSource").set(locked, null);
         check(!turns(tides, planets, before, "duzahk1"), "turns a planet without a star");
         field(CampaignPlanet.class, "lightSource").set(locked, light);

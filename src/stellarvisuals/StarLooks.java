@@ -163,8 +163,12 @@ final class StarLooks {
     }
 
     private static boolean isForeign(String texture, String typeDefault) {
-        return texture != null && !texture.isEmpty() && !texture.equals(typeDefault)
-                && CELESTIAL_MODS.stream().noneMatch(texture::contains);
+        return texture != null && !texture.isEmpty() && !texture.equals(typeDefault) && !isCelestial(texture);
+    }
+
+    /** Whether the picture comes from a mod that only adds or edits stars and planets. We may replace those. */
+    static boolean isCelestial(String texture) {
+        return texture != null && CELESTIAL_MODS.stream().anyMatch(texture::contains);
     }
 
     /**

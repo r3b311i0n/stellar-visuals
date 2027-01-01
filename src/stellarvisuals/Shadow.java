@@ -148,8 +148,9 @@ public final class Shadow {
             for (Sun s : suns) {
                 float ax = b.x - s.x, ay = b.y - s.y, far = (float) Math.sqrt(ax * ax + ay * ay);
                 float behind = (dx * ax + dy * ay) / far, beside = Math.abs(dx * ay - dy * ax) / far;
-                float widens = Math.min(0.5f, (s.radius + b.radius) / far); // a little more than its soft edge does
-                if (behind > -reach && beside < reach + (b.radius + (behind + reach) * widens) / (1f - widens)) {
+                float widens = (s.radius + b.radius) / far; // a little more than its soft edge does
+                // From 1 on it touches the star on the map, and some of the light passes it in every direction
+                if (widens >= 1f || behind > -reach && beside < reach + (b.radius + (behind + reach) * widens) / (1f - widens)) {
                     found.add(b);
                     break;
                 }

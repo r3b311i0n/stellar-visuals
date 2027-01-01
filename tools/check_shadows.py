@@ -11,6 +11,8 @@ from check_saves import GAME, MOD
 from check_streams import entities
 
 LIGHTS = ("star_", "black_hole")
+# One of the worlds is as far from its planet as the star and stands right beside the middle of the star. A mod made such a family (found on 2027-01-01)
+FAR_COMPANION = "sun -2486 -7604 400\tworld 0 0 290\tworld 346 181 30\tworld -2296 -7666 80"
 
 
 def families(save):
@@ -101,6 +103,7 @@ if __name__ == "__main__":
             for f in known:
                 suns = [f"sun {s['x']} {s['y']} {s['radius'] * (2.5 if s['type'] == 'black_hole' else 1)}" for s in f["suns"]]
                 file.write("\t".join(suns + [f"world {w['x']} {w['y']} {w['radius']}" for w in f["worlds"]]) + "\n")
+            file.write(FAR_COMPANION + "\n")
         fine, text = run_test("ShadowTest")
     also, more = order()
     print(text + "\n" + more)

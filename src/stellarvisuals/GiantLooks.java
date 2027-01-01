@@ -127,7 +127,10 @@ final class GiantLooks {
     private GiantLooks() {
     }
 
-    /** False for everything but gas and ice giants, and for giants whose surface another mod has changed. */
+    /**
+     * False for everything but gas and ice giants, and for giants whose surface another mod has changed. Only a world with a hot side is also ours
+     * with a picture of Kaleidoscope, or the game's glow would be on its wrong side.
+     */
     static boolean isOurs(PlanetAPI planet) {
         PlanetSpecAPI spec = planet.getSpec();
         if (!BEFORE.containsKey(spec.getPlanetType()) && !FLUORESCENT.equals(spec.getPlanetType())) {
@@ -135,7 +138,7 @@ final class GiantLooks {
         }
         PlanetSpecAPI type = StarLooks.typeDefault(spec);
         return type != null && Look.of(type.getTexture()) != null // otherwise another mod has replaced the whole type
-                && Objects.equals(spec.getTexture(), type.getTexture());
+                && (Objects.equals(spec.getTexture(), type.getTexture()) || StarLooks.isCelestial(spec.getTexture()) && TidalRenderer.isHot(planet));
     }
 
     /** The IDs of the 1 to 3 giants of this game with a great storm. */

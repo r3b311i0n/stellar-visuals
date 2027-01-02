@@ -267,7 +267,7 @@ GraphicsLib covers disabled weapons, and much of the ship, with dark smoke. Now 
 - **Your save.** The mod adds nothing of its own to it. You can turn the mod off and go on playing.
 - **Secrets.** Effects never reveal hidden fleets, colonies or black holes that you haven't found.
 - **Omega, Threat and Dweller** ships and weapons keep their special looks.
-- **Other mods.** Stars, planets, shields and engines that another mod gave a look of its own keep it. There are two exceptions: Unknown Skies, which this mod builds on, and Aka Mainyu, which has its burning side even if Kaleidoscope gave it another picture.
+- **Other mods.** Stars, planets, shields and engines that another mod gave a look of its own keep it. There are three exceptions: Unknown Skies, which this mod builds on, Aka Mainyu, which has its burning side even if Kaleidoscope gave it another picture, and two ordinary stars, the Yellow Supergiant of VIC and the Red Giant of Scy Nation. Both stars keep their own surface and colors, and get the corona, flares and boiling surface of this mod on top.
 - **Sounds.**
 
 ## Installation

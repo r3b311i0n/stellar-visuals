@@ -20,17 +20,23 @@ import com.fs.starfarer.api.impl.campaign.ids.Tags;
 
 /**
  * Decides which effect a star gets, if any. Stars that belong to other mods are left alone: both star
- * types they add, and vanilla-type stars they have restyled. The exception is mods that only add or edit
- * celestial bodies: we may draw over what those do.
+ * types they add, and vanilla-type stars they have restyled. There are two exceptions: mods that only add or edit
+ * celestial bodies, we may draw over what those do, and the types in MODDED_STARS.
  */
 final class StarLooks {
 
     enum Look { CORONA, NEUTRON, PURPLE_HOLE, GARGANTUA }
 
-    /** Vanilla types only. Anything not listed here is never drawn on. */
+    /** The game's own types. Anything not listed here or below is never drawn on. */
     private static final Set<String> NORMAL_STARS = Set.of(
             "star_yellow", "star_white", "star_blue_giant", "star_blue_supergiant", "star_orange",
             "star_orange_giant", "star_red_dwarf", "star_red_giant", "star_red_supergiant", "star_browndwarf");
+
+    /**
+     * Ordinary stars of other mods, that would look plain beside ours: the Yellow Supergiant of VIC and the Red Giant of Scy Nation. They keep
+     * the picture and colours of their mod. Nothing has to ask whether those mods are there, because without them no star has such a type.
+     */
+    private static final Set<String> MODDED_STARS = Set.of("star_yellow_supergiant", "SCY_companionStar");
 
     private static final String BLACK_HOLE = "black_hole";
 
@@ -57,7 +63,7 @@ final class StarLooks {
         return pick(star.getSpec(), gargantuas.contains(star.getId()), blackHoleStyle);
     }
 
-    /** Whether it is one of the game's normal stars, with a corona of ours. */
+    /** Whether it is a normal star, with a corona of ours. */
     static boolean isNormal(PlanetAPI star) {
         return pick(star.getSpec(), false, null) == Look.CORONA;
     }
@@ -92,7 +98,7 @@ final class StarLooks {
     private static Look pick(PlanetSpecAPI spec, boolean gargantua, String blackHoleStyle) {
         String type = spec.getPlanetType();
         Look look;
-        if (NORMAL_STARS.contains(type)) {
+        if (NORMAL_STARS.contains(type) || MODDED_STARS.contains(type)) {
             look = Look.CORONA;
         } else if ("star_neutron".equals(type)) {
             look = Look.NEUTRON;

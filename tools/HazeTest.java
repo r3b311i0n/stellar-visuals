@@ -59,7 +59,8 @@ public class HazeTest {
     private static ByteBuffer pixels;
 
     public static void main(String[] args) throws Exception {
-        PlanetSpecAPI neutron = spec("star_neutron", BLUE), yellow = spec("star_yellow", new Color(255, 255, 150, 60)), hole = spec("black_hole", new Color(255, 170, 255, 30));
+        PlanetSpecAPI neutron = spec("star_neutron", BLUE), yellow = spec("star_yellow", new Color(255, 255, 150, 60)), hole = spec("black_hole", new Color(255, 170, 255, 30)),
+                vic = spec("star_yellow_supergiant", new Color(255, 241, 110, 100)), scy = spec("SCY_companionStar", new Color(255, 125, 200, 60));
         CampaignTerrainAPI terrain = pretend(CampaignTerrainAPI.class, (n, a) -> n.equals("getPlugin") ? corona : missing(n));
         LocationAPI here = pretend(LocationAPI.class, (n, a) -> switch (n) {
             case "getTerrainCopy" -> List.of(terrain);
@@ -68,7 +69,7 @@ public class HazeTest {
             default -> missing(n);
         });
         Global.setSettings(pretend(SettingsAPI.class, (n, a) -> switch (n) {
-            case "getAllPlanetSpecs" -> List.of(neutron, yellow, hole);
+            case "getAllPlanetSpecs" -> List.of(neutron, yellow, hole, vic, scy);
             case "loadText" -> text(Path.of(System.getProperty("mod"), (String) a[0]));
             case "getSpriteName" -> "graphics/planets/aurorae.png";
             case "getCurrentState" -> GameState.CAMPAIGN;
@@ -157,6 +158,17 @@ public class HazeTest {
         frame(renderer, viewport, false, "a black hole");
         corona = corona(new StarCoronaTerrainPlugin(), star("h", spec("star_of_a_mod", BLUE), 0), 0f);
         frame(renderer, viewport, false, "a star of another mod");
+
+        // Two stars of other mods get ours too, but only while a mod defines their type
+        var types = StarLooks.class.getDeclaredField("typeDefaults");
+        types.setAccessible(true);
+        for (PlanetSpecAPI modded : List.of(vic, scy)) {
+            String type = modded.getPlanetType();
+            corona = corona(new StarCoronaTerrainPlugin(), star(type, modded, 0), 0f);
+            frame(renderer, viewport, true, "the star " + type + " of another mod");
+            ((java.util.Map<?, ?>) types.get(null)).remove(type);
+            frame(renderer, viewport, false, "the star " + type + " without its mod");
+        }
 
         storms(renderer, viewport, ours, allowed);
 

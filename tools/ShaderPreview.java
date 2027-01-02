@@ -42,10 +42,18 @@ public class ShaderPreview {
     /** How often to repeat what is timed, 0 to time nothing. */
     static final int MEASURE = Integer.getInteger("measure", 0);
 
-    record Star(String surface, Color tint, Color atmosphere) {}
+    /** @param picture of its surface, null for a black disc. @param halo null for the game's usual one */
+    record Star(Path picture, Color tint, Color atmosphere, Path halo) {
+        Star(Path picture, Color tint, Color atmosphere) {
+            this(picture, tint, atmosphere, null);
+        }
+    }
+
+    /** Stars of VIC and Scy Nation that we draw on, see MODDED_STARS in StarLooks. Their picture, colours and halo come from those mods. */
+    static final Map<String, String> MODDED = Map.of("vic", "star_yellow_supergiant", "scy", "SCY_companionStar");
 
     static String type(String name) {
-        return switch (name) {
+        return MODDED.containsKey(name) ? MODDED.get(name) : switch (name) {
             case "blue", "orange", "red" -> "star_" + name + "_giant";
             case "brown" -> "star_browndwarf";
             case "blackhole" -> "black_hole";
@@ -54,9 +62,33 @@ public class ShaderPreview {
     }
 
     static Star star(String name) throws Exception {
+        if (MODDED.containsKey(name)) {
+            return gameStar(name); // we only add to these
+        }
         String type = type(name);
-        String surface = name.equals("blackhole") ? null : name;
-        return new Star(surface, colour(type, "starCoronaColor"), colour(type, "atmosphereColor"));
+        Path picture = name.equals("blackhole") ? null : mod.resolve("graphics/svfx/stars/svfx_star_" + name + ".jpg");
+        return new Star(picture, colour(type, "starCoronaColor"), colour(type, "atmosphereColor"));
+    }
+
+    static final Map<String, Path> homes = new HashMap<>();
+
+    /** The folder of the game or the mod that a star comes from. The names of mods' folders contain their version, so this looks for the type. */
+    static Path home(String name) throws Exception {
+        if (!MODDED.containsKey(name)) {
+            return core;
+        }
+        if (!homes.containsKey(name)) {
+            try (var folders = Files.newDirectoryStream(core.resolve("../mods"))) {
+                for (Path folder : folders) {
+                    Path types = folder.resolve("data/config/planets.json");
+                    if (Files.exists(types) && Files.readString(types, java.nio.charset.StandardCharsets.ISO_8859_1).contains("\"" + type(name) + "\":{")) {
+                        homes.put(name, folder);
+                    }
+                }
+            }
+            if (!homes.containsKey(name)) throw new IllegalArgumentException("No mod has " + type(name));
+        }
+        return homes.get(name);
     }
 
     /** A colour from planets.json: ours if we override it, otherwise vanilla's. */
@@ -206,13 +238,21 @@ public class ShaderPreview {
     /** A star with the colours the game gives it without us. */
     static Star gameStar(String name) throws Exception {
         String type = type(name);
-        return new Star(null, colour(type, "starCoronaColor", List.of(core)), colour(type, "atmosphereColor", List.of(core)));
+        List<Path> home = List.of(home(name));
+        return new Star(gamePicture(name), colour(type, "starCoronaColor", home), colour(type, "atmosphereColor", home), gameFile(name, "starCoronaSprite"));
     }
 
     /** The picture the game puts on it without us. Unknown Skies gives most generated stars another one. */
     static Path gamePicture(String name) throws Exception {
-        String json = Files.readString(core.resolve("data/config/planets.json"));
-        return core.resolve(find(json.substring(json.indexOf("\"" + type(name) + "\":{")), "\"texture\":\"([^\"]+)\""));
+        return gameFile(name, "texture");
+    }
+
+    /** A picture from planets.json. Mods also use those of the game. */
+    static Path gameFile(String name, String key) throws Exception {
+        String json = Files.readString(home(name).resolve("data/config/planets.json"));
+        String file = find(json.substring(json.indexOf("\"" + type(name) + "\":{")), "\"" + key + "\":\"([^\"]+)\"");
+        Path own = home(name).resolve(file);
+        return Files.exists(own) ? own : core.resolve(file);
     }
 
     /** A star of radius 1 as it looks without us, black holes and neutron stars too: game:name:seconds[:zoom] */
@@ -222,9 +262,7 @@ public class ShaderPreview {
         if (name.equals("blackhole")) {
             black();
         } else {
-            String key = "game " + name;
-            if (!surfaces.containsKey(key)) surfaces.put(key, texture(gamePicture(name)));
-            surface(surfaces.get(key), time);
+            surface(loaded(star.picture()), time);
         }
         band(star);
         halo(star);
@@ -275,7 +313,7 @@ public class ShaderPreview {
         sunPrograms();
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, halo);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, star.halo() == null ? halo : loaded(star.halo()));
         Color c = star.tint();
         GL11.glColor4ub((byte) c.getRed(), (byte) c.getGreen(), (byte) c.getBlue(), (byte) c.getAlpha());
         quad(5.12f, 0f, 1f);
@@ -293,17 +331,19 @@ public class ShaderPreview {
         GL20.glUseProgram(0);
     }
 
-    static final Map<String, Integer> surfaces = new HashMap<>();
+    static final Map<Path, Integer> pictures = new HashMap<>();
+
+    static int loaded(Path picture) throws Exception {
+        if (!pictures.containsKey(picture)) pictures.put(picture, texture(picture));
+        return pictures.get(picture);
+    }
 
     /** A star of radius 1 in the middle, with the shader called name. */
     static void sun(Star star, String name, int effect, float time) throws Exception {
         halo(star);
         effect(effect, star, time, extent(name, false), false);
-        if (star.surface() != null) {
-            if (!surfaces.containsKey(star.surface())) {
-                surfaces.put(star.surface(), texture(mod.resolve("graphics/svfx/stars/svfx_star_" + star.surface() + ".jpg")));
-            }
-            surface(surfaces.get(star.surface()), time);
+        if (star.picture() != null) {
+            surface(loaded(star.picture()), time);
         } else {
             black();
         }
@@ -2181,7 +2221,8 @@ public class ShaderPreview {
 
     /**
      * Solar flares and coronas: flare:star:seconds:look[:option...]
-     *   star  = yellow, orange, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them
+     *   star  = yellow, orange, red (a giant), dwarf, blue (a supergiant), white, brown, askonia, asphodel, with the sizes the generator gives them,
+     *           vic (Empyrean of VIC), scy (Acheron of Scy Nation), if those mods are installed
      *   look  = none (only the star), vanilla (the game's own class draws the corona and the flare), game (the same, and the star is the game's too), ours
      *   options = a number (pixels per unit, the game allows 0.33 to 2), large (the default), largest, small or calm (no flare), at30 (its direction),
      *             arc45, s0.3 (how far it has come up, 0 to 1), falling (it is on its way down again), life20 (it comes up in 20 seconds and goes away in the next 20, the game takes 10 to 20 for each with small and 30 to 100 with large ones), planet-20-1500-120 (one that casts a shadow: direction, distance, radius. Can be
@@ -2200,9 +2241,10 @@ public class ShaderPreview {
             return moments(film.replaceFirst("$1:"), strip, i -> String.format(java.util.Locale.ROOT, "%.4f", i / 30f * fast));
         }
 
-        static final Map<String, World> WORLDS = Map.of("yellow", new World("yellow", 850, 850), "red", new World("red", 1200, 1200),
-                "dwarf", new World("red", 550, 550), "blue", new World("blue", 1350, 1500), "white", new World("white", 550, 550),
-                "brown", new World("brown", 425, 425), "orange", new World("orange", 700, 700), "askonia", new World("red", 1000, 1500), "asphodel", new World("red", 1724, 2016));
+        static final Map<String, World> WORLDS = Map.ofEntries(Map.entry("yellow", new World("yellow", 850, 850)), Map.entry("red", new World("red", 1200, 1200)),
+                Map.entry("dwarf", new World("red", 550, 550)), Map.entry("blue", new World("blue", 1350, 1500)), Map.entry("white", new World("white", 550, 550)),
+                Map.entry("brown", new World("brown", 425, 425)), Map.entry("orange", new World("orange", 700, 700)), Map.entry("askonia", new World("red", 1000, 1500)),
+                Map.entry("asphodel", new World("red", 1724, 2016)), Map.entry("vic", new World("vic", 1300, 1000)), Map.entry("scy", new World("scy", 550, 800)));
 
         record Planet(float angle, float distance, float radius) {}
 
@@ -2392,7 +2434,7 @@ public class ShaderPreview {
             Star star = game ? gameStar(w.star) : star(w.star);
             float zoom = 0.33f, middle = 0, seed = 0.37f, bright = 1, radius = w.radius, tilt = 0, pitch = 0;
             Path stars = draft("stars", "graphics/svfx/stars");
-            Path picture = game ? gamePicture(w.star) : stars.resolve("svfx_star_" + star.surface() + ".jpg");
+            Path picture = game || MODDED.containsKey(w.star) ? star.picture() : stars.resolve(star.picture().getFileName());
             for (String option : options) {
                 if (option.matches("[0-9.]+")) zoom = Float.parseFloat(option);
                 else if (option.startsWith("us-")) picture = core.resolve(Fields.US + "US_star_texture" + option.substring(3) + ".jpg");

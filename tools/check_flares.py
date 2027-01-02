@@ -8,7 +8,8 @@ import numpy as np
 
 MOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = 520
-STARS = {"yellow": (850, 850, (255, 196, 96)), "askonia": (1000, 1500, (255, 72, 36)), "dwarf": (550, 550, (255, 72, 36)), "blue": (1350, 1500, (120, 180, 255)), "white": (550, 550, (225, 236, 255))}
+STARS = {"yellow": (850, 850, (255, 196, 96)), "askonia": (1000, 1500, (255, 72, 36)), "dwarf": (550, 550, (255, 72, 36)), "blue": (1350, 1500, (120, 180, 255)), "white": (550, 550, (225, 236, 255)),
+         "vic": (1300, 1000, (255, 241, 110)), "scy": (550, 800, (255, 125, 200))}
 FLARES = {"small": (15, 1.025, 75), "large": (45, 1.25, 350), "largest": (60, 1.5, 500)}
 TIMES = [i * 20 / 12 for i in range(12)]  # one pulse of the game's strip
 faults = 0

@@ -1,3 +1,7 @@
+Version 0.28.0
+
+- The Yellow Supergiant of VIC and the Red Giant of Scy Nation have a moving corona, solar flares and a boiling surface too. They keep their own pictures and colors
+
 Version 0.27.0
 
 - Explosions are again those of the game and GraphicsLib: ships, fighters, torpedoes, mines, and missiles that are shot down. The settings New Explosions and Explosion Strength are gone
